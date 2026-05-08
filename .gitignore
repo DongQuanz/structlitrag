@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Environments
+.env
+.venv
+env/
+venv/
+
+# Data directories
+data/cache/*
+!data/cache/.gitkeep
+data/index/*
+!data/index/.gitkeep
