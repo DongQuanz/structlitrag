@@ -216,7 +216,7 @@ Therefore, the outputs are useful for overview generation but less suitable for 
 
 # Overall Assessment
 
-![Link to notebook](https://elicit.com/find-papers/f7b263c1-ba8b-4509-90d9-dfe96bc214fa)
+[Link to notebook](https://elicit.com/find-papers/f7b263c1-ba8b-4509-90d9-dfe96bc214fa)
 
 Elicit performs well as an AI-assisted literature exploration tool for:
 
@@ -520,7 +520,7 @@ The system prioritizes breadth over precision.
 
 # Overall Assessment
 
-![Link to notebook](https://consensus.app/search/vision-transformer-efficiency-methods/WqfwrDPeRWqvZr0WRJ-XQw/?utm_source=share&utm_medium=clipboard)
+[Link to notebook](https://consensus.app/search/vision-transformer-efficiency-methods/WqfwrDPeRWqvZr0WRJ-XQw/?utm_source=share&utm_medium=clipboard)
 
 Consensus is highly effective as a:
 
@@ -851,27 +851,6 @@ Users still need the original papers for:
 - limited implementation detail
 - less rigorous benchmarking consistency
 
----
-
-# Suggested Screenshots
-
-Include screenshots of:
-
-- Main survey-style response
-- Taxonomy generation output
-- Token pruning vs sparse attention comparison
-- Open challenges discussion
-- Comparison tables
-
-### Recommended Visuals
-
-- hierarchical taxonomy section
-- trade-off comparison table
-- unresolved challenges summary
-- category explanation section
-
----
-
 # Overall Assessment
 
 Perplexity Academic is the strongest tool among the three for:
@@ -899,7 +878,7 @@ However, Perplexity still struggles with:
 
 # Key Insight
 
-![Link to notebook](https://www.perplexity.ai/search/survey-recent-methods-2020-202-Wxcv5kibQgG126Xa14AQxg#3)
+[Link to notebook](https://www.perplexity.ai/search/survey-recent-methods-2020-202-Wxcv5kibQgG126Xa14AQxg#3)
 
 This evaluation again highlights a major gap in current literature-review systems.
 
