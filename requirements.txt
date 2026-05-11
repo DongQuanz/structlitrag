@@ -1,11 +1,7 @@
-# Core Dependencies
-arxiv==2.1.3
+arxiv>=2.1.0
 pymupdf>=1.24.0
 tiktoken==0.7.0
-
-# Testing & Quality
-pytest==8.0.1
-ruff==0.4.1
-
-# Project Infrastructure
+streamlit>=1.35.0
 python-dotenv==1.0.1
+ruff==0.15.12
+pytest>=8.0.0
