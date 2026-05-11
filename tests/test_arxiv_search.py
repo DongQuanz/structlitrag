@@ -4,24 +4,23 @@ tests/test_arxiv_search.py — Unit Tests cho SCRUM-7 (task P1)
 Chạy: pytest tests/test_arxiv_search.py -v
 """
 
-import pytest
-from unittest.mock import MagicMock, patch
-from datetime import datetime
-import sys
 import os
+import sys
+from datetime import datetime
+from unittest.mock import MagicMock, patch
+
+import pytest
 
 # Thêm src vào path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from src.ingestion.arxiv_search import (
-    search_papers,
-    validate_metadata_list,
+    MAX_RETRIES,
     REQUIRED_KEYS,
     SLEEP_BETWEEN_CALLS,
-    MAX_RETRIES,
-    ARXIV_MAX_RESULTS,
+    search_papers,
+    validate_metadata_list,
 )
-
 
 # ─── Fixture: tạo mock paper ────────────────────────────────────────────────
 

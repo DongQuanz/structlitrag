@@ -13,9 +13,10 @@ Tiêu chí:
   - Retry tối đa 3 lần khi network timeout, exponential backoff 2**attempt
 """
 
-import time
 import logging
+import time
 from typing import Optional
+
 import arxiv
 
 logger = logging.getLogger(__name__)
@@ -236,7 +237,7 @@ if __name__ == "__main__":
     # Validate
     is_valid, errors = validate_metadata_list(papers)
     if not is_valid:
-        print(f"❌ Validation thất bại:\n" + "\n".join(errors))
+        print("❌ Validation thất bại:\n" + "\n".join(errors))
     else:
         print(f"✅ Validation passed — {len(papers)} papers, đủ 7 keys")
 
