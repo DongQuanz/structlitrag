@@ -11,7 +11,7 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
-from src.ingestion.pdf_parser import parse_pdf 
+from src.ingestion.pdf_parser import parse_pdf  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Fixture paths
