@@ -13,9 +13,10 @@ Tiêu chí:
   - Retry tối đa 3 lần khi network timeout, exponential backoff 2**attempt
 """
 
-import time
 import logging
+import time
 from typing import Optional
+
 import arxiv
 
 logger = logging.getLogger(__name__)
@@ -23,9 +24,9 @@ logger = logging.getLogger(__name__)
 # 7 keys bắt buộc theo spec
 REQUIRED_KEYS = ["id", "title", "authors", "year", "abstract", "pdf_url", "categories"]
 
-SLEEP_BETWEEN_CALLS = 0.4   # giây — tuân thủ arXiv rate limit (max 3 req/s)
-MAX_RETRIES = 3              # số lần retry khi network timeout
-ARXIV_MAX_RESULTS = 2000    # arXiv không hỗ trợ quá 2000 kết quả
+SLEEP_BETWEEN_CALLS = 0.4  # giây — tuân thủ arXiv rate limit (max 3 req/s)
+MAX_RETRIES = 3  # số lần retry khi network timeout
+ARXIV_MAX_RESULTS = 2000  # arXiv không hỗ trợ quá 2000 kết quả
 
 
 def search_papers(
@@ -59,16 +60,15 @@ def search_papers(
     # --- Input validation ---
     if not query or not query.strip():
         raise ValueError("query không được rỗng")
-    
+
     if max_results <= 0:
         raise ValueError(f"max_results phải > 0, nhận được: {max_results}")
-    
+
     if max_results > ARXIV_MAX_RESULTS:
         raise ValueError(
             f"max_results không được vượt quá {ARXIV_MAX_RESULTS} (giới hạn arXiv), "
             f"nhận được: {max_results}"
         )
-    
 
     # Áp dụng category filter vào query nếu có
     search_query = query.strip()
@@ -112,13 +112,10 @@ def search_papers(
 
                 count = len(results)
                 logger.debug(
-                    f"  [{count}/{max_results}] {metadata['id']}: "
-                    f"{metadata['title'][:60]}..."
+                    f"  [{count}/{max_results}] {metadata['id']}: {metadata['title'][:60]}..."
                 )
                 if count % 10 == 0:
-                    logger.info(
-                        f"  Đã lấy {count} paper (bỏ qua {skipped} withdrawn), tiếp tục..."
-                    )
+                    logger.info(f"  Đã lấy {count} paper (bỏ qua {skipped} withdrawn), tiếp tục...")
 
                 time.sleep(SLEEP_BETWEEN_CALLS)
 
@@ -131,7 +128,7 @@ def search_papers(
 
         except Exception as e:
             if attempt < MAX_RETRIES - 1:
-                wait_time = 2 ** attempt
+                wait_time = 2**attempt
                 logger.warning(
                     f"  Lỗi kết nối (attempt {attempt + 1}/{MAX_RETRIES}): {e}. "
                     f"Retry sau {wait_time}s..."
@@ -169,12 +166,12 @@ def _extract_metadata(paper: arxiv.Result) -> dict:
     pdf_url = f"https://arxiv.org/pdf/{arxiv_id}"
 
     metadata = {
-        "id":         arxiv_id,
-        "title":      paper.title.strip().replace("\n", " "),
-        "authors":    [str(a) for a in paper.authors],
-        "year":       paper.published.year if paper.published else None,
-        "abstract":   paper.summary.strip().replace("\n", " "),
-        "pdf_url":    pdf_url,
+        "id": arxiv_id,
+        "title": paper.title.strip().replace("\n", " "),
+        "authors": [str(a) for a in paper.authors],
+        "year": paper.published.year if paper.published else None,
+        "abstract": paper.summary.strip().replace("\n", " "),
+        "pdf_url": pdf_url,
         "categories": paper.categories,
     }
 
@@ -219,10 +216,10 @@ if __name__ == "__main__":
         format="%(asctime)s [%(levelname)s] %(message)s",
     )
 
-    parser = argparse.ArgumentParser(
-        description="arXiv Search Module — StructLitRAG Sprint 1"
+    parser = argparse.ArgumentParser(description="arXiv Search Module — StructLitRAG Sprint 1")
+    parser.add_argument(
+        "--query", "-q", required=True, help='Từ khóa tìm kiếm, ví dụ: "vision transformer"'
     )
-    parser.add_argument("--query", "-q", required=True, help='Từ khóa tìm kiếm, ví dụ: "vision transformer"')
     parser.add_argument("--n", type=int, default=5, help="Số paper cần lấy (default: 5)")
     parser.add_argument("--category", "-c", default=None, help='Lọc category, ví dụ: "cs.AI"')
     parser.add_argument("--output", "-o", default=None, help="Lưu JSON ra file (optional)")
@@ -236,7 +233,7 @@ if __name__ == "__main__":
     # Validate
     is_valid, errors = validate_metadata_list(papers)
     if not is_valid:
-        print(f"❌ Validation thất bại:\n" + "\n".join(errors))
+        print("❌ Validation thất bại:\n" + "\n".join(errors))
     else:
         print(f"✅ Validation passed — {len(papers)} papers, đủ 7 keys")
 
@@ -244,7 +241,9 @@ if __name__ == "__main__":
     for i, p in enumerate(papers, 1):
         print(f"\n[{i}] {p['id']} ({p['year']})")
         print(f"    Title   : {p['title'][:80]}{'...' if len(p['title']) > 80 else ''}")
-        print(f"    Authors : {', '.join(p['authors'][:3])}{'...' if len(p['authors']) > 3 else ''}")
+        print(
+            f"    Authors : {', '.join(p['authors'][:3])}{'...' if len(p['authors']) > 3 else ''}"
+        )
         print(f"    Category: {', '.join(p['categories'][:3])}")
         print(f"    PDF URL : {p['pdf_url']}")
         print(f"    Abstract: {p['abstract'][:100]}...")
