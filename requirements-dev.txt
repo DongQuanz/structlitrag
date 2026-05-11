@@ -1,0 +1,12 @@
+# StructLitRAG — Development & Testing Dependencies
+# pip install -r requirements-dev.txt
+# (after installing requirements.txt)
+
+-r requirements.txt
+
+# ── Linting & Formatting ──────────────────────────────────────
+ruff==0.15.12
+
+# ── Testing ───────────────────────────────────────────────────
+pytest>=8.0.0
+pytest-cov>=5.0.0
