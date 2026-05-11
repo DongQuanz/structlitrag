@@ -114,27 +114,27 @@ def _clean_text(raw_text: str) -> str:
     """
     # 0. Unicode normalisation (resolves ligatures: ﬁ→fi, ﬂ→fl, smart-quotes…)
     text = unicodedata.normalize("NFKD", raw_text)
-    
+
     # 1. Strip stray control characters introduced by broken font encodings
     text = _RE_CONTROL_CHARS.sub("", text)
-    
+
     # 2. Fix hyphenated line-breaks BEFORE any newline collapsing so that we
     #    can reliably detect the newline pattern.
     text = _RE_HYPHEN_BREAK.sub(r"\1\2", text)
-    
+
     # 3. Remove isolated page numbers and lone citation markers
     text = _RE_PAGE_NUMBER.sub("", text)
     text = _RE_SOLO_CITATION.sub("", text)
-    
+
     # 4. Remove residual header / footer banner lines
     text = _RE_HEADER_FOOTER_LINE.sub("", text)
-    
+
     # 5. Normalise horizontal whitespace (tabs, multiple spaces)
     text = _RE_HORIZ_WS.sub(" ", text)
-    
+
     # 6. Join soft line-breaks (continuation lines within a paragraph)
     text = _RE_SOFT_BREAK.sub(" ", text)
-    
+
     # 7. Collapse excessive blank lines to a single paragraph separator
     text = _RE_EXCESS_NL.sub("\n\n", text)
 
