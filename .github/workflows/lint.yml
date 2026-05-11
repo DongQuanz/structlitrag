@@ -15,10 +15,10 @@ jobs:
         uses: astral-sh/ruff-action@v1
         with:
           args: "check ."
-          version: "0.11.10" 
+          version: "0.15.12"
  
       - name: Run Ruff Format Check
         uses: astral-sh/ruff-action@v1
         with:
           args: "format --check ."
-          version: "0.11.10" 
+          version: "0.15.12"
