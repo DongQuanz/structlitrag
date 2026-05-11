@@ -1,26 +1,24 @@
 name: lint
 on:
   push:
-    branches: [ "main", "dev" ]
+    branches: [ "main", "dev", "feature/**" ]
   pull_request:
-    branches: [ "main", "dev" ]
-
+    branches: [ "main", "dev", "feature/**" ]
+ 
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          
-      - name: Install & Run Ruff
+ 
+      - name: Run Ruff Check
         uses: astral-sh/ruff-action@v1
         with:
           args: "check ."
-          
+          version: "0.15.12"
+ 
       - name: Run Ruff Format Check
         uses: astral-sh/ruff-action@v1
         with:
           args: "format --check ."
+          version: "0.15.12"
