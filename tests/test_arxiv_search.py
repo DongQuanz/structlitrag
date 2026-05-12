@@ -22,7 +22,6 @@ from src.ingestion.arxiv_search import (
     validate_metadata_list,
 )
 
-
 # ─── Fixture: create mock paper ─────────────────────────────────────────────
 
 
