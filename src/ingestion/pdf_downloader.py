@@ -26,11 +26,11 @@ logger = logging.getLogger(__name__)
 
 # --- Constants ---
 CACHE_DIR_DEFAULT = "data/cache"
-MIN_PDF_SIZE_BYTES = 10 * 1024       # 10 KB — minimum size for a valid PDF
-DOWNLOAD_SLEEP_SECONDS = 1.0         # Sleep after every download (arXiv rate limit)
-REQUEST_TIMEOUT = 30                 # HTTP request timeout in seconds
+MIN_PDF_SIZE_BYTES = 10 * 1024  # 10 KB — minimum size for a valid PDF
+DOWNLOAD_SLEEP_SECONDS = 1.0  # Sleep after every download (arXiv rate limit)
+REQUEST_TIMEOUT = 30  # HTTP request timeout in seconds
 USER_AGENT = "StructLitRAG/1.0"
-PDF_MAGIC_BYTES = b"%PDF"            # Standard PDF file signature
+PDF_MAGIC_BYTES = b"%PDF"  # Standard PDF file signature
 
 
 def download_pdfs(
@@ -267,11 +267,15 @@ if __name__ == "__main__":
         description="PDF Downloader — StructLitRAG Sprint 1"
     )
     parser.add_argument(
-        "--input", "-i", required=True,
+        "--input",
+        "-i",
+        required=True,
         help="JSON file containing paper metadata list (output of arxiv_search)",
     )
     parser.add_argument(
-        "--cache-dir", "-d", default=CACHE_DIR_DEFAULT,
+        "--cache-dir",
+        "-d",
+        default=CACHE_DIR_DEFAULT,
         help=f"Directory to save PDFs (default: {CACHE_DIR_DEFAULT})",
     )
     args = parser.parse_args()

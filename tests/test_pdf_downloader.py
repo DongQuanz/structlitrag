@@ -11,8 +11,6 @@ import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -75,6 +73,7 @@ def _make_mock_response(
 # Test 1: File already exists -> do not call requests.get (CACHED)
 # ─────────────────────────────────────────────────────────────
 
+
 def test_skip_if_already_cached():
     """If file already exists and is valid, do not call requests.get."""
     with tempfile.TemporaryDirectory() as cache_dir:
@@ -99,6 +98,7 @@ def test_skip_if_already_cached():
 # Test 2: Download successful -> local_pdf_path is set
 # ─────────────────────────────────────────────────────────────
 
+
 def test_download_success():
     """Successful download -> local_pdf_path points to saved file."""
     with tempfile.TemporaryDirectory() as cache_dir:
@@ -106,7 +106,9 @@ def test_download_success():
         mock_resp = _make_mock_response(200, valid_content)
 
         with patch("src.ingestion.pdf_downloader.requests.get", return_value=mock_resp):
-            with patch("src.ingestion.pdf_downloader.time.sleep"):  # Skip sleep in tests
+            with patch(
+                "src.ingestion.pdf_downloader.time.sleep"
+            ):  # Skip sleep in tests
                 results = download_pdfs([SAMPLE_PAPERS[0]], cache_dir=cache_dir)
 
         paper_id = SAMPLE_PAPERS[0]["id"]
@@ -121,6 +123,7 @@ def test_download_success():
 # ─────────────────────────────────────────────────────────────
 # Test 3: HTTP 404 -> local_pdf_path = None, no exception raised
 # ─────────────────────────────────────────────────────────────
+
 
 def test_http_404_returns_none():
     """HTTP 404 -> local_pdf_path = None, no crash."""
@@ -137,6 +140,7 @@ def test_http_404_returns_none():
 # Test 4: HTTP 403 -> local_pdf_path = None, no exception raised
 # ─────────────────────────────────────────────────────────────
 
+
 def test_http_403_returns_none():
     """HTTP 403 Forbidden -> local_pdf_path = None, no crash."""
     with tempfile.TemporaryDirectory() as cache_dir:
@@ -151,6 +155,7 @@ def test_http_403_returns_none():
 # ─────────────────────────────────────────────────────────────
 # Test 5: File size < 10KB -> FAILED, local_pdf_path = None
 # ─────────────────────────────────────────────────────────────
+
 
 def test_file_too_small_returns_none():
     """File < 10KB -> mark FAILED, local_pdf_path = None."""
@@ -174,6 +179,7 @@ def test_file_too_small_returns_none():
 # Test 6: Corrupt PDF (invalid header) -> FAILED, local_pdf_path = None
 # ─────────────────────────────────────────────────────────────
 
+
 def test_corrupt_pdf_header_returns_none():
     """PDF does not start with %PDF -> corrupt -> local_pdf_path = None."""
     with tempfile.TemporaryDirectory() as cache_dir:
@@ -192,6 +198,7 @@ def test_corrupt_pdf_header_returns_none():
 # Test 7: Multiple papers — mixed success/failure
 # ─────────────────────────────────────────────────────────────
 
+
 def test_multiple_papers_mixed_results():
     """Download multiple papers — one success, one HTTP 404."""
     with tempfile.TemporaryDirectory() as cache_dir:
@@ -207,13 +214,14 @@ def test_multiple_papers_mixed_results():
             with patch("src.ingestion.pdf_downloader.time.sleep"):
                 results = download_pdfs(SAMPLE_PAPERS, cache_dir=cache_dir)
 
-        assert results[0]["local_pdf_path"] is not None   # success
-        assert results[1]["local_pdf_path"] is None        # 404
+        assert results[0]["local_pdf_path"] is not None  # success
+        assert results[1]["local_pdf_path"] is None  # 404
 
 
 # ─────────────────────────────────────────────────────────────
 # Test 8: Input paper without pdf_url -> local_pdf_path = None
 # ─────────────────────────────────────────────────────────────
+
 
 def test_missing_pdf_url_returns_none():
     """Paper without pdf_url -> local_pdf_path = None, no crash."""
@@ -230,6 +238,7 @@ def test_missing_pdf_url_returns_none():
 # ─────────────────────────────────────────────────────────────
 # Test 9: Network timeout -> local_pdf_path = None, no crash
 # ─────────────────────────────────────────────────────────────
+
 
 def test_network_timeout_returns_none():
     """Timeout -> local_pdf_path = None, no exception raised."""
@@ -248,6 +257,7 @@ def test_network_timeout_returns_none():
 # ─────────────────────────────────────────────────────────────
 # Test 10: Cache dir is created automatically
 # ─────────────────────────────────────────────────────────────
+
 
 def test_cache_dir_created_automatically():
     """cache_dir does not exist -> created automatically."""
@@ -269,6 +279,7 @@ def test_cache_dir_created_automatically():
 # Test 11: Output list retains all original keys
 # ─────────────────────────────────────────────────────────────
 
+
 def test_output_retains_original_keys():
     """Output dict must have all original keys + 'local_pdf_path'."""
     with tempfile.TemporaryDirectory() as cache_dir:
@@ -289,6 +300,7 @@ def test_output_retains_original_keys():
 # ─────────────────────────────────────────────────────────────
 # Test 12: get_cached_path utility function
 # ─────────────────────────────────────────────────────────────
+
 
 def test_get_cached_path():
     """get_cached_path() returns path if file is valid, None otherwise."""
@@ -312,6 +324,7 @@ def test_get_cached_path():
 # ─────────────────────────────────────────────────────────────
 # Test 13: paper_id with "/" (e.g., "cs.AI/0510030") -> safe filename
 # ─────────────────────────────────────────────────────────────
+
 
 def test_paper_id_with_slash_sanitized():
     """paper_id contains special characters -> sanitized to valid filename."""
