@@ -168,8 +168,7 @@ def _download_single_pdf(
         file_size = len(content)
         if file_size < MIN_PDF_SIZE_BYTES:
             logger.warning(
-                f"  [{paper_id}] File too small ({file_size} bytes < 10KB) "
-                f"-> invalid PDF -> FAILED"
+                f"  [{paper_id}] File too small ({file_size} bytes < 10KB) -> invalid PDF -> FAILED"
             )
             print(f"  [{paper_id}] FAILED (file < 10KB)")
             return None
@@ -263,9 +262,7 @@ if __name__ == "__main__":
         format="%(asctime)s [%(levelname)s] %(message)s",
     )
 
-    parser = argparse.ArgumentParser(
-        description="PDF Downloader — StructLitRAG Sprint 1"
-    )
+    parser = argparse.ArgumentParser(description="PDF Downloader — StructLitRAG Sprint 1")
     parser.add_argument(
         "--input",
         "-i",
