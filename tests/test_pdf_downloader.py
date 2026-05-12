@@ -11,7 +11,6 @@ import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 # Import from the full package path
@@ -21,7 +20,6 @@ from src.ingestion.pdf_downloader import (
     download_pdfs,
     get_cached_path,
 )
-
 
 # ─────────────────────────────────────────────────────────────
 # Fixtures & Helpers
@@ -106,9 +104,7 @@ def test_download_success():
         mock_resp = _make_mock_response(200, valid_content)
 
         with patch("src.ingestion.pdf_downloader.requests.get", return_value=mock_resp):
-            with patch(
-                "src.ingestion.pdf_downloader.time.sleep"
-            ):  # Skip sleep in tests
+            with patch("src.ingestion.pdf_downloader.time.sleep"):  # Skip sleep in tests
                 results = download_pdfs([SAMPLE_PAPERS[0]], cache_dir=cache_dir)
 
         paper_id = SAMPLE_PAPERS[0]["id"]
