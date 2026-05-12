@@ -10,14 +10,16 @@ Spec:
   - Filter out [WITHDRAWN] papers and papers with empty abstracts
   - time.sleep(0.4) handled by Client's delay_seconds (not inside the loop)
   - Guard max_results > 2000 -> raise ValueError
-  - Retry up to MAX_RETRIES times on any exception, exponential backoff 2**attempt
+  - Retry up to MAX_RETRIES times on network-related errors only, exponential backoff 2**attempt
 """
 
-import time
 import logging
+import time
+import urllib.error
 from typing import Optional
 
 import arxiv
+import requests.exceptions
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +59,7 @@ def search_papers(
 
     Raises:
         ValueError: if query is empty, max_results <= 0, or max_results > 2000.
-        Exception:  re-raised after MAX_RETRIES exhausted on any error.
+        Exception:  re-raised after MAX_RETRIES exhausted on network errors.
     """
     # --- Input validation ---
     if not query or not query.strip():
@@ -96,9 +98,7 @@ def search_papers(
     results: list[dict] = []
     skipped = 0
 
-    # Retry on any exception with exponential backoff.
-    # Broad Exception catch is intentional: covers all network-related errors
-    # including generic timeouts, connection resets, and library-level failures.
+    # Retry only on network-related errors with exponential backoff.
     for attempt in range(MAX_RETRIES):
         try:
             for paper in client.results(search):
@@ -117,8 +117,7 @@ def search_papers(
 
                 count = len(results)
                 logger.debug(
-                    f"  [{count}/{max_results}] {metadata['id']}: "
-                    f"{metadata['title'][:60]}..."
+                    f"  [{count}/{max_results}] {metadata['id']}: {metadata['title'][:60]}..."
                 )
                 if count % 10 == 0:
                     logger.info(
@@ -133,12 +132,17 @@ def search_papers(
             # Successful iteration — exit retry loop
             break
 
-        except Exception as e:
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            ConnectionError,
+            OSError,
+        ) as e:
             if attempt < MAX_RETRIES - 1:
-                wait_time = 2 ** attempt
+                wait_time = 2**attempt
                 logger.warning(
-                    f"  Connection error (attempt {attempt + 1}/{MAX_RETRIES}): {e}. "
-                    f"Retrying in {wait_time}s..."
+                    f"  Network error (attempt {attempt + 1}/{MAX_RETRIES}): {e}. "
+                    f"Retrying from scratch in {wait_time}s..."
                 )
                 time.sleep(wait_time)
                 # Reset and retry from scratch
@@ -181,12 +185,12 @@ def _extract_metadata(paper: arxiv.Result) -> dict:
     pdf_url = f"https://arxiv.org/pdf/{arxiv_id}"
 
     metadata = {
-        "id":         arxiv_id,
-        "title":      paper.title.strip().replace("\n", " "),
-        "authors":    [str(a) for a in paper.authors],
-        "year":       paper.published.year if paper.published else None,
-        "abstract":   paper.summary.strip().replace("\n", " "),
-        "pdf_url":    pdf_url,
+        "id": arxiv_id,
+        "title": paper.title.strip().replace("\n", " "),
+        "authors": [str(a) for a in paper.authors],
+        "year": paper.published.year if paper.published else None,
+        "abstract": paper.summary.strip().replace("\n", " "),
+        "pdf_url": pdf_url,
         "categories": paper.categories,
     }
 
@@ -238,23 +242,29 @@ if __name__ == "__main__":
         format="%(asctime)s [%(levelname)s] %(message)s",
     )
 
-    parser = argparse.ArgumentParser(
-        description="arXiv Search Module — StructLitRAG Sprint 1"
-    )
+    parser = argparse.ArgumentParser(description="arXiv Search Module — StructLitRAG Sprint 1")
     parser.add_argument(
-        "--query", "-q", required=True,
+        "--query",
+        "-q",
+        required=True,
         help='Search keyword, e.g., "vision transformer"',
     )
     parser.add_argument(
-        "--n", type=int, default=5,
+        "--n",
+        type=int,
+        default=5,
         help="Number of papers to retrieve (default: 5)",
     )
     parser.add_argument(
-        "--category", "-c", default=None,
+        "--category",
+        "-c",
+        default=None,
         help='Optional category filter, e.g., "cs.AI"',
     )
     parser.add_argument(
-        "--output", "-o", default=None,
+        "--output",
+        "-o",
+        default=None,
         help="Save results as JSON to this file path (optional)",
     )
     args = parser.parse_args()
@@ -270,14 +280,16 @@ if __name__ == "__main__":
 
     is_valid, errors = validate_metadata_list(papers)
     if not is_valid:
-        print("Validation failed:\n" + "\n".join(errors))
+        print("❌ Validation failed:\n" + "\n".join(errors))
     else:
-        print(f"Validation passed — {len(papers)} papers, exactly 7 keys each")
+        print(f"✅ Validation passed — {len(papers)} papers, exactly 7 keys each")
 
     for i, p in enumerate(papers, 1):
         print(f"\n[{i}] {p['id']} ({p['year']})")
         print(f"    Title   : {p['title'][:80]}{'...' if len(p['title']) > 80 else ''}")
-        print(f"    Authors : {', '.join(p['authors'][:3])}{'...' if len(p['authors']) > 3 else ''}")
+        print(
+            f"    Authors : {', '.join(p['authors'][:3])}{'...' if len(p['authors']) > 3 else ''}"
+        )
         print(f"    Category: {', '.join(p['categories'][:3])}")
         print(f"    PDF URL : {p['pdf_url']}")
         print(f"    Abstract: {p['abstract'][:100]}...")
