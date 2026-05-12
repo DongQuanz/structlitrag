@@ -1,31 +1,34 @@
 """
 arxiv_search.py (StructLitRAG Sprint 1 — Task P1)
 
-Nhiệm vụ: Nhận keyword → trả về list metadata của N paper từ arXiv.
+Task: Receive a keyword -> return a list of N paper metadata from arXiv.
 
-Tiêu chí:
-  - Dùng arxiv.Client() + arxiv.Search(), sort by Relevance
-  - Trả về list metadata đủ 7 keys
-  - pdf_url construct từ get_short_id() — KHÔNG dùng result.pdf_url
-  - Lọc paper [WITHDRAWN] và abstract rỗng
-  - time.sleep(0.4) sau mỗi batch (rate limit arXiv)
-  - Guard max_results > 2000 → raise ValueError
-  - Retry tối đa 3 lần khi network timeout, exponential backoff 2**attempt
+Spec:
+  - Use arxiv.Client() + arxiv.Search(), sort by Relevance
+  - Return a list of metadata with exactly 7 required keys
+  - pdf_url constructed from get_short_id() — do NOT use result.pdf_url
+  - Filter out [WITHDRAWN] papers and papers with empty abstracts
+  - time.sleep(0.4) handled by Client's delay_seconds (not inside the loop)
+  - Guard max_results > 2000 -> raise ValueError
+  - Retry up to MAX_RETRIES times on network-related errors only, exponential backoff 2**attempt
 """
 
-import time
 import logging
+import time
+import urllib.error
 from typing import Optional
+
 import arxiv
 
 logger = logging.getLogger(__name__)
 
-# 7 keys bắt buộc theo spec
+# Exactly 7 required keys as per spec
 REQUIRED_KEYS = ["id", "title", "authors", "year", "abstract", "pdf_url", "categories"]
 
-SLEEP_BETWEEN_CALLS = 0.4  # giây — tuân thủ arXiv rate limit (max 3 req/s)
-MAX_RETRIES = 3  # số lần retry khi network timeout
-ARXIV_MAX_RESULTS = 2000  # arXiv không hỗ trợ quá 2000 kết quả
+# arXiv Terms of Service: max 3 requests/second -> use 0.4s delay between pages
+SLEEP_BETWEEN_CALLS = 0.4
+MAX_RETRIES = 3
+ARXIV_MAX_RESULTS = 2000  # arXiv API hard limit
 
 
 def search_papers(
@@ -35,54 +38,53 @@ def search_papers(
     category_filter: Optional[str] = None,
 ) -> list[dict]:
     """
-    Tìm kiếm paper trên arXiv và trả về list metadata.
+    Search for papers on arXiv and return a list of metadata dicts.
 
     Args:
-        query:           Từ khóa tìm kiếm (ví dụ: "vision transformer attention")
-        max_results:     Số paper tối đa cần lấy (default 50, tối đa 2000)
-        sort_by:         Tiêu chí sắp xếp (Relevance, SubmittedDate, LastUpdatedDate)
-        category_filter: Lọc theo category arXiv (ví dụ: "cs.AI", "cs.LG"). None = không lọc.
+        query:           Search keyword (e.g. "vision transformer attention").
+        max_results:     Maximum number of valid papers to retrieve (default 50, max 2000).
+        sort_by:         Sort criterion (Relevance, SubmittedDate, LastUpdatedDate).
+        category_filter: Optional arXiv category filter (e.g. "cs.AI"). None = no filter.
 
     Returns:
-        List[dict], mỗi dict có đúng 7 keys:
-            - id          (str)  : arXiv ID, ví dụ "2010.11929"
-            - title       (str)  : tiêu đề paper
-            - authors     (list) : danh sách tên tác giả
-            - year        (int)  : năm xuất bản (từ published date)
-            - abstract    (str)  : tóm tắt paper
-            - pdf_url     (str)  : URL tải PDF — f"https://arxiv.org/pdf/{id}"
-            - categories  (list) : danh sách category arXiv
+        List[dict], each dict contains exactly 7 keys:
+            - id          (str)  : arXiv ID, e.g. "2010.11929v2"
+            - title       (str)  : paper title
+            - authors     (list) : list of author name strings
+            - year        (int)  : publication year (from published date)
+            - abstract    (str)  : paper abstract (non-empty, non-withdrawn)
+            - pdf_url     (str)  : PDF URL — "https://arxiv.org/pdf/{id}"
+            - categories  (list) : list of arXiv category strings
 
     Raises:
-        ValueError: nếu query rỗng, max_results <= 0, hoặc max_results > 2000
+        ValueError: if query is empty, max_results <= 0, or max_results > 2000.
+        Exception:  re-raised after MAX_RETRIES exhausted on network errors.
     """
     # --- Input validation ---
     if not query or not query.strip():
-        raise ValueError("query không được rỗng")
+        raise ValueError("query cannot be empty")
 
     if max_results <= 0:
-        raise ValueError(f"max_results phải > 0, nhận được: {max_results}")
+        raise ValueError(f"max_results must be > 0, received: {max_results}")
 
     if max_results > ARXIV_MAX_RESULTS:
         raise ValueError(
-            f"max_results không được vượt quá {ARXIV_MAX_RESULTS} (giới hạn arXiv), "
-            f"nhận được: {max_results}"
+            f"max_results cannot exceed {ARXIV_MAX_RESULTS} (arXiv limit), received: {max_results}"
         )
 
-    # Áp dụng category filter vào query nếu có
+    # Append category filter to query string if provided
     search_query = query.strip()
     if category_filter:
         search_query = f"{search_query} AND cat:{category_filter}"
 
-    logger.info(
-        f"Đang tìm kiếm arXiv: query='{search_query}', max_results={max_results}"
-    )
+    logger.info(f"Searching arXiv: query='{search_query}', max_results={max_results}")
 
-    # Dùng arxiv.Client() theo spec
+    # Use Client with built-in rate limiting via delay_seconds.
+    # Set num_retries=0 so the outer retry loop has full control over backoff.
     client = arxiv.Client(
-        page_size=min(max_results, 100),  # API giới hạn 100/page
+        page_size=min(max_results, 100),  # arXiv API page limit is 100
         delay_seconds=SLEEP_BETWEEN_CALLS,
-        num_retries=MAX_RETRIES,
+        num_retries=0,
     )
 
     search = arxiv.Search(
@@ -91,19 +93,19 @@ def search_papers(
         sort_by=sort_by,
     )
 
-    results = []
+    results: list[dict] = []
     skipped = 0
 
-    # Retry với exponential backoff khi network timeout
+    # Retry only on network-related errors with exponential backoff.
     for attempt in range(MAX_RETRIES):
         try:
             for paper in client.results(search):
                 abstract_text = paper.summary.strip()
 
-                # Lọc bỏ paper rác: abstract rỗng hoặc đã bị rút lại
+                # Skip papers with empty abstract or marked as withdrawn
                 if not abstract_text or "[WITHDRAWN]" in abstract_text.upper():
                     logger.warning(
-                        f"  Bỏ qua paper withdrawn/rỗng abstract: {paper.get_short_id()}"
+                        f"  Skipping withdrawn/empty-abstract paper: {paper.get_short_id()}"
                     )
                     skipped += 1
                     continue
@@ -113,62 +115,69 @@ def search_papers(
 
                 count = len(results)
                 logger.debug(
-                    f"  [{count}/{max_results}] {metadata['id']}: "
-                    f"{metadata['title'][:60]}..."
+                    f"  [{count}/{max_results}] {metadata['id']}: {metadata['title'][:60]}..."
                 )
                 if count % 10 == 0:
                     logger.info(
-                        f"  Đã lấy {count} paper (bỏ qua {skipped} withdrawn), tiếp tục..."
+                        f"  Retrieved {count} papers "
+                        f"(skipped {skipped} withdrawn/empty), continuing..."
                     )
 
-                time.sleep(SLEEP_BETWEEN_CALLS)
-
-                # Dừng sớm khi đủ max_results paper hợp lệ
+                # Stop early once we have enough valid papers
                 if count >= max_results:
                     break
 
-            # Thoát khỏi retry loop nếu thành công
+            # Successful iteration — exit retry loop
             break
 
-        except Exception as e:
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            ConnectionError,
+            OSError,
+        ) as e:
             if attempt < MAX_RETRIES - 1:
                 wait_time = 2**attempt
                 logger.warning(
-                    f"  Lỗi kết nối (attempt {attempt + 1}/{MAX_RETRIES}): {e}. "
-                    f"Retry sau {wait_time}s..."
+                    f"  Network error (attempt {attempt + 1}/{MAX_RETRIES}): {e}. "
+                    f"Retrying from scratch in {wait_time}s..."
                 )
                 time.sleep(wait_time)
-                # Reset results để retry từ đầu
+                # Reset and retry from scratch
                 results = []
                 skipped = 0
             else:
-                logger.error(f"  Thất bại sau {MAX_RETRIES} lần retry: {e}")
+                logger.error(f"  Failed after {MAX_RETRIES} retries: {e}")
                 raise
 
     if skipped:
-        logger.info(f"  Tổng bỏ qua: {skipped} paper withdrawn/không có abstract")
-    logger.info(f"Tìm thấy {len(results)} paper cho query: '{query}'")
+        logger.info(f"  Total skipped: {skipped} withdrawn/empty-abstract papers")
+    logger.info(
+        f"Retrieved {len(results)}/{max_results} requested papers (skipped {skipped} withdrawn)"
+    )
     print(
-        f"  Tìm thấy {len(results)} paper cho query: '{query}' (bỏ qua {skipped} withdrawn)"
+        f"  Retrieved {len(results)}/{max_results} requested papers (skipped {skipped} withdrawn)"
     )
     return results
 
 
 def _extract_metadata(paper: arxiv.Result) -> dict:
     """
-    Trích xuất đúng 7 keys bắt buộc từ một arxiv.Result.
+    Extract exactly 7 required keys from an arxiv.Result object.
+
+    Constructs pdf_url from get_short_id() instead of paper.pdf_url
+    to avoid stale or version-mismatched URLs returned by the API.
 
     Args:
-        paper: Kết quả từ arxiv API
+        paper: A result object from the arXiv API.
 
     Returns:
-        dict với đúng 7 keys theo spec
-    """
-    # get_short_id() trả về ID chuẩn nhất (ví dụ "2010.11929v2")
-    arxiv_id = paper.get_short_id()
+        dict with exactly the 7 keys defined in REQUIRED_KEYS.
 
-    # Construct pdf_url từ ID thay vì paper.pdf_url — theo spec
-    # vì paper.pdf_url đôi khi trỏ về URL cũ hoặc version không mong muốn
+    Raises:
+        AssertionError: if the resulting dict is missing any required key.
+    """
+    arxiv_id = paper.get_short_id()  # e.g. "2010.11929v2"
     pdf_url = f"https://arxiv.org/pdf/{arxiv_id}"
 
     metadata = {
@@ -181,9 +190,9 @@ def _extract_metadata(paper: arxiv.Result) -> dict:
         "categories": paper.categories,
     }
 
-    # Validation: đảm bảo đủ 7 keys
+    # Sanity check: ensure exactly the 7 required keys are present
     assert set(metadata.keys()) == set(REQUIRED_KEYS), (
-        f"Metadata thiếu key! Có: {set(metadata.keys())}, cần: {set(REQUIRED_KEYS)}"
+        f"Metadata key mismatch! Got: {set(metadata.keys())}, expected: {set(REQUIRED_KEYS)}"
     )
 
     return metadata
@@ -191,28 +200,34 @@ def _extract_metadata(paper: arxiv.Result) -> dict:
 
 def validate_metadata_list(results: list[dict]) -> tuple[bool, list[str]]:
     """
-    Kiểm tra danh sách metadata có đủ 7 keys bắt buộc không.
-    Dùng trong unit test và integration test.
+    Validate that every dict in a results list has all 7 required keys
+    and that critical string fields are non-None.
+
+    Used by unit tests and integration tests.
+
+    Args:
+        results: List of metadata dicts returned by search_papers().
 
     Returns:
-        (is_valid, errors): tuple bool và list lỗi (rỗng nếu hợp lệ)
+        (is_valid, errors): True and an empty list if valid;
+                            False and a list of error strings otherwise.
     """
     errors = []
     for i, item in enumerate(results):
         missing = set(REQUIRED_KEYS) - set(item.keys())
         if missing:
-            errors.append(f"Paper[{i}] thiếu keys: {missing}")
-        # Kiểm tra không có giá trị None ở các field quan trọng
+            errors.append(f"Paper[{i}] missing keys: {missing}")
+        # Critical fields must not be None
         for key in ["id", "title", "abstract", "pdf_url"]:
             if item.get(key) is None:
-                errors.append(f"Paper[{i}].{key} là None")
+                errors.append(f"Paper[{i}].{key} is None")
 
     return len(errors) == 0, errors
 
 
-# ──────────────────────────────────────────────────────────────
-# CLI interface (dùng để test nhanh từ terminal)
-# ──────────────────────────────────────────────────────────────
+# ---------------------------------------------------------------------------
+# CLI interface — for quick manual testing from the terminal
+# ---------------------------------------------------------------------------
 if __name__ == "__main__":
     import argparse
     import json
@@ -222,41 +237,48 @@ if __name__ == "__main__":
         format="%(asctime)s [%(levelname)s] %(message)s",
     )
 
-    parser = argparse.ArgumentParser(
-        description="arXiv Search Module — StructLitRAG Sprint 1"
-    )
+    parser = argparse.ArgumentParser(description="arXiv Search Module — StructLitRAG Sprint 1")
     parser.add_argument(
         "--query",
         "-q",
         required=True,
-        help='Từ khóa tìm kiếm, ví dụ: "vision transformer"',
+        help='Search keyword, e.g., "vision transformer"',
     )
     parser.add_argument(
-        "--n", type=int, default=5, help="Số paper cần lấy (default: 5)"
+        "--n",
+        type=int,
+        default=5,
+        help="Number of papers to retrieve (default: 5)",
     )
     parser.add_argument(
-        "--category", "-c", default=None, help='Lọc category, ví dụ: "cs.AI"'
+        "--category",
+        "-c",
+        default=None,
+        help='Optional category filter, e.g., "cs.AI"',
     )
     parser.add_argument(
-        "--output", "-o", default=None, help="Lưu JSON ra file (optional)"
+        "--output",
+        "-o",
+        default=None,
+        help="Save results as JSON to this file path (optional)",
     )
     args = parser.parse_args()
 
-    print(f"\n🔍 Tìm kiếm: '{args.query}' (n={args.n})")
-    print("─" * 50)
+    print(f"\nSearching: '{args.query}' (n={args.n})")
+    print("-" * 50)
 
     papers = search_papers(
-        query=args.query, max_results=args.n, category_filter=args.category
+        query=args.query,
+        max_results=args.n,
+        category_filter=args.category,
     )
 
-    # Validate
     is_valid, errors = validate_metadata_list(papers)
     if not is_valid:
-        print("❌ Validation thất bại:\n" + "\n".join(errors))
+        print("❌ Validation failed:\n" + "\n".join(errors))
     else:
-        print(f"✅ Validation passed — {len(papers)} papers, đủ 7 keys")
+        print(f"✅ Validation passed — {len(papers)} papers, exactly 7 keys each")
 
-    # In kết quả
     for i, p in enumerate(papers, 1):
         print(f"\n[{i}] {p['id']} ({p['year']})")
         print(f"    Title   : {p['title'][:80]}{'...' if len(p['title']) > 80 else ''}")
@@ -267,8 +289,7 @@ if __name__ == "__main__":
         print(f"    PDF URL : {p['pdf_url']}")
         print(f"    Abstract: {p['abstract'][:100]}...")
 
-    # Lưu file nếu có --output
     if args.output:
         with open(args.output, "w", encoding="utf-8") as f:
             json.dump(papers, f, ensure_ascii=False, indent=2)
-        print(f"\n💾 Đã lưu {len(papers)} papers → {args.output}")
+        print(f"\nSaved {len(papers)} papers -> {args.output}")

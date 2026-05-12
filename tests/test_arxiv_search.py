@@ -1,51 +1,53 @@
 """
-tests/test_arxiv_search.py — Unit Tests cho SCRUM-7 (task P1)
+tests/test_arxiv_search.py — Unit Tests for SCRUM-7 (task P1)
 
-Chạy: pytest tests/test_arxiv_search.py -v
+Run: pytest tests/test_arxiv_search.py -v
 """
 
-import pytest
-from unittest.mock import MagicMock, patch
-from datetime import datetime
-import sys
 import os
+import sys
+from datetime import datetime
+from unittest.mock import MagicMock, patch
 
-# Thêm src vào path
+import pytest
+
+# Add src to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from src.ingestion.arxiv_search import (
-    search_papers,
-    validate_metadata_list,
+    MAX_RETRIES,
     REQUIRED_KEYS,
     SLEEP_BETWEEN_CALLS,
-    MAX_RETRIES,
+    search_papers,
+    validate_metadata_list,
 )
 
-
-# ─── Fixture: tạo mock paper ────────────────────────────────────────────────
+# ─── Fixture: create mock paper ─────────────────────────────────────────────
 
 
 def make_mock_paper(arxiv_id="2010.11929", title="Attention Is All You Need"):
-    """Tạo một mock arxiv.Result để dùng trong test."""
+    """Create a mock arxiv.Result to use in tests."""
     mock = MagicMock()
     mock.entry_id = f"http://arxiv.org/abs/{arxiv_id}"
     mock.title = title
     mock.authors = [MagicMock(__str__=lambda self: "Vaswani et al.")]
     mock.published = datetime(2017, 6, 12)
-    mock.summary = "The dominant sequence transduction models are based on complex recurrent neural networks."
+    mock.summary = (
+        "The dominant sequence transduction models are based on complex recurrent neural networks."
+    )
     mock.pdf_url = f"https://arxiv.org/pdf/{arxiv_id}"
     mock.categories = ["cs.LG", "cs.AI"]
     mock.get_short_id = MagicMock(return_value=arxiv_id)
     return mock
 
 
-# ─── Test 1: trả về đúng 7 keys ─────────────────────────────────────────────
+# ─── Test 1: returns exactly 7 keys ─────────────────────────────────────────
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
 @patch("src.ingestion.arxiv_search.time.sleep")
 def test_returns_7_required_keys(mock_sleep, mock_client_class):
-    """Kết quả phải có đúng 7 keys bắt buộc."""
+    """The result must contain exactly the 7 required keys."""
     mock_client = MagicMock()
     mock_client.results.return_value = iter([make_mock_paper()])
     mock_client_class.return_value = mock_client
@@ -55,20 +57,20 @@ def test_returns_7_required_keys(mock_sleep, mock_client_class):
     assert len(results) == 1
     paper = results[0]
     assert set(paper.keys()) == set(REQUIRED_KEYS), (
-        f"Thiếu keys: {set(REQUIRED_KEYS) - set(paper.keys())}"
+        f"Missing keys: {set(REQUIRED_KEYS) - set(paper.keys())}"
     )
 
 
-# ─── Test 2: max_results được tôn trọng (len(results) <= max_results) ────────
+# ─── Test 2: max_results is respected (len(results) <= max_results) ─────────
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
 @patch("src.ingestion.arxiv_search.time.sleep")
 def test_max_results_respected(mock_sleep, mock_client_class):
-    """len(results) không được vượt quá max_results."""
+    """len(results) must not exceed max_results."""
     max_results = 3
     mock_client = MagicMock()
-    # Trả về nhiều hơn max_results để kiểm tra guard
+    # Return more than max_results to test the guard
     mock_client.results.return_value = iter(
         [make_mock_paper(arxiv_id=f"200{i}.1111{i}") for i in range(10)]
     )
@@ -77,17 +79,17 @@ def test_max_results_respected(mock_sleep, mock_client_class):
     results = search_papers(query="deep learning", max_results=max_results)
 
     assert len(results) <= max_results, (
-        f"Kết quả ({len(results)}) vượt quá max_results ({max_results})"
+        f"Results length ({len(results)}) exceeds max_results ({max_results})"
     )
 
 
-# ─── Test 3: không có abstract rỗng trong kết quả ───────────────────────────
+# ─── Test 3: no empty abstract in results ───────────────────────────────────
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
 @patch("src.ingestion.arxiv_search.time.sleep")
 def test_no_empty_abstract_in_results(mock_sleep, mock_client_class):
-    """Không có paper nào với abstract rỗng trong kết quả trả về."""
+    """No paper with an empty abstract should be in the returned results."""
     empty_abstract = make_mock_paper(arxiv_id="1111.1111", title="No Abstract")
     empty_abstract.summary = "   "  # whitespace only
 
@@ -100,18 +102,18 @@ def test_no_empty_abstract_in_results(mock_sleep, mock_client_class):
     results = search_papers(query="BERT", max_results=5)
 
     for paper in results:
-        assert paper["abstract"].strip() != "", "Kết quả chứa paper có abstract rỗng"
+        assert paper["abstract"].strip() != "", "Result contains a paper with an empty abstract"
 
 
-# ─── Test 4: pdf_url có dạng https://arxiv.org/pdf/... ──────────────────────
+# ─── Test 4: pdf_url format is https://arxiv.org/pdf/... ────────────────────
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
 @patch("src.ingestion.arxiv_search.time.sleep")
 def test_pdf_url_format(mock_sleep, mock_client_class):
-    """pdf_url phải có format https://arxiv.org/pdf/<id>"""
+    """pdf_url must have the format https://arxiv.org/pdf/<id>"""
     paper = make_mock_paper(arxiv_id="2010.11929v2")
-    paper.pdf_url = "https://old-url.arxiv.org/something/else"  # URL cũ bị bỏ qua
+    paper.pdf_url = "https://old-url.arxiv.org/something/else"  # Old URL should be ignored
     paper.get_short_id = MagicMock(return_value="2010.11929v2")
 
     mock_client = MagicMock()
@@ -121,48 +123,47 @@ def test_pdf_url_format(mock_sleep, mock_client_class):
     results = search_papers(query="ViT", max_results=1)
 
     assert results[0]["pdf_url"].startswith("https://arxiv.org/pdf/"), (
-        f"pdf_url không đúng format: {results[0]['pdf_url']}"
+        f"pdf_url format is incorrect: {results[0]['pdf_url']}"
     )
     assert results[0]["pdf_url"] == "https://arxiv.org/pdf/2010.11929v2"
-    # Phải dùng construct từ ID, không dùng paper.pdf_url cũ
+    # Must construct from ID, do not use the old paper.pdf_url
     assert results[0]["pdf_url"] != "https://old-url.arxiv.org/something/else"
 
 
-# ─── Test 5: dùng arxiv.Client() ────────────────────────────────────────────
+# ─── Test 5: uses arxiv.Client() ────────────────────────────────────────────
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
 @patch("src.ingestion.arxiv_search.time.sleep")
 def test_uses_arxiv_client(mock_sleep, mock_client_class):
-    """Phải dùng arxiv.Client(), không dùng arxiv.Search() trực tiếp."""
+    """Must use arxiv.Client(), not arxiv.Search() directly."""
     mock_client = MagicMock()
     mock_client.results.return_value = iter([make_mock_paper()])
     mock_client_class.return_value = mock_client
 
     search_papers(query="vision transformer", max_results=1)
 
-    mock_client_class.assert_called_once()  # Client được khởi tạo
-    mock_client.results.assert_called_once()  # client.results() được gọi
+    mock_client_class.assert_called_once()  # Client is initialized
+    mock_client.results.assert_called_once()  # client.results() is called
 
 
-# ─── Test 6: time.sleep(0.4) được gọi ──────────────────────────────────────
+# ─── Test 6: delay_seconds is configured in Client ──────────────────────────
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
 @patch("src.ingestion.arxiv_search.time.sleep")
-def test_has_sleep_between_calls(mock_sleep, mock_client_class):
-    """Phải có time.sleep(SLEEP_BETWEEN_CALLS) để tránh rate limit."""
+def test_client_uses_delay_seconds(mock_sleep, mock_client_class):
+    """Must configure arxiv.Client with delay_seconds=SLEEP_BETWEEN_CALLS to avoid rate limit."""
     mock_client = MagicMock()
     mock_client.results.return_value = iter([make_mock_paper() for _ in range(3)])
     mock_client_class.return_value = mock_client
 
     search_papers(query="BERT", max_results=3)
 
-    assert mock_sleep.call_count >= 1
-    # Ít nhất một lần sleep phải là SLEEP_BETWEEN_CALLS (0.4)
-    sleep_values = [call[0][0] for call in mock_sleep.call_args_list]
-    assert SLEEP_BETWEEN_CALLS in sleep_values, (
-        f"Không tìm thấy sleep({SLEEP_BETWEEN_CALLS}) trong {sleep_values}"
+    # Check if Client was instantiated with delay_seconds=0.4
+    call_kwargs = mock_client_class.call_args[1]
+    assert call_kwargs.get("delay_seconds") == SLEEP_BETWEEN_CALLS, (
+        f"Expected delay_seconds={SLEEP_BETWEEN_CALLS}, got {call_kwargs.get('delay_seconds')}"
     )
 
 
@@ -170,11 +171,11 @@ def test_has_sleep_between_calls(mock_sleep, mock_client_class):
 
 
 def test_sleep_constant_value():
-    """SLEEP_BETWEEN_CALLS phải là 0.4 theo spec."""
+    """SLEEP_BETWEEN_CALLS must be 0.4 as per spec."""
     assert SLEEP_BETWEEN_CALLS == 0.4
 
 
-# ─── Test 8: ValueError khi query rỗng ──────────────────────────────────────
+# ─── Test 8: ValueError on empty query ──────────────────────────────────────
 
 
 def test_raises_on_empty_query():
@@ -201,14 +202,14 @@ def test_raises_on_invalid_max_results_negative():
 
 
 def test_raises_on_max_results_over_2000():
-    """arXiv không hỗ trợ quá 2000 kết quả — phải raise ValueError sớm."""
+    """arXiv does not support more than 2000 results — must raise ValueError early."""
     with pytest.raises(ValueError, match="2000"):
         search_papers(query="transformer", max_results=2001)
 
 
 def test_raises_on_max_results_exactly_limit():
-    """max_results = 2000 phải được chấp nhận (không raise)."""
-    # Chỉ kiểm tra validation, không thực sự call API
+    """max_results = 2000 must be accepted (no raise)."""
+    # Only check validation, do not actually call API
     with (
         patch("src.ingestion.arxiv_search.arxiv.Client") as mock_client_class,
         patch("src.ingestion.arxiv_search.time.sleep"),
@@ -217,18 +218,18 @@ def test_raises_on_max_results_exactly_limit():
         mock_client.results.return_value = iter([])
         mock_client_class.return_value = mock_client
 
-        # Không raise là pass
+        # Passing without raising is a success
         results = search_papers(query="transformer", max_results=2000)
         assert isinstance(results, list)
 
 
-# ─── Test 10: Lọc paper [WITHDRAWN] ─────────────────────────────────────────
+# ─── Test 10: Filter [WITHDRAWN] papers ─────────────────────────────────────
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
 @patch("src.ingestion.arxiv_search.time.sleep")
 def test_filters_withdrawn_papers(mock_sleep, mock_client_class):
-    """Paper có [WITHDRAWN] trong abstract phải bị bỏ qua hoàn toàn."""
+    """Papers with [WITHDRAWN] in abstract must be completely ignored."""
     withdrawn = make_mock_paper(arxiv_id="0000.0000", title="Withdrawn Paper")
     withdrawn.summary = "[WITHDRAWN] This paper has been withdrawn by the authors."
 
@@ -248,7 +249,7 @@ def test_filters_withdrawn_papers(mock_sleep, mock_client_class):
 @patch("src.ingestion.arxiv_search.arxiv.Client")
 @patch("src.ingestion.arxiv_search.time.sleep")
 def test_filters_withdrawn_case_insensitive(mock_sleep, mock_client_class):
-    """[withdrawn] (lowercase) cũng phải bị lọc."""
+    """[withdrawn] (lowercase) must also be filtered."""
     withdrawn = make_mock_paper(arxiv_id="0001.0001")
     withdrawn.summary = "[withdrawn] paper removed."
 
@@ -263,7 +264,7 @@ def test_filters_withdrawn_case_insensitive(mock_sleep, mock_client_class):
 @patch("src.ingestion.arxiv_search.arxiv.Client")
 @patch("src.ingestion.arxiv_search.time.sleep")
 def test_all_withdrawn_returns_empty(mock_sleep, mock_client_class):
-    """Nếu tất cả paper đều bị withdrawn, trả về list rỗng (không crash)."""
+    """If all papers are withdrawn, return empty list (no crash)."""
     w1 = make_mock_paper(arxiv_id="0001.0001")
     w1.summary = "[WITHDRAWN]"
     w2 = make_mock_paper(arxiv_id="0002.0002")
@@ -277,13 +278,13 @@ def test_all_withdrawn_returns_empty(mock_sleep, mock_client_class):
     assert results == []
 
 
-# ─── Test 11: giá trị các fields ────────────────────────────────────────────
+# ─── Test 11: metadata field values ─────────────────────────────────────────
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
 @patch("src.ingestion.arxiv_search.time.sleep")
 def test_metadata_values_correct(mock_sleep, mock_client_class):
-    """Kiểm tra từng field có giá trị đúng kiểu."""
+    """Check that each field has the correct type and value."""
     mock_paper = make_mock_paper(arxiv_id="2010.11929", title="Vision Transformer")
     mock_client = MagicMock()
     mock_client.results.return_value = iter([mock_paper])
@@ -305,7 +306,7 @@ def test_metadata_values_correct(mock_sleep, mock_client_class):
 
 
 def test_validate_metadata_list_valid():
-    """validate_metadata_list pass với data đúng format."""
+    """validate_metadata_list passes with correctly formatted data."""
     valid_data = [
         {
             "id": "2010.11929",
@@ -318,12 +319,12 @@ def test_validate_metadata_list_valid():
         }
     ]
     is_valid, errors = validate_metadata_list(valid_data)
-    assert is_valid, f"Lỗi không mong đợi: {errors}"
+    assert is_valid, f"Unexpected errors: {errors}"
     assert errors == []
 
 
 def test_validate_metadata_list_missing_key():
-    """validate_metadata_list fail khi thiếu key."""
+    """validate_metadata_list fails when a key is missing."""
     bad_data = [{"id": "123", "title": "Only two keys"}]
     is_valid, errors = validate_metadata_list(bad_data)
     assert not is_valid
@@ -331,10 +332,10 @@ def test_validate_metadata_list_missing_key():
 
 
 def test_validate_metadata_list_none_value():
-    """validate_metadata_list fail khi field quan trọng là None."""
+    """validate_metadata_list fails when an important field is None."""
     bad_data = [
         {
-            "id": None,  # None không hợp lệ
+            "id": None,  # None is invalid
             "title": "Test",
             "authors": [],
             "year": 2021,
@@ -347,52 +348,55 @@ def test_validate_metadata_list_none_value():
     assert not is_valid
 
 
-# ─── Test 13: Retry khi network timeout ─────────────────────────────────────
+# ─── Test 13: Retry on network timeout ──────────────────────────────────────
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
 @patch("src.ingestion.arxiv_search.time.sleep")
 def test_retries_on_network_error(mock_sleep, mock_client_class):
-    """Khi gặp lỗi network, phải retry tối đa MAX_RETRIES lần."""
+    """On network error, must retry up to MAX_RETRIES times."""
     mock_client = MagicMock()
-    # Lần đầu raise exception, lần sau trả về kết quả bình thường
+    # SỬA Ở ĐÂY: Ném TimeoutError thay vì Exception
     mock_client.results.side_effect = [
-        Exception("Connection timeout"),
+        TimeoutError("Connection timeout"),
         iter([make_mock_paper()]),
     ]
     mock_client_class.return_value = mock_client
 
     results = search_papers(query="transformer", max_results=1)
 
-    # Sau khi retry, phải có kết quả
+    # Must have results after retry
     assert len(results) == 1
-    # Sleep phải được gọi (bao gồm cả backoff sleep)
+    # Sleep must be called (for exponential backoff)
     assert mock_sleep.call_count >= 1
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
 @patch("src.ingestion.arxiv_search.time.sleep")
 def test_raises_after_max_retries(mock_sleep, mock_client_class):
-    """Sau MAX_RETRIES lần thất bại, phải raise exception."""
+    """After MAX_RETRIES failures, must raise exception."""
     mock_client = MagicMock()
-    mock_client.results.side_effect = Exception("Persistent network error")
+    # SỬA Ở ĐÂY: Ném ConnectionError thay vì Exception
+    mock_client.results.side_effect = ConnectionError("Persistent network error")
     mock_client_class.return_value = mock_client
 
-    with pytest.raises(Exception, match="Persistent network error"):
+    # SỬA Ở ĐÂY: Bắt ConnectionError thay vì Exception
+    with pytest.raises(ConnectionError, match="Persistent network error"):
         search_papers(query="transformer", max_results=1)
 
-    # Client.results phải được gọi đúng MAX_RETRIES lần
+    # Client.results must be called exactly MAX_RETRIES times
     assert mock_client.results.call_count == MAX_RETRIES
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
 @patch("src.ingestion.arxiv_search.time.sleep")
 def test_exponential_backoff_on_retry(mock_sleep, mock_client_class):
-    """Sleep thời gian tăng dần theo 2**attempt khi retry."""
+    """Sleep time increases exponentially (2**attempt) on retry."""
     mock_client = MagicMock()
+    # SỬA Ở ĐÂY: Ném TimeoutError thay vì Exception
     mock_client.results.side_effect = [
-        Exception("Timeout"),
-        Exception("Timeout"),
+        TimeoutError("Timeout"),
+        TimeoutError("Timeout"),
         iter([make_mock_paper()]),
     ]
     mock_client_class.return_value = mock_client
@@ -400,10 +404,10 @@ def test_exponential_backoff_on_retry(mock_sleep, mock_client_class):
     results = search_papers(query="transformer", max_results=1)
     assert len(results) == 1
 
-    # Tách các backoff sleep (2**0=1, 2**1=2) khỏi rate-limit sleep (0.4)
+    # Extract backoff sleeps (2**0=1, 2**1=2)
     sleep_values = [call[0][0] for call in mock_sleep.call_args_list]
-    assert 1 in sleep_values, f"Thiếu backoff sleep(1): {sleep_values}"  # 2**0
-    assert 2 in sleep_values, f"Thiếu backoff sleep(2): {sleep_values}"  # 2**1
+    assert 1 in sleep_values, f"Missing backoff sleep(1): {sleep_values}"  # 2**0
+    assert 2 in sleep_values, f"Missing backoff sleep(2): {sleep_values}"  # 2**1
 
 
 # ─── Test 14: category_filter ───────────────────────────────────────────────
@@ -412,10 +416,8 @@ def test_exponential_backoff_on_retry(mock_sleep, mock_client_class):
 @patch("src.ingestion.arxiv_search.arxiv.Search")
 @patch("src.ingestion.arxiv_search.arxiv.Client")
 @patch("src.ingestion.arxiv_search.time.sleep")
-def test_category_filter_appended_to_query(
-    mock_sleep, mock_client_class, mock_search_class
-):
-    """category_filter phải được append vào query dưới dạng 'AND cat:...'"""
+def test_category_filter_appended_to_query(mock_sleep, mock_client_class, mock_search_class):
+    """category_filter must be appended to query as 'AND cat:...'"""
     mock_client = MagicMock()
     mock_client.results.return_value = iter([make_mock_paper()])
     mock_client_class.return_value = mock_client
@@ -425,20 +427,20 @@ def test_category_filter_appended_to_query(
 
     search_papers(query="transformer", max_results=1, category_filter="cs.AI")
 
-    # Kiểm tra query được truyền vào arxiv.Search
+    # Check the query passed to arxiv.Search
     call_kwargs = mock_search_class.call_args
     actual_query = call_kwargs[1].get("query") or call_kwargs[0][0]
     assert "cs.AI" in actual_query
     assert "AND cat:cs.AI" in actual_query
 
 
-# ─── Test 15: n papers đúng số lượng ────────────────────────────────────────
+# ─── Test 15: correct number of papers returned ─────────────────────────────
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
 @patch("src.ingestion.arxiv_search.time.sleep")
 def test_returns_correct_number_of_papers(mock_sleep, mock_client_class):
-    """Trả về đúng số paper theo max_results."""
+    """Return the exact number of papers specified by max_results."""
     n = 5
     mock_client = MagicMock()
     mock_client.results.return_value = iter(
