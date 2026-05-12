@@ -19,7 +19,6 @@ import urllib.error
 from typing import Optional
 
 import arxiv
-import requests.exceptions
 
 logger = logging.getLogger(__name__)
 
