@@ -69,8 +69,7 @@ def search_papers(
 
     if max_results > ARXIV_MAX_RESULTS:
         raise ValueError(
-            f"max_results cannot exceed {ARXIV_MAX_RESULTS} (arXiv limit), "
-            f"received: {max_results}"
+            f"max_results cannot exceed {ARXIV_MAX_RESULTS} (arXiv limit), received: {max_results}"
         )
 
     # Append category filter to query string if provided
@@ -154,12 +153,10 @@ def search_papers(
     if skipped:
         logger.info(f"  Total skipped: {skipped} withdrawn/empty-abstract papers")
     logger.info(
-        f"Retrieved {len(results)}/{max_results} requested papers "
-        f"(skipped {skipped} withdrawn)"
+        f"Retrieved {len(results)}/{max_results} requested papers (skipped {skipped} withdrawn)"
     )
     print(
-        f"  Retrieved {len(results)}/{max_results} requested papers "
-        f"(skipped {skipped} withdrawn)"
+        f"  Retrieved {len(results)}/{max_results} requested papers (skipped {skipped} withdrawn)"
     )
     return results
 
@@ -195,8 +192,7 @@ def _extract_metadata(paper: arxiv.Result) -> dict:
 
     # Sanity check: ensure exactly the 7 required keys are present
     assert set(metadata.keys()) == set(REQUIRED_KEYS), (
-        f"Metadata key mismatch! Got: {set(metadata.keys())}, "
-        f"expected: {set(REQUIRED_KEYS)}"
+        f"Metadata key mismatch! Got: {set(metadata.keys())}, expected: {set(REQUIRED_KEYS)}"
     )
 
     return metadata
