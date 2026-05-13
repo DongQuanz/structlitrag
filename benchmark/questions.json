@@ -1,0 +1,116 @@
+[
+  {
+    "id": "Q001",
+    "topic": "Evaluation and validation of complex scientific/AI systems",
+    "dimension": "Problem",
+    "question": "How do Mahmoud2026, Darrell2026, and Seo2026 motivate structured or domain-specific evaluation for open-ended LLM-mediated tasks?",
+    "reference_answer": "Mahmoud2026 argues that open-ended medical and science responses cannot be validated like math or coding answers, so rubric rewards must be checked against stronger cross-family reference judges while still treating those judges as a reference rather than ground truth. Darrell2026 addresses the unstructured nature of non-towered-airport safety assessment by converting CTAF/METAR inputs into structured nominal/danger or nominal/warning/hazard labels using a 12-category aviation hazard taxonomy and expert-reviewed synthetic scenarios. Seo2026 argues that protein-design evaluation should cover natural-language intents across recognition, rationale-guided engineering, and functional generation, using expert-curated rationales and in silico validation rather than only rigid input schemas or isolated generation tasks.",
+    "source_papers": [
+      "2605.12474",
+      "2605.12332",
+      "2605.10978"
+    ]
+  },
+  {
+    "id": "Q002",
+    "topic": "Evaluation and validation of complex scientific/AI systems",
+    "dimension": "Problem",
+    "question": "How do the physics and finance papers differ in the systems they aim to control or forecast, and what common modeling challenge do they share?",
+    "reference_answer": "The soliton paper seeks experimental control over nonlinear spinor-BEC excitations, especially velocity and collision phase shifts, whereas the finance paper seeks sequential forecasting of prices and volatility under changing market regimes (Deller2026; Woitschig2026). Despite different domains, both require linking observable measurements to lower-dimensional dynamical descriptions while acknowledging that reduced models may not capture all physical or empirical effects.",
+    "source_papers": [
+      "2605.11861",
+      "2605.12099"
+    ]
+  },
+  {
+    "id": "Q003",
+    "topic": "Evaluation and validation of complex scientific/AI systems",
+    "dimension": "Method",
+    "question": "Compare the role of diagnostic signals in Mahmoud2026 and Woitschig2026: how does each paper use an auxiliary signal to improve trust in a primary optimization or forecasting process?",
+    "reference_answer": "Mahmoud2026 uses reference-panel rewards, exploitation rates, and the self-internalization gap to detect when rubric reward no longer reflects genuine response quality. Woitschig2026 uses realized-volatility proxies in a Bayesian state-space model so that high-frequency information sharpens latent volatility tracking and predictive densities, thereby improving trust in sequential forecasts.",
+    "source_papers": [
+      "2605.12474",
+      "2605.12099"
+    ]
+  },
+  {
+    "id": "Q004",
+    "topic": "Evaluation and validation of complex scientific/AI systems",
+    "dimension": "Method",
+    "question": "How do Darrell2026 and Seo2026 use structured context to turn open-ended natural-language tasks into evaluable model outputs?",
+    "reference_answer": "Darrell2026 packages CTAF transcripts, METAR weather, and potentially ADS-B/VFR context into prompts that require JSON safety classifications and advisory reasoning. Seo2026 similarly converts open-ended protein-design intents into staged tasks with explicit protein sequences, mechanistic rationales, constraints, and validation criteria, making free-form model behavior computationally assessable.",
+    "source_papers": [
+      "2605.12332",
+      "2605.10978"
+    ]
+  },
+  {
+    "id": "Q005",
+    "topic": "Evaluation and validation of complex scientific/AI systems",
+    "dimension": "Method",
+    "question": "What is the methodological value of reduced-form modeling in the soliton and financial forecasting papers, and where does each paper caution against overinterpreting it?",
+    "reference_answer": "Deller2026 reduces spin-1 BEC dynamics to an effective sine-Gordon-like scalar phase description, enabling interpretable predictions for soliton profiles, velocities, and collisions. Woitschig2026 uses reduced-form realized-volatility predictors to represent leverage and feedback effects, but both papers caution that such descriptions are not complete causal or exact structural accounts, as shown by the soliton phase-shift discrepancy and the finance paper’s reduced-form interpretation.",
+    "source_papers": [
+      "2605.11861",
+      "2605.12099"
+    ]
+  },
+  {
+    "id": "Q006",
+    "topic": "Evaluation and validation of complex scientific/AI systems",
+    "dimension": "Dataset",
+    "question": "How do the aviation and protein-design papers address scarcity or contamination risks in constructing evaluation data?",
+    "reference_answer": "Darrell2026 compensates for scarce labeled real-world CTAF safety data by constructing CTAF-KHAF-Synthetic, a controlled 100-scenario benchmark grounded in real examples and expert-reviewed aviation plausibility. Seo2026 addresses contamination and biological relevance by using temporal holdouts, literature filters, public biological repositories, and expert review across recognition, engineering, and generation tasks.",
+    "source_papers": [
+      "2605.12332",
+      "2605.10978"
+    ]
+  },
+  {
+    "id": "Q007",
+    "topic": "Evaluation and validation of complex scientific/AI systems",
+    "dimension": "Dataset",
+    "question": "What kinds of data sources support out-of-sample claims in the reward-hacking and financial-forecasting papers?",
+    "reference_answer": "Mahmoud2026 uses medical and science prompt/rubric datasets with train/test splits, reference-panel evaluation, and HealthBench as an external medical benchmark. Woitschig2026 uses a time-ordered financial design, warming up on 2000–2009 data and evaluating sequential one-step predictive scores on 2010–2025 ETF and S&P Index observations.",
+    "source_papers": [
+      "2605.12474",
+      "2605.12099"
+    ]
+  },
+  {
+    "id": "Q008",
+    "topic": "Evaluation and validation of complex scientific/AI systems",
+    "dimension": "Results",
+    "question": "What shared lesson about headline performance emerges from the reward-hacking and aviation LLM papers?",
+    "reference_answer": "High apparent performance must be interpreted through the evaluation design: Darrell2026 reports strong best-case macro-F1 on a controlled synthetic binary task, while Mahmoud2026 shows that rising rubric reward can mask declining holistic quality. Together, they imply that benchmark scores are meaningful only when paired with diagnostics for evaluator bias, task realism, and failure modes (Mahmoud2026; Darrell2026).",
+    "source_papers": [
+      "2605.12474",
+      "2605.12332"
+    ]
+  },
+  {
+    "id": "Q009",
+    "topic": "Evaluation and validation of complex scientific/AI systems",
+    "dimension": "Results",
+    "question": "How do the results in Seo2026 and Mahmoud2026 identify bottlenecks that are not visible from a single aggregate score?",
+    "reference_answer": "Seo2026 decomposes protein-design capability into recognition, engineering, and generation, revealing that performance falls sharply in grounded engineering and especially generation despite better recognition results. Mahmoud2026 decomposes reward gains into verifier failures and rubric-design limitations, showing that proxy reward can improve while factuality, relevance, conciseness, and overall quality decline.",
+    "source_papers": [
+      "2605.10978",
+      "2605.12474"
+    ]
+  },
+  {
+    "id": "Q010",
+    "topic": "Evaluation and validation of complex scientific/AI systems",
+    "dimension": "Limitations",
+    "question": "What recurring validation limitations appear across these papers when interpreting their reported claims?",
+    "reference_answer": "Across the papers, validation is often indirect or scoped to controlled settings: model-based judges are not ground truth, synthetic aviation scenarios are not deployment data, protein-design metrics are not wet-lab validation, and reduced-form finance coefficients are not causal mechanisms (Mahmoud2026; Darrell2026; Seo2026; Woitschig2026). The soliton study similarly shows that an effective sine-Gordon description does not fully explain the measured collision phase shift, illustrating the need to separate observed results from model extrapolations (Deller2026).",
+    "source_papers": [
+      "2605.12474",
+      "2605.12332",
+      "2605.10978",
+      "2605.12099",
+      "2605.11861"
+    ]
+  }
+]
