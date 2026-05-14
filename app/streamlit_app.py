@@ -63,9 +63,7 @@ with st.sidebar:
 # ─────────────────────────────────────────────
 if page == "🔍 Search & Ingest":
     st.title("🔍 Search & Ingest Papers")
-    st.markdown(
-        "Query arXiv, download PDFs, parse and chunk them into `data/chunks/chunks.json`."
-    )
+    st.markdown("Query arXiv, download PDFs, parse and chunk them into `data/chunks/chunks.json`.")
 
     with st.form("search_form"):
         col1, col2 = st.columns([3, 1])
@@ -75,9 +73,7 @@ if page == "🔍 Search & Ingest":
                 placeholder="e.g., vision transformer self-supervised learning",
             )
         with col2:
-            n_papers = st.number_input(
-                "# papers", min_value=1, max_value=50, value=20, step=1
-            )
+            n_papers = st.number_input("# papers", min_value=1, max_value=50, value=20, step=1)
 
         submitted = st.form_submit_button("🚀 Search & Build Index", type="primary")
 
@@ -85,9 +81,7 @@ if page == "🔍 Search & Ingest":
         if not query.strip():
             st.error("Please enter a research topic.")
         else:
-            st.info(
-                f"⏳ Pipeline not connected yet (Sprint 2). Query: **{query}** | N={n_papers}"
-            )
+            st.info(f"⏳ Pipeline not connected yet (Sprint 2). Query: **{query}** | N={n_papers}")
             # Sprint 2 hook:
             # results = arxiv_search(query, n_papers)
             # pdfs   = pdf_downloader(results)
@@ -185,18 +179,27 @@ elif page == "⚙️ Settings":
     col1, col2, col3 = st.columns(3)
     with col1:
         chunk_size = st.number_input(
-            "Chunk size (tokens)", min_value=128, max_value=1024,
-            value=st.session_state.chunk_size, step=64,
+            "Chunk size (tokens)",
+            min_value=128,
+            max_value=1024,
+            value=st.session_state.chunk_size,
+            step=64,
         )
     with col2:
         overlap = st.number_input(
-            "Overlap (tokens)", min_value=0, max_value=256,
-            value=st.session_state.overlap, step=16,
+            "Overlap (tokens)",
+            min_value=0,
+            max_value=256,
+            value=st.session_state.overlap,
+            step=16,
         )
     with col3:
         top_k = st.number_input(
-            "Top-K retrieval", min_value=1, max_value=15,
-            value=st.session_state.top_k, step=1,
+            "Top-K retrieval",
+            min_value=1,
+            max_value=15,
+            value=st.session_state.top_k,
+            step=1,
         )
 
     if st.button("💾 Save settings", type="primary"):
