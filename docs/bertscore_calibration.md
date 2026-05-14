@@ -18,6 +18,8 @@ StructLitRAG outputs are expected to contain academic paraphrasing, synthesis, a
 
 Calibration notebook: `notebooks/bertscore_calibration.ipynb`
 
+Pinned version for reproducibility: `bert-score==0.3.13`
+
 The notebook defines one reference sentence and three hypothesis cases:
 
 1. **High similarity**: close paraphrase of the reference,
@@ -28,11 +30,19 @@ Then it computes Precision, Recall, and F1 in two modes:
 
 ```python
 from bert_score import score
-P_raw, R_raw, F1_raw = score(hypotheses, references, lang="en", verbose=True)
+P_raw, R_raw, F1_raw = score(
+    hypotheses,
+    references,
+    lang="en",
+    model_type="roberta-large",
+    verbose=True,
+    rescale_with_baseline=False,
+)
 P_rescaled, R_rescaled, F1_rescaled = score(
     hypotheses,
     references,
     lang="en",
+    model_type="roberta-large",
     verbose=True,
     rescale_with_baseline=True,
 )
@@ -40,7 +50,7 @@ P_rescaled, R_rescaled, F1_rescaled = score(
 
 ## Observed local calibration results
 
-### Raw BERTScore (`lang="en"`, default `roberta-large`)
+### Raw BERTScore (`lang="en"`, `model_type="roberta-large"`, `rescale_with_baseline=False`)
 
 | Case | Precision | Recall | F1 |
 |---|---:|---:|---:|
@@ -69,6 +79,7 @@ Recommended interpretation for StructLitRAG evaluation:
   - **Poor**: `F1 < 0.15`
 
 Revisit thresholds after collecting more in-project examples.
+These thresholds are bootstrapped from a minimal synthetic set of 1 reference + 3 hypotheses and must be re-estimated on larger in-domain validation data.
 
 ## Limitations
 
