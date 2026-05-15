@@ -106,6 +106,7 @@ def _encoded(text: str) -> list[int]:
     """Encode text with the same tokenizer used by the chunking module."""
     return _ENCODING.encode(text)
 
+
 def _expected_token_slices(text: str, chunk_size: int, overlap: int) -> list[list[int]]:
     """Build expected token windows using the same sliding-window rule."""
     tokens = _encoded(text.strip())
@@ -173,7 +174,9 @@ class TestChunkTextBasicOutput:
         assert all(chunk["total_chunks"] == len(chunks) for chunk in chunks)
 
     def test_chunk_ids_are_stable_and_zero_padded(self) -> None:
-        chunks = chunk_text(_make_parsed(paper_id="paper_xyz"), _make_meta(), chunk_size=64, overlap=16)
+        chunks = chunk_text(
+            _make_parsed(paper_id="paper_xyz"), _make_meta(), chunk_size=64, overlap=16
+        )
 
         assert chunks[0]["chunk_id"] == "paper_xyz_chunk_0000"
         if len(chunks) > 1:
