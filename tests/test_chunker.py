@@ -19,6 +19,8 @@ import tiktoken
 # ---------------------------------------------------------------------------
 # Path bootstrap
 # ---------------------------------------------------------------------------
+# Allows the test file to be executed from the project root, the tests folder,
+# or an IDE without breaking absolute imports.
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
@@ -104,6 +106,34 @@ def _encoded(text: str) -> list[int]:
     """Encode text with the same tokenizer used by the chunking module."""
     return _ENCODING.encode(text)
 
+def _expected_token_slices(text: str, chunk_size: int, overlap: int) -> list[list[int]]:
+    """Build expected token windows using the same sliding-window rule."""
+    tokens = _encoded(text.strip())
+    step = chunk_size - overlap
+    slices: list[list[int]] = []
+
+    for start in range(0, len(tokens), step):
+        end = min(start + chunk_size, len(tokens))
+        slices.append(tokens[start:end])
+        if end == len(tokens):
+            break
+
+    return slices
+
+
+def _expected_char_offsets(text: str, chunk_size: int, overlap: int) -> list[int]:
+    """Build expected character offsets from decoded token prefixes."""
+    tokens = _encoded(text.strip())
+    step = chunk_size - overlap
+    offsets: list[int] = []
+
+    for start in range(0, len(tokens), step):
+        offsets.append(len(_ENCODING.decode(tokens[:start])))
+        if min(start + chunk_size, len(tokens)) == len(tokens):
+            break
+
+    return offsets
+
 
 def _assert_required_keys(chunk: dict[str, Any]) -> None:
     """Assert that a generated chunk contains the complete expected schema."""
@@ -143,9 +173,7 @@ class TestChunkTextBasicOutput:
         assert all(chunk["total_chunks"] == len(chunks) for chunk in chunks)
 
     def test_chunk_ids_are_stable_and_zero_padded(self) -> None:
-        chunks = chunk_text(
-            _make_parsed(paper_id="paper_xyz"), _make_meta(), chunk_size=64, overlap=16
-        )
+        chunks = chunk_text(_make_parsed(paper_id="paper_xyz"), _make_meta(), chunk_size=64, overlap=16)
 
         assert chunks[0]["chunk_id"] == "paper_xyz_chunk_0000"
         if len(chunks) > 1:
@@ -172,11 +200,39 @@ class TestTokenWindowBehavior:
 
         assert all(chunk["token_count"] <= chunk_size for chunk in chunks)
 
-    def test_token_count_matches_reencoded_chunk_text(self) -> None:
-        chunks = chunk_text(_make_parsed(), _make_meta(), chunk_size=64, overlap=16)
+    def test_total_chunks_matches_expected_window_count(self) -> None:
+        chunk_size = 64
+        overlap = 16
+        parsed = _make_parsed()
+        chunks = chunk_text(parsed, _make_meta(), chunk_size=chunk_size, overlap=overlap)
+        expected_slices = _expected_token_slices(parsed["full_text"], chunk_size, overlap)
 
-        for chunk in chunks:
-            assert chunk["token_count"] == len(_encoded(chunk["text"]))
+        assert len(chunks) == len(expected_slices)
+        assert all(chunk["total_chunks"] == len(expected_slices) for chunk in chunks)
+
+    def test_overlap_zero_is_supported(self) -> None:
+        chunk_size = 64
+        overlap = 0
+        parsed = _make_parsed()
+        chunks = chunk_text(parsed, _make_meta(), chunk_size=chunk_size, overlap=overlap)
+        expected_slices = _expected_token_slices(parsed["full_text"], chunk_size, overlap)
+
+        assert len(chunks) == len(expected_slices)
+        for chunk, expected_tokens in zip(chunks, expected_slices):
+            assert chunk["text"] == _ENCODING.decode(expected_tokens)
+            assert chunk["token_count"] == len(expected_tokens)
+
+    def test_chunks_match_expected_token_windows(self) -> None:
+        chunk_size = 64
+        overlap = 16
+        parsed = _make_parsed()
+        chunks = chunk_text(parsed, _make_meta(), chunk_size=chunk_size, overlap=overlap)
+        expected_slices = _expected_token_slices(parsed["full_text"], chunk_size, overlap)
+
+        assert len(chunks) == len(expected_slices)
+        for chunk, expected_tokens in zip(chunks, expected_slices):
+            assert chunk["text"] == _ENCODING.decode(expected_tokens)
+            assert chunk["token_count"] == len(expected_tokens)
 
     def test_adjacent_chunks_share_expected_overlap_tokens(self) -> None:
         chunk_size = 48
@@ -293,11 +349,15 @@ class TestCharacterOffsets:
 
         assert chunks[0]["char_offset"] == 0
 
-    def test_char_offsets_are_non_decreasing(self) -> None:
-        chunks = chunk_text(_make_parsed(), _make_meta(), chunk_size=64, overlap=16)
+    def test_char_offsets_match_decoded_token_prefixes(self) -> None:
+        chunk_size = 64
+        overlap = 16
+        parsed = _make_parsed()
+        chunks = chunk_text(parsed, _make_meta(), chunk_size=chunk_size, overlap=overlap)
         offsets = [chunk["char_offset"] for chunk in chunks]
+        expected_offsets = _expected_char_offsets(parsed["full_text"], chunk_size, overlap)
 
-        assert offsets == sorted(offsets)
+        assert offsets == expected_offsets
 
 
 # ---------------------------------------------------------------------------
