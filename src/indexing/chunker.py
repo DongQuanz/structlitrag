@@ -1,9 +1,9 @@
 """
 Token-based chunking utilities for the StructLitRAG ingestion pipeline.
 
-This module converts cleaned academic text into fixed-size overlapping
-token chunks. Each chunk maintains the required metadata and a char_offset
-field for traceability during retrieval and synthesis.
+This module converts cleaned academic text into fixed-size overlapping token
+chunks. Each chunk keeps stable metadata and a character offset for source
+tracing during retrieval and synthesis.
 """
 
 from __future__ import annotations
@@ -48,20 +48,18 @@ def _get_encoder() -> tiktoken.Encoding:
     """
     Return the tokenizer used for chunking.
 
-    The encoder is cached so the ingestion pipeline does not recreate it for
-    every document. The cl100k_base encoding is a practical default for
-    Claude style RAG pipelines and ensures the document is split
-    accurately by tokens.
+    The encoder is initialised on first use and cached across calls so repeated
+    ingestion runs do not recreate the tokenizer for every document.
     """
     return tiktoken.get_encoding(_ENCODING_NAME)
 
 
 def _validate_chunk_config(chunk_size: int, overlap: int) -> None:
-    """Validate chunking parameters before any expensive tokenization work."""
-    if not isinstance(chunk_size, int) or chunk_size <= 0:
+    """Validate chunking parameters before tokenization."""
+    if type(chunk_size) is not int or chunk_size <= 0:
         raise ValueError("chunk_size must be a positive integer.")
 
-    if not isinstance(overlap, int) or overlap < 0:
+    if type(overlap) is not int or overlap < 0:
         raise ValueError("overlap must be a non-negative integer.")
 
     if overlap >= chunk_size:
@@ -85,9 +83,9 @@ def _normalise_authors(value: Any) -> list[str]:
     """
     Convert author metadata into a list of strings.
 
-    The search stage may provide authors as a list of strings, a joined
-    string, or author-like objects. Keeping this field stable avoids downstream
-    JSON serialization and vector indexing issues.
+    Metadata sources may provide authors as a list of strings, a joined string,
+    or author-like objects with a name attribute. A stable list keeps JSON
+    serialization and vector-index metadata predictable.
     """
     if value is None:
         return []
@@ -118,16 +116,15 @@ def _normalise_year(value: Any) -> int | None:
     """
     Convert year-like metadata into an integer or None.
 
-    Supports integers, numeric strings, and date or datetime-like objects
-    exposing a year attribute. This ensures temporal filters work correctly
-    during the retrieval phase.
+    Supports integers, numeric strings, and date-like objects exposing a year
+    attribute. Invalid or implausible years are kept as None.
     """
     if value is None:
         return None
 
     year_attr = getattr(value, "year", None)
     if isinstance(year_attr, int):
-        return year_attr
+        return year_attr if 1900 <= year_attr <= 2100 else None
 
     try:
         year = int(str(value).strip()[:4])
@@ -142,11 +139,11 @@ def _build_metadata(
     paper_meta: dict[str, Any] | None,
 ) -> dict[str, Any]:
     """
-    Merge parser output and document metadata into a stable chunk metadata object.
+    Merge parsed text metadata and bibliographic metadata.
 
-    The paper_id from the parsed object is preferred because it comes from the local
-    file name used by the ingestion cache. Bibliographic fields are taken from
-    paper_meta when available.
+    The parsed paper_id is preferred because it represents the local document
+    identity used throughout ingestion. Bibliographic fields are taken from
+    paper_meta when available and fall back to parsed values when needed.
     """
     meta = paper_meta or {}
 
@@ -175,32 +172,8 @@ def _build_metadata(
     }
 
 
-def _estimate_char_offset(full_text: str, chunk_text: str, search_from: int) -> int:
-    """
-    Estimate the starting character offset of a decoded token chunk.
-
-    Token windows do not directly expose character offsets. The function first
-    searches forward from the previous chunk position, then falls back to a
-    global search. If no exact match is found, it returns a monotonic fallback
-    offset for debugging and source tracing.
-    """
-    if not chunk_text:
-        return max(search_from, 0)
-
-    safe_start = max(search_from, 0)
-    index = full_text.find(chunk_text, safe_start)
-    if index != -1:
-        return index
-
-    index = full_text.find(chunk_text)
-    if index != -1:
-        return index
-
-    return safe_start
-
-
 def _assert_required_chunk_keys(chunk: dict[str, Any]) -> None:
-    """Catch accidental schema regressions while developing the ingestion code."""
+    """Catch accidental schema regressions during development."""
     missing = _REQUIRED_CHUNK_KEYS - chunk.keys()
     if missing:
         raise RuntimeError(f"Generated chunk is missing required keys: {sorted(missing)}")
@@ -220,23 +193,26 @@ def chunk_text(
     """
     Split parsed academic text into fixed-size overlapping token chunks.
 
-    Uses a sliding window strategy: each successive chunk starts chunk_size minus
-    overlap tokens after the previous one, so adjacent chunks share overlap
-    tokens of context. The encoding is initialised on first use and cached
-    across calls for better throughput.
+    Uses a sliding window strategy. Each successive chunk starts chunk_size
+    minus overlap tokens after the previous chunk, so adjacent chunks share
+    overlap tokens of context.
+
+    Character offsets are derived from token-prefix decoding. This avoids mixing
+    token overlap with character length and keeps offsets aligned with the same
+    token boundaries used to build each chunk.
 
     Args:
         parsed: Output from the text parsing stage. Expected keys include
-            paper_id, full_text and is_scanned.
-        paper_meta: Bibliographic metadata dict. Typical keys include
-            id, title, authors and year or published.
+            paper_id, full_text, and is_scanned.
+        paper_meta: Bibliographic metadata. Typical keys include id, title,
+            authors, year, published, published_date, or updated.
         chunk_size: Maximum number of tokens per chunk. Defaults to 512.
         overlap: Number of shared tokens between adjacent chunks. Defaults to 64.
 
     Returns:
-        A list of chunk dictionaries. Each chunk contains the core metadata
-        fields needed for indexing: chunk_id, paper_id, title, authors, year,
-        chunk_index, total_chunks, text, token_count, and char_offset.
+        A list of chunk dictionaries. Each chunk contains chunk_id, paper_id,
+        title, authors, year, chunk_index, total_chunks, text, token_count, and
+        char_offset.
 
     Raises:
         ValueError: If chunk_size or overlap is invalid.
@@ -254,7 +230,8 @@ def chunk_text(
     full_text = str(parsed.get("full_text") or "").strip()
     if not full_text:
         logger.info(
-            "Skipping document with empty full_text: %s", parsed.get("paper_id", "unknown_paper")
+            "Skipping document with empty full_text: %s",
+            parsed.get("paper_id", "unknown_paper"),
         )
         return []
 
@@ -269,14 +246,18 @@ def chunk_text(
     step = chunk_size - overlap
 
     chunks: list[dict[str, Any]] = []
-    search_from = 0
+    prefix_token_start = 0
+    prefix_char_offset = 0
 
     for chunk_index, start in enumerate(range(0, total_tokens, step)):
+        if start > prefix_token_start:
+            prefix_char_offset += len(encoder.decode(tokens[prefix_token_start:start]))
+            prefix_token_start = start
+
         end = min(start + chunk_size, total_tokens)
         token_slice = tokens[start:end]
         text = encoder.decode(token_slice)
-        char_offset = _estimate_char_offset(full_text, text, search_from)
-        search_from = max(char_offset + 1, char_offset + len(text) - overlap)
+        char_offset = prefix_char_offset
 
         chunk = {
             "chunk_id": f"{metadata['paper_id']}_chunk_{chunk_index:04d}",
@@ -285,7 +266,7 @@ def chunk_text(
             "authors": metadata["authors"],
             "year": metadata["year"],
             "chunk_index": chunk_index,
-            "total_chunks": 0,  # Filled after all chunks are generated
+            "total_chunks": 0,
             "text": text,
             "token_count": len(token_slice),
             "char_offset": char_offset,
