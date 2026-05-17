@@ -439,7 +439,7 @@ If you use StructLitRAG in your research, please cite:
                   for Academic Literature Synthesis},
   author       = {Danh-Phuong Nguyen, Dong-Quan Ngo-Nguyen, Ngoc-Phuc Nguyen, Minh-Anh Nguyen},
   year         = {2026},
-  howpublished = {\url{https://github.com/<your-org>/StructLitRAG}},
+  howpublished = {\url{https://github.com/DongQuanz/StructLitRAG}},
   note         = {Computational Thinking Course Project, 2025--2026}
 }
 ```
