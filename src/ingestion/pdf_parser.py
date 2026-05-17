@@ -53,10 +53,88 @@ _RE_EXCESS_NL = re.compile(r"\n{3,}")
 # Unicode ligature / fancy-quote cleanup applied after NFKD normalisation
 _RE_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
+# Common academic section headings that must not be removed as header/footer noise
+_SECTION_HEADING_WHITELIST = {
+    "ABSTRACT",
+    "INTRODUCTION",
+    "RELATED WORK",
+    "BACKGROUND",
+    "METHOD",
+    "METHODS",
+    "METHODOLOGY",
+    "APPROACH",
+    "EXPERIMENT",
+    "EXPERIMENTS",
+    "EVALUATION",
+    "RESULT",
+    "RESULTS",
+    "DISCUSSION",
+    "LIMITATION",
+    "LIMITATIONS",
+    "CONCLUSION",
+    "CONCLUSIONS",
+    "FUTURE WORK",
+    "REFERENCES",
+    "ACKNOWLEDGMENTS",
+    "ACKNOWLEDGEMENTS",
+    "APPENDIX",
+}
+
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+def _normalise_section_heading(line: str) -> str:
+    """
+    Normalise a line before checking whether it is a protected section heading.
+
+    This keeps common variants such as "1 Introduction", "I. INTRODUCTION",
+    and "INTRODUCTION:" from being removed as header or footer noise.
+    """
+    heading = line.strip()
+    heading = re.sub(
+        r"^\s*(?:\d+(?:\.\d+)*|[IVXLC]+)\.?\s+",
+        "",
+        heading,
+        flags=re.IGNORECASE,
+    )
+    heading = re.sub(r"\s+", " ", heading)
+    heading = heading.rstrip(":").upper()
+    return heading
+
+
+def _is_protected_section_heading(line: str) -> bool:
+    """Return True when a line is a common academic section heading."""
+    return _normalise_section_heading(line) in _SECTION_HEADING_WHITELIST
+
+
+def _remove_header_footer_noise(text: str) -> str:
+    """
+    Remove residual header/footer-like lines while preserving section headings.
+
+    Header/footer regexes can accidentally match short all-caps section titles.
+    This helper protects common academic headings before applying the removal
+    rule.
+    """
+    kept_lines: list[str] = []
+
+    for line in text.splitlines():
+        if not line.strip():
+            kept_lines.append(line)
+            continue
+
+        if _is_protected_section_heading(line):
+            kept_lines.append(line)
+            continue
+
+        if _RE_HEADER_FOOTER_LINE.fullmatch(line):
+            continue
+
+        kept_lines.append(line)
+
+    return "\n".join(kept_lines)
 
 
 def _classify_column(x0: float, half_width: float) -> int:
@@ -69,10 +147,10 @@ def _extract_page_text(page: fitz.Page, is_first_page: bool = False) -> str:
     Extract text from a single page in correct reading order.
 
     Strategy:
-    - Retrieve text as blocks (bounding-box + text + type).
-    - Discard image blocks (type != 0) and header/footer margin blocks.
-    - Sort surviving blocks by (column, top-y) to honour 2-column layout.
-    - Give special priority to the top portion of the first page (Title/Abstract).
+    - Retrieve text as blocks instead of plain text so block coordinates can be used.
+    - Use block coordinates to discard image blocks and margin noise.
+    - Sort surviving blocks by column and vertical position to support 2-column layouts.
+    - Give special priority to the top portion of the first page for title and abstract content.
     """
     rect = page.rect
     half_width = rect.width / 2
@@ -126,8 +204,8 @@ def _clean_text(raw_text: str) -> str:
     text = _RE_PAGE_NUMBER.sub("", text)
     text = _RE_SOLO_CITATION.sub("", text)
 
-    # 4. Remove residual header / footer banner lines
-    text = _RE_HEADER_FOOTER_LINE.sub("", text)
+    # 4. Remove residual header / footer banner lines without deleting section headings
+    text = _remove_header_footer_noise(text)
 
     # 5. Normalise horizontal whitespace (tabs, multiple spaces)
     text = _RE_HORIZ_WS.sub(" ", text)
