@@ -154,8 +154,7 @@ def _validate_search_input(query: str, max_results: int) -> None:
 
     if max_results > ARXIV_MAX_RESULTS:
         raise ValueError(
-            f"max_results cannot exceed {ARXIV_MAX_RESULTS} (arXiv limit), "
-            f"received: {max_results}"
+            f"max_results cannot exceed {ARXIV_MAX_RESULTS} (arXiv limit), received: {max_results}"
         )
 
 
@@ -273,8 +272,7 @@ def _extract_metadata(paper: arxiv.Result) -> dict:
 
     # Sanity check: ensure exactly the 7 required keys are present.
     assert set(metadata.keys()) == set(REQUIRED_KEYS), (
-        f"Metadata key mismatch! Got: {set(metadata.keys())}, "
-        f"expected: {set(REQUIRED_KEYS)}"
+        f"Metadata key mismatch! Got: {set(metadata.keys())}, expected: {set(REQUIRED_KEYS)}"
     )
 
     return metadata
@@ -382,10 +380,7 @@ if __name__ == "__main__":
 
     for i, paper in enumerate(papers, 1):
         print(f"\n[{i}] {paper['id']} ({paper['year']})")
-        print(
-            f"    Title   : {paper['title'][:80]}"
-            f"{'...' if len(paper['title']) > 80 else ''}"
-        )
+        print(f"    Title   : {paper['title'][:80]}{'...' if len(paper['title']) > 80 else ''}")
         print(
             f"    Authors : {', '.join(paper['authors'][:3])}"
             f"{'...' if len(paper['authors']) > 3 else ''}"
