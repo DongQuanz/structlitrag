@@ -23,7 +23,7 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
-from src.ingestion.pdf_parser import parse_pdf  # noqa: E402
+from src.ingestion.pdf_parser import _clean_text, parse_pdf  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Fixture paths
@@ -183,6 +183,62 @@ class TestParseValidTextPdf:
     def test_output_is_json_serializable(self, parsed_text_pdf: dict) -> None:
         """Parser output should be directly serializable for ingestion artifacts."""
         json.dumps(parsed_text_pdf, ensure_ascii=False)
+
+
+# ---------------------------------------------------------------------------
+# Tests for text-cleaning behavior
+# ---------------------------------------------------------------------------
+
+
+class TestCleanTextBehavior:
+    """Tests for parser text-cleaning behavior independent of PDF fixtures."""
+
+    def test_clean_text_keeps_common_section_headings(self) -> None:
+        """Common academic section headings should not be removed as header/footer noise."""
+        raw_text = """
+        ABSTRACT
+        This paper proposes a method.
+        INTRODUCTION
+        The main problem is discussed here.
+        """
+
+        cleaned = _clean_text(raw_text)
+
+        assert "ABSTRACT" in cleaned
+        assert "INTRODUCTION" in cleaned
+
+    def test_clean_text_keeps_method_results_and_conclusion_headings(self) -> None:
+        """Other common section headings should also survive the cleaning pipeline."""
+        raw_text = """
+        METHOD
+        We describe the proposed approach.
+        RESULTS
+        The method improves the reported metric.
+        CONCLUSION
+        We summarize the findings.
+        """
+
+        cleaned = _clean_text(raw_text)
+
+        assert "METHOD" in cleaned
+        assert "RESULTS" in cleaned
+        assert "CONCLUSION" in cleaned
+
+    def test_clean_text_removes_non_section_header_footer_noise(self) -> None:
+        """Short all-caps banner-like lines should still be removable as residual noise."""
+        raw_text = """
+        IEEE TRANSACTIONS ON EXAMPLE JOURNAL
+        ABSTRACT
+        This paper proposes a method.
+        1234
+        """
+
+        cleaned = _clean_text(raw_text)
+
+        assert "IEEE TRANSACTIONS ON EXAMPLE JOURNAL" not in cleaned
+        assert "1234" not in cleaned
+        assert "ABSTRACT" in cleaned
+        assert "This paper proposes a method." in cleaned
 
 
 # ---------------------------------------------------------------------------
