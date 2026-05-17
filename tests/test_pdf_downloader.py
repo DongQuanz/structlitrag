@@ -20,7 +20,6 @@ from src.ingestion.pdf_downloader import (  # noqa: E402
     get_cached_path,
 )
 
-
 # ─────────────────────────────────────────────────────────────
 # Fixtures & Helpers
 # ─────────────────────────────────────────────────────────────
