@@ -443,7 +443,8 @@ If you use StructLitRAG in your research, please cite:
   note         = {Computational Thinking Course Project, 2025--2026}
 }
 ```
-\* All authors made equal contributions; the order is random.
+\* *All authors made equal contributions; the order is random.*
+
 ---
 
 ## Acknowledgments
