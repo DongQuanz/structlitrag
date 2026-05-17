@@ -26,7 +26,6 @@ from src.ingestion.arxiv_search import (  # noqa: E402
     validate_metadata_list,
 )
 
-
 # ─── Fixture: create mock paper ─────────────────────────────────────────────
 
 
