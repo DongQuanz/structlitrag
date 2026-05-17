@@ -13,13 +13,13 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-# Import from the full package path
-from src.ingestion.pdf_downloader import (
+from src.ingestion.pdf_downloader import (  # noqa: E402
     MIN_PDF_SIZE_BYTES,
     PDF_MAGIC_BYTES,
     download_pdfs,
     get_cached_path,
 )
+
 
 # ─────────────────────────────────────────────────────────────
 # Fixtures & Helpers
@@ -61,6 +61,7 @@ def _make_mock_response(
     """Create mock requests.Response."""
     if content is None:
         content = _make_valid_pdf_content()
+
     mock_resp = MagicMock()
     mock_resp.status_code = status_code
     mock_resp.content = content
@@ -75,21 +76,17 @@ def _make_mock_response(
 def test_skip_if_already_cached():
     """If file already exists and is valid, do not call requests.get."""
     with tempfile.TemporaryDirectory() as cache_dir:
-        # Pre-create valid file
         paper_id = SAMPLE_PAPERS[0]["id"]
-        # Sanitize for filename consistency
         safe_id = paper_id.replace("/", "_")
         pdf_path = Path(cache_dir) / f"{safe_id}.pdf"
-        pdf_path.write_bytes(_make_valid_pdf_content(20))  # 20KB
+        pdf_path.write_bytes(_make_valid_pdf_content(20))
 
         with patch("src.ingestion.pdf_downloader.requests.get") as mock_get:
             results = download_pdfs([SAMPLE_PAPERS[0]], cache_dir=cache_dir)
 
-        # requests.get should not be called
         mock_get.assert_not_called()
-
-        # local_pdf_path is set correctly
-        assert results[0]["local_pdf_path"] == str(pdf_path)
+        assert results[0]["local_pdf_path"] == str(pdf_path.resolve())
+        assert Path(results[0]["local_pdf_path"]).is_absolute()
 
 
 # ─────────────────────────────────────────────────────────────
@@ -98,22 +95,23 @@ def test_skip_if_already_cached():
 
 
 def test_download_success():
-    """Successful download -> local_pdf_path points to saved file."""
+    """Successful download -> local_pdf_path points to saved absolute file path."""
     with tempfile.TemporaryDirectory() as cache_dir:
         valid_content = _make_valid_pdf_content(20)
         mock_resp = _make_mock_response(200, valid_content)
 
         with patch("src.ingestion.pdf_downloader.requests.get", return_value=mock_resp):
-            with patch("src.ingestion.pdf_downloader.time.sleep"):  # Skip sleep in tests
+            with patch("src.ingestion.pdf_downloader.time.sleep"):
                 results = download_pdfs([SAMPLE_PAPERS[0]], cache_dir=cache_dir)
 
         paper_id = SAMPLE_PAPERS[0]["id"]
         safe_id = paper_id.replace("/", "_")
-        expected_path = str(Path(cache_dir) / f"{safe_id}.pdf")
+        expected_path = (Path(cache_dir) / f"{safe_id}.pdf").resolve()
 
-        assert results[0]["local_pdf_path"] == expected_path
-        assert Path(expected_path).exists()
-        assert Path(expected_path).read_bytes() == valid_content
+        assert results[0]["local_pdf_path"] == str(expected_path)
+        assert Path(results[0]["local_pdf_path"]).is_absolute()
+        assert expected_path.exists()
+        assert expected_path.read_bytes() == valid_content
 
 
 # ─────────────────────────────────────────────────────────────
@@ -156,7 +154,7 @@ def test_http_403_returns_none():
 def test_file_too_small_returns_none():
     """File < 10KB -> mark FAILED, local_pdf_path = None."""
     with tempfile.TemporaryDirectory() as cache_dir:
-        small_content = PDF_MAGIC_BYTES + b"x" * 100  # only ~100 bytes
+        small_content = PDF_MAGIC_BYTES + b"x" * 100
         assert len(small_content) < MIN_PDF_SIZE_BYTES
 
         mock_resp = _make_mock_response(200, small_content)
@@ -164,10 +162,10 @@ def test_file_too_small_returns_none():
         with patch("src.ingestion.pdf_downloader.requests.get", return_value=mock_resp):
             results = download_pdfs([SAMPLE_PAPERS[0]], cache_dir=cache_dir)
 
-        assert results[0]["local_pdf_path"] is None
-        # File is not kept
         paper_id = SAMPLE_PAPERS[0]["id"]
         safe_id = paper_id.replace("/", "_")
+
+        assert results[0]["local_pdf_path"] is None
         assert not (Path(cache_dir) / f"{safe_id}.pdf").exists()
 
 
@@ -179,9 +177,7 @@ def test_file_too_small_returns_none():
 def test_corrupt_pdf_header_returns_none():
     """PDF does not start with %PDF -> corrupt -> local_pdf_path = None."""
     with tempfile.TemporaryDirectory() as cache_dir:
-        # Sufficient size but invalid header
         corrupt_content = b"<html>Not a PDF</html>" + b"x" * (MIN_PDF_SIZE_BYTES + 1000)
-
         mock_resp = _make_mock_response(200, corrupt_content)
 
         with patch("src.ingestion.pdf_downloader.requests.get", return_value=mock_resp):
@@ -191,7 +187,34 @@ def test_corrupt_pdf_header_returns_none():
 
 
 # ─────────────────────────────────────────────────────────────
-# Test 7: Multiple papers — mixed success/failure
+# Test 7: Cached HTML/error page must be rejected and re-downloaded
+# ─────────────────────────────────────────────────────────────
+
+
+def test_cached_file_with_invalid_header_is_redownloaded():
+    """Large cached non-PDF file should not be treated as valid cache."""
+    with tempfile.TemporaryDirectory() as cache_dir:
+        paper_id = SAMPLE_PAPERS[0]["id"]
+        safe_id = paper_id.replace("/", "_")
+        pdf_path = Path(cache_dir) / f"{safe_id}.pdf"
+
+        # Large enough, but invalid header. This simulates a cached HTML/error page.
+        pdf_path.write_bytes(b"<html>Error</html>" + b"x" * (MIN_PDF_SIZE_BYTES + 1000))
+
+        valid_content = _make_valid_pdf_content(20)
+        mock_resp = _make_mock_response(200, valid_content)
+
+        with patch("src.ingestion.pdf_downloader.requests.get", return_value=mock_resp) as mock_get:
+            with patch("src.ingestion.pdf_downloader.time.sleep"):
+                results = download_pdfs([SAMPLE_PAPERS[0]], cache_dir=cache_dir)
+
+        mock_get.assert_called_once()
+        assert results[0]["local_pdf_path"] == str(pdf_path.resolve())
+        assert pdf_path.read_bytes().startswith(PDF_MAGIC_BYTES)
+
+
+# ─────────────────────────────────────────────────────────────
+# Test 8: Multiple papers — mixed success/failure
 # ─────────────────────────────────────────────────────────────
 
 
@@ -203,19 +226,18 @@ def test_multiple_papers_mixed_results():
         def mock_get(url, **kwargs):
             if "2010.11929" in url:
                 return _make_mock_response(200, valid_content)
-            else:
-                return _make_mock_response(404, b"Not Found")
+            return _make_mock_response(404, b"Not Found")
 
         with patch("src.ingestion.pdf_downloader.requests.get", side_effect=mock_get):
             with patch("src.ingestion.pdf_downloader.time.sleep"):
                 results = download_pdfs(SAMPLE_PAPERS, cache_dir=cache_dir)
 
-        assert results[0]["local_pdf_path"] is not None  # success
-        assert results[1]["local_pdf_path"] is None  # 404
+        assert results[0]["local_pdf_path"] is not None
+        assert results[1]["local_pdf_path"] is None
 
 
 # ─────────────────────────────────────────────────────────────
-# Test 8: Input paper without pdf_url -> local_pdf_path = None
+# Test 9: Input paper without pdf_url -> local_pdf_path = None
 # ─────────────────────────────────────────────────────────────
 
 
@@ -232,7 +254,7 @@ def test_missing_pdf_url_returns_none():
 
 
 # ─────────────────────────────────────────────────────────────
-# Test 9: Network timeout -> local_pdf_path = None, no crash
+# Test 10: Network timeout -> local_pdf_path = None, no crash
 # ─────────────────────────────────────────────────────────────
 
 
@@ -251,7 +273,7 @@ def test_network_timeout_returns_none():
 
 
 # ─────────────────────────────────────────────────────────────
-# Test 10: Cache dir is created automatically
+# Test 11: Cache dir is created automatically
 # ─────────────────────────────────────────────────────────────
 
 
@@ -272,7 +294,7 @@ def test_cache_dir_created_automatically():
 
 
 # ─────────────────────────────────────────────────────────────
-# Test 11: Output list retains all original keys
+# Test 12: Output list retains all original keys
 # ─────────────────────────────────────────────────────────────
 
 
@@ -294,37 +316,76 @@ def test_output_retains_original_keys():
 
 
 # ─────────────────────────────────────────────────────────────
-# Test 12: get_cached_path utility function
+# Test 13: get_cached_path utility function
 # ─────────────────────────────────────────────────────────────
 
 
 def test_get_cached_path():
-    """get_cached_path() returns path if file is valid, None otherwise."""
+    """get_cached_path() returns absolute path if file is valid, None otherwise."""
     with tempfile.TemporaryDirectory() as cache_dir:
         paper_id = "2010.11929"
         safe_id = paper_id.replace("/", "_")
         pdf_path = Path(cache_dir) / f"{safe_id}.pdf"
 
-        # File does not exist
+        # File does not exist.
         assert get_cached_path(paper_id, cache_dir) is None
 
-        # Create valid file
+        # Valid file.
         pdf_path.write_bytes(_make_valid_pdf_content(20))
-        assert get_cached_path(paper_id, cache_dir) == str(pdf_path)
+        cached_path = get_cached_path(paper_id, cache_dir)
+        assert cached_path == str(pdf_path.resolve())
+        assert Path(cached_path).is_absolute()
 
-        # File too small
+        # File too small.
         pdf_path.write_bytes(b"tiny")
         assert get_cached_path(paper_id, cache_dir) is None
 
 
 # ─────────────────────────────────────────────────────────────
-# Test 13: paper_id with "/" (e.g., "cs.AI/0510030") -> safe filename
+# Test 14: get_cached_path rejects invalid PDF header
+# ─────────────────────────────────────────────────────────────
+
+
+def test_get_cached_path_rejects_invalid_pdf_header():
+    """Large cached file without %PDF header must be rejected."""
+    with tempfile.TemporaryDirectory() as cache_dir:
+        paper_id = "2010.11929"
+        safe_id = paper_id.replace("/", "_")
+        pdf_path = Path(cache_dir) / f"{safe_id}.pdf"
+
+        pdf_path.write_bytes(b"<html>Error</html>" + b"x" * (MIN_PDF_SIZE_BYTES + 1000))
+
+        assert get_cached_path(paper_id, cache_dir) is None
+
+
+# ─────────────────────────────────────────────────────────────
+# Test 15: relative cache_dir still returns absolute local_pdf_path
+# ─────────────────────────────────────────────────────────────
+
+
+def test_local_pdf_path_is_absolute_for_relative_cache_dir(tmp_path, monkeypatch):
+    """Even when cache_dir is relative, local_pdf_path should be absolute."""
+    monkeypatch.chdir(tmp_path)
+
+    valid_content = _make_valid_pdf_content(20)
+    mock_resp = _make_mock_response(200, valid_content)
+
+    with patch("src.ingestion.pdf_downloader.requests.get", return_value=mock_resp):
+        with patch("src.ingestion.pdf_downloader.time.sleep"):
+            results = download_pdfs([SAMPLE_PAPERS[0]], cache_dir="data/cache")
+
+    assert Path(results[0]["local_pdf_path"]).is_absolute()
+    assert Path(results[0]["local_pdf_path"]).exists()
+
+
+# ─────────────────────────────────────────────────────────────
+# Test 16: paper_id with "/" -> safe filename
 # ─────────────────────────────────────────────────────────────
 
 
 def test_paper_id_with_slash_sanitized():
-    """paper_id contains special characters -> sanitized to valid filename."""
-    paper_with_version = {**SAMPLE_PAPERS[0], "id": "cs.AI/0510030"}
+    """paper_id contains slash -> sanitized to valid filename."""
+    paper_with_slash = {**SAMPLE_PAPERS[0], "id": "cs.AI/0510030"}
 
     with tempfile.TemporaryDirectory() as cache_dir:
         valid_content = _make_valid_pdf_content(20)
@@ -332,9 +393,8 @@ def test_paper_id_with_slash_sanitized():
 
         with patch("src.ingestion.pdf_downloader.requests.get", return_value=mock_resp):
             with patch("src.ingestion.pdf_downloader.time.sleep"):
-                results = download_pdfs([paper_with_version], cache_dir=cache_dir)
+                results = download_pdfs([paper_with_slash], cache_dir=cache_dir)
 
-        # File is created with sanitized name (no "/" in filename)
-        if results[0]["local_pdf_path"]:
-            file_name = Path(results[0]["local_pdf_path"]).name
-            assert "/" not in file_name
+        file_name = Path(results[0]["local_pdf_path"]).name
+        assert "/" not in file_name
+        assert file_name == "cs.AI_0510030.pdf"
