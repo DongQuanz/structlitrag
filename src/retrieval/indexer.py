@@ -166,8 +166,7 @@ def embed_chunks(
 
     if embeddings.shape[0] != len(chunks):
         raise ValueError(
-            f"Embedding count mismatch: got {embeddings.shape[0]}, "
-            f"expected {len(chunks)}."
+            f"Embedding count mismatch: got {embeddings.shape[0]}, expected {len(chunks)}."
         )
 
     if embeddings.shape[1] != EMBEDDING_DIM:
@@ -202,8 +201,7 @@ def build_index(embeddings: np.ndarray) -> faiss.IndexFlatIP:
 
     if embeddings.shape[1] != EMBEDDING_DIM:
         raise ValueError(
-            f"Embedding dimension mismatch: got {embeddings.shape[1]}, "
-            f"expected {EMBEDDING_DIM}."
+            f"Embedding dimension mismatch: got {embeddings.shape[1]}, expected {EMBEDDING_DIM}."
         )
 
     index = faiss.IndexFlatIP(EMBEDDING_DIM)
@@ -211,8 +209,7 @@ def build_index(embeddings: np.ndarray) -> faiss.IndexFlatIP:
 
     if index.ntotal != embeddings.shape[0]:
         raise RuntimeError(
-            f"FAISS index size mismatch: got {index.ntotal}, "
-            f"expected {embeddings.shape[0]}."
+            f"FAISS index size mismatch: got {index.ntotal}, expected {embeddings.shape[0]}."
         )
 
     return index
