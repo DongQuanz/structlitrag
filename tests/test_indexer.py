@@ -34,6 +34,8 @@ def make_fake_chunks(n: int = 50) -> list[dict]:
             "total_chunks": 5,
             "text": f"This is fake chunk text number {i} for testing FAISS indexing.",
             "token_count": 12,
+            # Extra metadata from the real Sprint 1 chunks. The indexer should
+            # preserve it in metadata.json while still removing only the text field.
             "char_offset": i * 1000,
         }
         for i in range(n)
