@@ -67,9 +67,7 @@ def test_query_main_writes_sprint2_output_json(
 
     query.main()
 
-    output = json.loads(
-        (tmp_path / "vision_transformer_Method.json").read_text(encoding="utf-8")
-    )
+    output = json.loads((tmp_path / "vision_transformer_Method.json").read_text(encoding="utf-8"))
     assert retrieve_calls == [
         {
             "topic": "vision transformer",
