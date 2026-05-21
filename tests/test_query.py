@@ -48,17 +48,28 @@ def test_query_main_writes_sprint2_output_json(
             },
         )(),
     )
+
     def fake_retrieve(**kwargs: Any) -> list[dict[str, Any]]:
         retrieve_calls.append(kwargs)
         return chunks
 
     monkeypatch.setattr(query, "retrieve", fake_retrieve)
-    monkeypatch.setattr(query, "extract_per_paper", lambda *_args, **_kwargs: paper_summaries)
-    monkeypatch.setattr(query, "synthesize_dimension", lambda *_args, **_kwargs: synthesis)
+    monkeypatch.setattr(
+        query,
+        "extract_per_paper",
+        lambda *_args, **_kwargs: paper_summaries,
+    )
+    monkeypatch.setattr(
+        query,
+        "synthesize_dimension",
+        lambda *_args, **_kwargs: synthesis,
+    )
 
     query.main()
 
-    output = json.loads((tmp_path / "vision_transformer_Method.json").read_text(encoding="utf-8"))
+    output = json.loads(
+        (tmp_path / "vision_transformer_Method.json").read_text(encoding="utf-8")
+    )
     assert retrieve_calls == [
         {
             "topic": "vision transformer",
