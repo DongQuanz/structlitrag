@@ -41,6 +41,20 @@ The system is built from scratch (no LangChain or LlamaIndex) to maintain full t
 
 ## Architecture
 
+### Sprint 2 Data Flow
+
+The Sprint 2 pipeline extends the Sprint 1 ingestion output with indexing, retrieval, and synthesis:
+
+```text
+ingest → chunk → index → retrieve → synthesize
+```
+
+In practice, the flow is:
+
+```text
+arXiv search → PDF download → PDF parsing → chunking → FAISS indexing → dimension-aware retrieval → per-paper extraction → cross-paper synthesis
+```
+
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │                      INGESTION (Sprint 1)                       │
@@ -132,7 +146,7 @@ export ANTHROPIC_API_KEY="sk-ant-..."
 
 # Run the full pipeline
 python ingest.py --query "vision transformer" --n 20
-python src/retrieval/indexer.py
+python src/retrieval/indexer.py --chunks data/chunks/chunks.json --output data/index
 python query.py --topic "vision transformer" --dimension Method --top-k 5
 
 # Or launch the web UI
@@ -236,6 +250,17 @@ python query.py --topic "vision transformer" --dimension Method --top-k 5
 
 **Available dimensions:** `Problem` · `Method` · `Dataset` · `Results` · `Limitations`
 
+**Expected CLI flow**
+
+```
+[1/3] Retrieving top-5 chunks for dimension 'Method'...
+Retrieved 5 chunks from <N> papers.
+
+[2/3] Extracting per-paper summaries (Claude Haiku)...
+
+[3/3] Synthesizing cross-paper paragraph (Claude Sonnet)...
+```
+
 **Sample output**
 
 ```
@@ -252,6 +277,37 @@ the dependency on large-scale pretraining datasets...
 ============================================================
 ✓ Saved → data/synthesis/vision_transformer_Method.json
 ```
+
+The saved JSON contains:
+
+```text
+topic
+dimension
+top_k
+n_papers
+paper_summaries
+synthesis
+```
+
+### Optional — Test retrieval only
+
+To verify retrieval without calling the synthesis API, run:
+
+```bash
+python -m src.retrieval.retriever --topic "vision transformer" --dimension Method --top-k 5
+```
+
+Example output:
+
+```text
+[1] score=0.5584  paper_id=2108.01390v5  Evo-ViT: Slow-Fast Token Evolution for Dynamic Vision Transformer
+[2] score=0.5394  paper_id=2108.01390v5  Evo-ViT: Slow-Fast Token Evolution for Dynamic Vision Transformer
+[3] score=0.5189  paper_id=2202.10108v2  ViTAEv2: Vision Transformer Advanced by Exploring Inductive Bias...
+[4] score=0.5014  paper_id=2106.02277v1  Glance-and-Gaze Vision Transformer
+[5] score=0.4892  paper_id=2206.10552v2  Vicinity Vision Transformer
+```
+
+The retriever applies per-paper deduplication, with a maximum of 2 chunks per paper.
 
 ### Step 4 — Launch the web UI
 
@@ -399,6 +455,28 @@ Per full pipeline run on 50 papers with 5 synthesis queries:
 | **Full development cycle (~30 runs)** | | **~$10–15** |
 
 Verify current pricing at the [Anthropic API documentation](https://docs.claude.com).
+
+---
+
+## Troubleshooting
+
+### Missing FAISS index
+
+If `query.py` or `retriever.py` cannot find `data/index/index.faiss` or `data/index/metadata.json`, rebuild the index:
+
+```bash
+python src/retrieval/indexer.py --chunks data/chunks/chunks.json --output data/index
+```
+
+### Missing API key
+
+If the synthesis step fails because `ANTHROPIC_API_KEY` is not set, configure the key before running `query.py` end-to-end.
+
+Indexing and retrieval can still be tested without the API key.
+
+### arXiv HTTP 429
+
+If arXiv returns HTTP 429, wait a few minutes and rerun the ingestion command. This is usually caused by rate limiting.
 
 ---
 
