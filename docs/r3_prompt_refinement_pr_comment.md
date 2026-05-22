@@ -56,3 +56,9 @@ Per-iteration rounded deltas (official CSV):
 - Iteration 8: **$0.00**
 
 Note: CSV exports are rounded to cents per row, so per-iteration deltas are official but coarse. The target of approximately **$0.03** for all 5 dimensions is not met under observed iteration work and prior one-dimension estimates.
+
+### Reviewer follow-up updates
+
+- Runtime Haiku extraction prompt is now dimension-aware for all Sprint 2 dimensions via explicit extraction guides, and injects the selected guide per requested dimension.
+- Runtime synthesis compliance validation now enforces single-paragraph output, rejects bullets/numbered lists, and enforces 150-200 words in addition to existing citation checks.
+- Fallback synthesis now preserves source summary punctuation (including decimals and abbreviations) without punctuation-rewriting transforms.
