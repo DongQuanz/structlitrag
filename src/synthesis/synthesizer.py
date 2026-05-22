@@ -10,38 +10,64 @@ from typing import Any
 HAIKU_MODEL = "claude-haiku-4-5-20251001"
 SONNET_MODEL = "claude-sonnet-4-6"
 
-SYSTEM_PROMPT = """You are an academic research assistant. Your task is to synthesize information from provided paper excerpts ONLY. Follow these rules strictly:
-1. Only use information explicitly stated in the provided context.
-2. Never add information not present in the context.
-3. Always cite the source paper for each claim using [AuthorYear] format.
-4. Write in academic English, 150-250 words per dimension.
-5. If context is insufficient, state: "Insufficient context for this dimension." """
+DIMENSION_EXTRACTION_GUIDES = {
+    "Problem": "research problem, motivation, gap, challenge, or stated objective",
+    "Method": "named method, algorithm, architecture, core mechanism, or design purpose",
+    "Dataset": "dataset, benchmark, corpus, data source, experimental setup, or evaluation data",
+    "Results": "reported results, metrics, comparisons, improvements, or empirical findings",
+    "Limitations": "limitations, weaknesses, failure cases, assumptions, scope, or future work",
+}
 
-HAIKU_EXTRACTION_PROMPT_TEMPLATE = """Below is an excerpt from the paper "{title}" ({authors}, {year}).
-Dimension: {dimension}
+SYSTEM_PROMPT = """You are an academic research assistant writing a related-work synthesis from retrieved evidence only.
+Rules:
+- Use only the provided summaries; never infer mechanisms, applications, datasets, metrics, or conclusions beyond them.
+- Output exactly one paragraph with 4-5 sentences and 150-200 words.
+- No headings, section labels, bullets, Markdown, or preamble.
+- Every sentence must end with one or more separate citation keys in strict [AuthorYear] format.
+- The final sentence must end exactly with separate citation keys and no words after them.
+- For multiple citations, write separate brackets like [Smith2020] [Lee2021]; never combine keys inside one bracket.
+- Use only citation keys present in the input. If evidence is insufficient, output exactly: "Insufficient context for this dimension."""
 
-Excerpt:
+HAIKU_EXTRACTION_PROMPT_TEMPLATE = """Paper: "{title}" ({authors}, {year})
+Dimension to extract: {dimension}
+Focus only on the requested dimension.
+For this dimension, relevant evidence includes: {dimension_guide}.
+
+Retrieved excerpt:
 {text}
 
-In 2-4 sentences, summarize what this paper says about the dimension "{dimension}".
-Be specific. If the excerpt does not contain relevant information, reply: "N/A"."""
+Return plain text only, 1 compact paragraph of 2-3 sentences (40-80 words total).
+Include only explicit, excerpt-supported information matching that guide.
+Do not add a heading, citation, evaluation, background knowledge, or Markdown.
+If the excerpt is not relevant to the dimension, return exactly: N/A"""
 EXTRACT_PROMPT_TEMPLATE = HAIKU_EXTRACTION_PROMPT_TEMPLATE
 
 SYNTHESIS_PROMPT_TEMPLATE = """Topic: {topic}
 Dimension: {dimension}
+Allowed evidence: the summaries below, each prefixed by its citation key.
 
-You are given per-paper summaries extracted from {n_papers} papers. Synthesize them into a cohesive paragraph (150-250 words) for the "{dimension}" dimension of a Related Work section.
-Cite each paper using [AuthorYear] format.
+Write exactly one related-work paragraph of 4-5 sentences and 150-200 words total.
+Use only the provided summaries and compare papers only where the evidence supports the comparison.
+Every sentence must end with one or more separate citation keys in strict [AuthorYear] format.
+The final sentence must end with citation brackets only; do not put words after the final citation key.
+Do not write uncited overview or framing sentences.
+Each cited claim must be supported by the cited summary.
+Use only citation keys present in the summaries block.
+Do not combine citations inside one bracket; write [Hassani2022] [Takagi2022], not [Hassani2022, Takagi2022].
+Do not include headings, bullets, Markdown, or unsupported claims.
 
 ---
 {summaries_block}
 ---
 
-Write the synthesis paragraph now."""
+Paragraph:"""
 
 _MAX_HAIKU_INPUT_CHARS = 3000
 _MIN_SYNTHESIS_CHARS = 200
 _CITATION_RE = re.compile(r"\[[A-Za-z][A-Za-z0-9]*\d{4}\]")
+_GROUPED_CITATION_RE = re.compile(r"\[[^\]\n]*,[^\]\n]*\]")
+_MARKDOWN_HEADING_RE = re.compile(r"(?m)^\s*#{1,6}\s+\S")
+_TERMINAL_CITATION_RE = re.compile(r"(?:\[[A-Za-z][A-Za-z0-9]*\d{4}\]\s*)+[.!?\"')\]]*\s*$")
 _UNKNOWN_TITLE = "Untitled paper"
 _UNKNOWN_AUTHORS = "Unknown authors"
 _UNKNOWN_YEAR = "n.d."
@@ -137,25 +163,101 @@ def _fallback_synthesis(
     topic: str,
 ) -> str:
     """Return a context-only synthesis if the LLM response misses Sprint 2 constraints."""
+    fallback_citations: list[str] = []
     sentences: list[str] = []
     for _, info, summary in valid_items:
         citation = _citation_key(info)
+        fallback_citations.append(citation)
         title = _as_non_empty_string(info.get("title"), _UNKNOWN_TITLE)
         clean_summary = " ".join(summary.split())
+        evidence_span = clean_summary.rstrip()
         sentences.append(
             f"For {topic}, {title} contributes evidence for the {dimension} dimension: "
-            f"{clean_summary} {citation}"
+            f"{evidence_span} {citation}."
         )
 
     synthesis = " ".join(sentences)
     if len(synthesis) >= _MIN_SYNTHESIS_CHARS:
         return synthesis
 
+    citation_tail = " ".join(dict.fromkeys(fallback_citations))
     return (
         f"{synthesis} Taken together, these paper-level summaries provide bounded context "
         f"for the {dimension} dimension of the related work, while avoiding claims beyond "
-        f"the retrieved summaries."
+        f"the retrieved summaries {citation_tail}."
     )
+
+
+def _extract_citation_keys(text: str) -> set[str]:
+    return set(_CITATION_RE.findall(text))
+
+
+def _word_count(text: str) -> int:
+    return len(re.findall(r"\b\w+\b", text))
+
+
+def _is_single_paragraph(text: str) -> bool:
+    stripped = text.strip()
+    if not stripped:
+        return False
+
+    if re.search(r"\n\s*\n", stripped):
+        return False
+
+    return True
+
+
+def _has_bullets_or_numbered_list(text: str) -> bool:
+    return re.search(r"(?m)^\s*(?:[-*+]\s+|\d+[.)]\s+)", text) is not None
+
+
+def _has_grouped_citation(text: str) -> bool:
+    return _GROUPED_CITATION_RE.search(text) is not None
+
+
+def _sentences_end_with_citations(text: str) -> bool:
+    sentences = [
+        segment.strip() for segment in re.split(r"(?<=[.!?])\s+", text.strip()) if segment.strip()
+    ]
+    if not sentences:
+        return False
+
+    return all(_TERMINAL_CITATION_RE.search(sentence) is not None for sentence in sentences)
+
+
+def _is_synthesis_compliant(
+    synthesis: str, allowed_citations: set[str], require_terminal: bool
+) -> bool:
+    if not synthesis.strip():
+        return False
+
+    if _MARKDOWN_HEADING_RE.search(synthesis):
+        return False
+
+    if not _is_single_paragraph(synthesis):
+        return False
+
+    if _has_bullets_or_numbered_list(synthesis):
+        return False
+
+    words = _word_count(synthesis)
+    if words < 150 or words > 200:
+        return False
+
+    if _has_grouped_citation(synthesis):
+        return False
+
+    found_citations = _extract_citation_keys(synthesis)
+    if not found_citations:
+        return False
+
+    if not found_citations.issubset(allowed_citations):
+        return False
+
+    if require_terminal and not _sentences_end_with_citations(synthesis):
+        return False
+
+    return True
 
 
 def extract_per_paper(
@@ -191,6 +293,9 @@ def extract_per_paper(
             texts_by_paper[paper_id].append(text)
 
     results: dict[str, dict[str, Any]] = {}
+    dimension_guide = DIMENSION_EXTRACTION_GUIDES.get(
+        dimension, "evidence relevant to the requested dimension"
+    )
     for paper_id, info in grouped.items():
         combined_text = "\n\n".join(texts_by_paper[paper_id])[:_MAX_HAIKU_INPUT_CHARS]
         if not combined_text.strip():
@@ -201,6 +306,7 @@ def extract_per_paper(
             authors=info["authors"],
             year=info["year"],
             dimension=dimension,
+            dimension_guide=dimension_guide,
             text=combined_text,
         )
         response = client.messages.create(
@@ -246,6 +352,7 @@ def synthesize_dimension(
         )
         for _, info, summary in valid_items
     )
+    allowed_citations = {_citation_key(info) for _, info, _ in valid_items}
 
     prompt = SYNTHESIS_PROMPT_TEMPLATE.format(
         topic=topic,
@@ -264,8 +371,11 @@ def synthesize_dimension(
     synthesis = _response_text(response)
 
     needs_fallback = len(synthesis) < _MIN_SYNTHESIS_CHARS
-    if len(valid_items) >= 2:
-        needs_fallback = needs_fallback or _CITATION_RE.search(synthesis) is None
+    needs_fallback = needs_fallback or not _is_synthesis_compliant(
+        synthesis,
+        allowed_citations=allowed_citations,
+        require_terminal=True,
+    )
 
     if needs_fallback:
         return _fallback_synthesis(valid_items, dimension=dimension, topic=topic)
