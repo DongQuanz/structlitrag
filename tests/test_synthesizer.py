@@ -99,10 +99,36 @@ def test_synthesize_dimension_calls_sonnet_with_sprint2_prompt(monkeypatch: Any)
     assert call["model"] == synthesizer.SONNET_MODEL
     assert call["max_tokens"] == 600
     assert call["system"] == synthesizer.SYSTEM_PROMPT
+    assert "Output exactly one paragraph with 4-5 sentences and 150-200 words." in call["system"]
+    assert (
+        "The final sentence must end exactly with separate citation keys and no words after them."
+        in call["system"]
+    )
+    assert (
+        "For multiple citations, write separate brackets like [Smith2020] [Lee2021]; "
+        "never combine keys inside one bracket." in call["system"]
+    )
     prompt = call["messages"][0]["content"]
     assert "[Smith2020]" in prompt
     assert "[Lee2021]" in prompt
     assert "Dimension: Method" in prompt
+    assert (
+        "Write exactly one related-work paragraph of 4-5 sentences and 150-200 words total."
+        in prompt
+    )
+    assert (
+        "Use only the provided summaries and compare papers only where the evidence supports "
+        "the comparison." in prompt
+    )
+    assert "Every sentence must end with one or more separate citation keys" in prompt
+    assert (
+        "The final sentence must end with citation brackets only; do not put words after "
+        "the final citation key." in prompt
+    )
+    assert "Do not write uncited overview or framing sentences." in prompt
+    assert "Do not combine citations inside one bracket" in prompt
+    assert "Do not include headings, bullets, Markdown, or unsupported claims." in prompt
+    assert "Sentence 1 must describe PersAM" not in prompt
 
 
 def test_synthesize_dimension_falls_back_when_response_is_too_short(monkeypatch: Any) -> None:
@@ -167,5 +193,109 @@ def test_synthesize_dimension_falls_back_when_two_papers_have_no_citation(
 
     assert result != long_uncited_response
     assert len(result) >= 200
+    assert "[Smith2020]" in result
+    assert "[Lee2021]" in result
+
+
+def test_synthesize_dimension_falls_back_on_grouped_citation(monkeypatch: Any) -> None:
+    grouped = (
+        "The summaries describe complementary method adaptations in transformer systems "
+        "for vision and recognition pipelines [Smith2020]. Together they show a progression "
+        "from baseline self-attention to layered hierarchical designs that improve context "
+        "aggregation and modeling breadth [Smith2020, Lee2021]."
+    )
+    fake_client = _FakeClient(grouped)
+    monkeypatch.setattr(synthesizer, "_make_client", lambda: fake_client)
+
+    result = synthesizer.synthesize_dimension(
+        {
+            "paper-1": {
+                "summary": "Uses a transformer encoder to model image patches.",
+                "title": "Patch Models",
+                "authors": "Smith",
+                "year": 2020,
+            },
+            "paper-2": {
+                "summary": "Reports that deeper attention layers improve recognition.",
+                "title": "Deep Attention",
+                "authors": "Lee",
+                "year": 2021,
+            },
+        },
+        dimension="Results",
+        topic="vision transformer",
+    )
+
+    assert result != grouped
+    assert "[Smith2020]" in result
+    assert "[Lee2021]" in result
+
+
+def test_synthesize_dimension_falls_back_on_unknown_citation_key(monkeypatch: Any) -> None:
+    unknown_key = (
+        "One paper frames attention as the principal representation mechanism for image patches "
+        "and hierarchical refinement [Smith2020]. Another paper extends this line with deeper "
+        "stacks and stronger recognition outcomes while preserving transformer structure "
+        "[Garcia2024]."
+    )
+    fake_client = _FakeClient(unknown_key)
+    monkeypatch.setattr(synthesizer, "_make_client", lambda: fake_client)
+
+    result = synthesizer.synthesize_dimension(
+        {
+            "paper-1": {
+                "summary": "Uses a transformer encoder to model image patches.",
+                "title": "Patch Models",
+                "authors": "Smith",
+                "year": 2020,
+            },
+            "paper-2": {
+                "summary": "Reports that deeper attention layers improve recognition.",
+                "title": "Deep Attention",
+                "authors": "Lee",
+                "year": 2021,
+            },
+        },
+        dimension="Results",
+        topic="vision transformer",
+    )
+
+    assert result != unknown_key
+    assert "[Smith2020]" in result
+    assert "[Lee2021]" in result
+    assert "[Garcia2024]" not in result
+
+
+def test_synthesize_dimension_falls_back_when_multi_paper_sentence_not_terminal_cited(
+    monkeypatch: Any,
+) -> None:
+    non_terminal = (
+        "Attention method A is summarized with a linked citation [Smith2020]. "
+        "A second sentence compares both papers but ends without citation. "
+        "A final sentence resumes strict citation placement [Lee2021]."
+    )
+    fake_client = _FakeClient(non_terminal)
+    monkeypatch.setattr(synthesizer, "_make_client", lambda: fake_client)
+
+    result = synthesizer.synthesize_dimension(
+        {
+            "paper-1": {
+                "summary": "Uses a transformer encoder to model image patches.",
+                "title": "Patch Models",
+                "authors": "Smith",
+                "year": 2020,
+            },
+            "paper-2": {
+                "summary": "Reports that deeper attention layers improve recognition.",
+                "title": "Deep Attention",
+                "authors": "Lee",
+                "year": 2021,
+            },
+        },
+        dimension="Results",
+        topic="vision transformer",
+    )
+
+    assert result != non_terminal
     assert "[Smith2020]" in result
     assert "[Lee2021]" in result
