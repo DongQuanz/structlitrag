@@ -170,8 +170,7 @@ def _fallback_synthesis(
         fallback_citations.append(citation)
         title = _as_non_empty_string(info.get("title"), _UNKNOWN_TITLE)
         clean_summary = " ".join(summary.split())
-        first_span = re.split(r"(?<=[.!?])\s+", clean_summary, maxsplit=1)[0].strip()
-        evidence_span = first_span if first_span else clean_summary
+        evidence_span = clean_summary.rstrip()
         sentences.append(
             f"For {topic}, {title} contributes evidence for the {dimension} dimension: "
             f"{evidence_span} {citation}."
@@ -209,7 +208,7 @@ def _is_single_paragraph(text: str) -> bool:
 
 
 def _has_bullets_or_numbered_list(text: str) -> bool:
-    return re.search(r"(?m)^\s*(?:[-*]\s+|\d+[.)]\s+)", text) is not None
+    return re.search(r"(?m)^\s*(?:[-*+]\s+|\d+[.)]\s+)", text) is not None
 
 
 def _has_grouped_citation(text: str) -> bool:

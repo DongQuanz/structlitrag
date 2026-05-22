@@ -383,6 +383,15 @@ def test_synthesis_compliance_rejects_bullet_list_output() -> None:
     )
 
 
+def test_synthesis_compliance_rejects_plus_bullet_list_output() -> None:
+    synthesis = "+ First cited item [Smith2020].\n+ Second cited item [Lee2021]."
+    assert not synthesizer._is_synthesis_compliant(
+        synthesis,
+        allowed_citations={"[Smith2020]", "[Lee2021]"},
+        require_terminal=True,
+    )
+
+
 def test_synthesis_compliance_rejects_word_count_outside_bounds() -> None:
     short = "Too short but cited [Smith2020]."
     long = " ".join(["word"] * 201) + " [Smith2020]."
@@ -447,3 +456,4 @@ def test_fallback_preserves_decimal_and_abbreviation_text() -> None:
 
     assert "92.5%" in result
     assert "e.g." in result
+    assert "under shift conditions" in result
