@@ -10,6 +10,14 @@ from typing import Any
 HAIKU_MODEL = "claude-haiku-4-5-20251001"
 SONNET_MODEL = "claude-sonnet-4-6"
 
+DIMENSION_EXTRACTION_GUIDES = {
+    "Problem": "research problem, motivation, gap, challenge, or stated objective",
+    "Method": "named method, algorithm, architecture, core mechanism, or design purpose",
+    "Dataset": "dataset, benchmark, corpus, data source, experimental setup, or evaluation data",
+    "Results": "reported results, metrics, comparisons, improvements, or empirical findings",
+    "Limitations": "limitations, weaknesses, failure cases, assumptions, scope, or future work",
+}
+
 SYSTEM_PROMPT = """You are an academic research assistant writing a related-work synthesis from retrieved evidence only.
 Rules:
 - Use only the provided summaries; never infer mechanisms, applications, datasets, metrics, or conclusions beyond them.
@@ -22,12 +30,14 @@ Rules:
 
 HAIKU_EXTRACTION_PROMPT_TEMPLATE = """Paper: "{title}" ({authors}, {year})
 Dimension to extract: {dimension}
+Focus only on the requested dimension.
+For this dimension, relevant evidence includes: {dimension_guide}.
 
 Retrieved excerpt:
 {text}
 
 Return plain text only, 1 compact paragraph of 2-3 sentences (40-80 words total).
-Include only explicit, excerpt-supported information relevant to the dimension: named method, core mechanism, and stated design purpose when present.
+Include only explicit, excerpt-supported information matching that guide.
 Do not add a heading, citation, evaluation, background knowledge, or Markdown.
 If the excerpt is not relevant to the dimension, return exactly: N/A"""
 EXTRACT_PROMPT_TEMPLATE = HAIKU_EXTRACTION_PROMPT_TEMPLATE
@@ -160,10 +170,11 @@ def _fallback_synthesis(
         fallback_citations.append(citation)
         title = _as_non_empty_string(info.get("title"), _UNKNOWN_TITLE)
         clean_summary = " ".join(summary.split())
-        clean_summary = re.sub(r"[.!?]+", ",", clean_summary).strip(" ,;")
+        first_span = re.split(r"(?<=[.!?])\s+", clean_summary, maxsplit=1)[0].strip()
+        evidence_span = first_span if first_span else clean_summary
         sentences.append(
             f"For {topic}, {title} contributes evidence for the {dimension} dimension: "
-            f"{clean_summary} {citation}."
+            f"{evidence_span} {citation}."
         )
 
     synthesis = " ".join(sentences)
@@ -180,6 +191,25 @@ def _fallback_synthesis(
 
 def _extract_citation_keys(text: str) -> set[str]:
     return set(_CITATION_RE.findall(text))
+
+
+def _word_count(text: str) -> int:
+    return len(re.findall(r"\b\w+\b", text))
+
+
+def _is_single_paragraph(text: str) -> bool:
+    stripped = text.strip()
+    if not stripped:
+        return False
+
+    if re.search(r"\n\s*\n", stripped):
+        return False
+
+    return True
+
+
+def _has_bullets_or_numbered_list(text: str) -> bool:
+    return re.search(r"(?m)^\s*(?:[-*]\s+|\d+[.)]\s+)", text) is not None
 
 
 def _has_grouped_citation(text: str) -> bool:
@@ -203,6 +233,16 @@ def _is_synthesis_compliant(
         return False
 
     if _MARKDOWN_HEADING_RE.search(synthesis):
+        return False
+
+    if not _is_single_paragraph(synthesis):
+        return False
+
+    if _has_bullets_or_numbered_list(synthesis):
+        return False
+
+    words = _word_count(synthesis)
+    if words < 150 or words > 200:
         return False
 
     if _has_grouped_citation(synthesis):
@@ -254,6 +294,9 @@ def extract_per_paper(
             texts_by_paper[paper_id].append(text)
 
     results: dict[str, dict[str, Any]] = {}
+    dimension_guide = DIMENSION_EXTRACTION_GUIDES.get(
+        dimension, "evidence relevant to the requested dimension"
+    )
     for paper_id, info in grouped.items():
         combined_text = "\n\n".join(texts_by_paper[paper_id])[:_MAX_HAIKU_INPUT_CHARS]
         if not combined_text.strip():
@@ -264,6 +307,7 @@ def extract_per_paper(
             authors=info["authors"],
             year=info["year"],
             dimension=dimension,
+            dimension_guide=dimension_guide,
             text=combined_text,
         )
         response = client.messages.create(
