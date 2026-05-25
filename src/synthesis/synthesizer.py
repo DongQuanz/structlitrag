@@ -74,6 +74,24 @@ _UNKNOWN_YEAR = "n.d."
 _INSUFFICIENT_CONTEXT = "Insufficient context for this dimension."
 
 
+def _fallback_reason(exc: Exception) -> str:
+    """Return a short, sanitized fallback reason for terminal output."""
+    return type(exc).__name__
+
+
+def _context_only_summary(text: str, dimension: str) -> str:
+    """Build a bounded summary from retrieved context when Claude is unavailable."""
+    clean_text = " ".join(text.split())
+    if not clean_text:
+        return "N/A"
+
+    excerpt = clean_text[:900].rstrip()
+    return (
+        f"Retrieved context excerpt for the {dimension} dimension: {excerpt}. "
+        "This context-only fallback is limited to the retrieved excerpt."
+    )
+
+
 def _make_client() -> Any:
     """Create an Anthropic client from the ANTHROPIC_API_KEY environment variable."""
     api_key = os.getenv("ANTHROPIC_API_KEY")
@@ -177,15 +195,22 @@ def _fallback_synthesis(
         )
 
     synthesis = " ".join(sentences)
-    if len(synthesis) >= _MIN_SYNTHESIS_CHARS:
-        return synthesis
+    while len(synthesis) < _MIN_SYNTHESIS_CHARS:
+        synthesis = (
+            f"{synthesis} Taken together, these paper-level summaries provide bounded "
+            f"context for the {dimension} dimension of the related work, while avoiding "
+            f"claims beyond the retrieved summaries."
+        )
 
-    citation_tail = " ".join(dict.fromkeys(fallback_citations))
-    return (
-        f"{synthesis} Taken together, these paper-level summaries provide bounded context "
-        f"for the {dimension} dimension of the related work, while avoiding claims beyond "
-        f"the retrieved summaries {citation_tail}."
-    )
+    if len(synthesis) < _MIN_SYNTHESIS_CHARS:
+        citation_tail = " ".join(dict.fromkeys(fallback_citations))
+        synthesis = (
+            f"{synthesis} Taken together, these paper-level summaries provide bounded context "
+            f"for the {dimension} dimension of the related work, while avoiding claims beyond "
+            f"the retrieved summaries {citation_tail}."
+        )
+
+    return synthesis
 
 
 def _extract_citation_keys(text: str) -> set[str]:
@@ -271,7 +296,14 @@ def extract_per_paper(
     per paper as a cost guard. N/A summaries are retained in the returned mapping
     so query outputs preserve the paper-level extraction record.
     """
-    client = _make_client()
+    try:
+        client = _make_client()
+    except Exception as exc:
+        print(
+            f"  [Fallback] Claude Haiku unavailable ({_fallback_reason(exc)}); "
+            "using retrieved context."
+        )
+        client = None
 
     grouped: dict[str, dict[str, Any]] = {}
     texts_by_paper: defaultdict[str, list[str]] = defaultdict(list)
@@ -309,12 +341,24 @@ def extract_per_paper(
             dimension_guide=dimension_guide,
             text=combined_text,
         )
-        response = client.messages.create(
-            model=HAIKU_MODEL,
-            max_tokens=300,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        summary = _response_text(response)
+        used_fallback = client is None
+        if client is None:
+            summary = _context_only_summary(combined_text, dimension)
+        else:
+            try:
+                response = client.messages.create(
+                    model=HAIKU_MODEL,
+                    max_tokens=300,
+                    messages=[{"role": "user", "content": prompt}],
+                )
+                summary = _response_text(response)
+            except Exception as exc:
+                print(
+                    f"  [Fallback] Claude Haiku extraction failed for "
+                    f"{info['title'][:60]} ({_fallback_reason(exc)}); using retrieved context."
+                )
+                used_fallback = True
+                summary = _context_only_summary(combined_text, dimension)
         if not summary:
             summary = "N/A"
 
@@ -324,7 +368,10 @@ def extract_per_paper(
             "authors": info["authors"],
             "year": info["year"],
         }
-        print(f"  [Haiku] Extracted '{dimension}' for: {info['title'][:60]}...")
+        if used_fallback:
+            print(f"  [Fallback] Extracted '{dimension}' for: {info['title'][:60]}...")
+        else:
+            print(f"  [Haiku] Extracted '{dimension}' for: {info['title'][:60]}...")
 
     return results
 
@@ -361,14 +408,21 @@ def synthesize_dimension(
         summaries_block=summaries_block,
     )
 
-    client = _make_client()
-    response = client.messages.create(
-        model=SONNET_MODEL,
-        max_tokens=600,
-        system=SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": prompt}],
-    )
-    synthesis = _response_text(response)
+    try:
+        client = _make_client()
+        response = client.messages.create(
+            model=SONNET_MODEL,
+            max_tokens=600,
+            system=SYSTEM_PROMPT,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        synthesis = _response_text(response)
+    except Exception as exc:
+        print(
+            f"  [Fallback] Claude Sonnet unavailable ({_fallback_reason(exc)}); "
+            "using retrieved context."
+        )
+        return _fallback_synthesis(valid_items, dimension=dimension, topic=topic)
 
     needs_fallback = len(synthesis) < _MIN_SYNTHESIS_CHARS
     needs_fallback = needs_fallback or not _is_synthesis_compliant(
