@@ -28,6 +28,16 @@ class _FakeClient:
         self.messages = _FakeMessages(text)
 
 
+class _FailingMessages:
+    def create(self, **_kwargs: Any) -> Any:
+        raise OSError("network unavailable")
+
+
+class _FailingClient:
+    def __init__(self) -> None:
+        self.messages = _FailingMessages()
+
+
 def test_synthesize_dimension_returns_insufficient_context_for_all_na(monkeypatch: Any) -> None:
     def fail_make_client() -> Any:
         raise AssertionError("client should not be created without valid summaries")
@@ -113,6 +123,51 @@ def test_extract_per_paper_injects_dimension_guide_in_prompt(
     prompt = fake_client.messages.calls[0]["messages"][0]["content"]
     assert "Focus only on the requested dimension." in prompt
     assert f"For this dimension, relevant evidence includes: {guide}." in prompt
+
+
+def test_extract_per_paper_falls_back_when_client_creation_fails(monkeypatch: Any) -> None:
+    monkeypatch.setattr(
+        synthesizer,
+        "_make_client",
+        lambda: (_ for _ in ()).throw(EnvironmentError("ANTHROPIC_API_KEY not set.")),
+    )
+
+    result = synthesizer.extract_per_paper(
+        [
+            {
+                "paper_id": "paper-1",
+                "title": "Transformer Attention",
+                "authors": ["Jane Smith"],
+                "year": 2020,
+                "text": "The method applies self-attention over token representations.",
+            }
+        ],
+        dimension="Method",
+    )
+
+    assert "paper-1" in result
+    assert result["paper-1"]["summary"] != "N/A"
+    assert "self-attention" in result["paper-1"]["summary"]
+
+
+def test_extract_per_paper_falls_back_when_message_creation_fails(monkeypatch: Any) -> None:
+    monkeypatch.setattr(synthesizer, "_make_client", lambda: _FailingClient())
+
+    result = synthesizer.extract_per_paper(
+        [
+            {
+                "paper_id": "paper-1",
+                "title": "Transformer Attention",
+                "authors": ["Jane Smith"],
+                "year": 2020,
+                "text": "The method applies self-attention over token representations.",
+            }
+        ],
+        dimension="Method",
+    )
+
+    assert result["paper-1"]["summary"] != "N/A"
+    assert "self-attention" in result["paper-1"]["summary"]
 
 
 def test_synthesize_dimension_calls_sonnet_with_sprint2_prompt(monkeypatch: Any) -> None:
@@ -218,6 +273,28 @@ def test_synthesize_dimension_falls_back_when_response_is_too_short(monkeypatch:
     assert len(result) >= 200
     assert "[Smith2020]" in result
     assert "[Lee2021]" in result
+
+
+def test_synthesize_dimension_falls_back_when_message_creation_fails(monkeypatch: Any) -> None:
+    monkeypatch.setattr(synthesizer, "_make_client", lambda: _FailingClient())
+
+    result = synthesizer.synthesize_dimension(
+        {
+            "paper-1": {
+                "summary": "The retrieved chunk states that attention weights align token features.",
+                "title": "Attention Methods",
+                "authors": "Smith",
+                "year": 2020,
+            }
+        },
+        dimension="Method",
+        topic="attention mechanism transformer",
+    )
+
+    assert result != "Insufficient context for this dimension."
+    assert len(result) >= 200
+    assert "attention weights align token features" in result
+    assert "[Smith2020]" in result
 
 
 def test_synthesize_dimension_falls_back_when_two_papers_have_no_citation(
