@@ -38,6 +38,11 @@ def test_query_main_writes_sprint2_output_json(
         "fallback_reason": None,
         "warnings": [],
         "citations_validated": True,
+        "validation_failures": [],
+        "observed_word_count": 151,
+        "observed_sentence_count": 4,
+        "observed_citations": ["[Smith2020]"],
+        "unknown_citations": [],
         "model_stages": {
             "extraction": {"status": "success", "model": "haiku"},
             "synthesis": {"status": "success", "model": "sonnet", "api_completed": True},
@@ -103,6 +108,11 @@ def test_query_main_writes_sprint2_output_json(
         "fallback_reason": None,
         "warnings": [],
         "citations_validated": True,
+        "validation_failures": [],
+        "observed_word_count": 151,
+        "observed_sentence_count": 4,
+        "observed_citations": ["[Smith2020]"],
+        "unknown_citations": [],
         "model_stages": synthesis_outcome["model_stages"],
     }
     captured = capsys.readouterr()
@@ -134,6 +144,11 @@ def test_query_main_preserves_degraded_json_and_warns_on_stderr(
             "Claude synthesis was unavailable or failed validation; local fallback was returned."
         ],
         "citations_validated": False,
+        "validation_failures": ["word_count_below_minimum"],
+        "observed_word_count": 6,
+        "observed_sentence_count": 1,
+        "observed_citations": ["[Smith2020]"],
+        "unknown_citations": [],
         "model_stages": {
             "extraction": {"status": "success", "model": "haiku"},
             "synthesis": {
@@ -185,6 +200,11 @@ def test_query_main_preserves_degraded_json_and_warns_on_stderr(
     assert output["contract_compliant"] is False
     assert output["fallback_reason"] == "synthesis_word_count_violation"
     assert output["citations_validated"] is False
+    assert output["validation_failures"] == ["word_count_below_minimum"]
+    assert output["observed_word_count"] == 6
+    assert output["observed_sentence_count"] == 1
+    assert output["observed_citations"] == ["[Smith2020]"]
+    assert output["unknown_citations"] == []
     assert set(
         {
             "topic",

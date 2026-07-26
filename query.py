@@ -116,6 +116,11 @@ def main() -> None:
         "fallback_reason": synthesis_outcome["fallback_reason"],
         "warnings": synthesis_outcome["warnings"],
         "citations_validated": synthesis_outcome["citations_validated"],
+        "validation_failures": synthesis_outcome["validation_failures"],
+        "observed_word_count": synthesis_outcome["observed_word_count"],
+        "observed_sentence_count": synthesis_outcome["observed_sentence_count"],
+        "observed_citations": synthesis_outcome["observed_citations"],
+        "unknown_citations": synthesis_outcome["unknown_citations"],
         "model_stages": synthesis_outcome["model_stages"],
     }
     with out_file.open("w", encoding="utf-8") as file:
