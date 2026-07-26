@@ -21,13 +21,15 @@ DIMENSION_EXTRACTION_GUIDES = {
 SYSTEM_PROMPT = """You are an academic research assistant writing a related-work synthesis from retrieved evidence only.
 Rules:
 - Use only the provided summaries; never infer mechanisms, applications, datasets, metrics, or conclusions beyond them.
-- Output exactly one paragraph with 4-5 sentences and 150-200 words.
-- No headings, section labels, bullets, Markdown, or preamble.
-- Every sentence must end with one or more permitted citation keys in strict [AuthorYear] format.
-- Put citation brackets immediately before the sentence-ending punctuation, for example: claim [Smith2020].
-- End each sentence with exactly one period, question mark, or exclamation point after its citation brackets.
+- Output 150-200 words as exactly one paragraph containing exactly 4 or 5 complete sentences.
+- Do not use headings, section labels, bullets, numbered lists, Markdown, or a preamble.
+- Every sentence must contain at least one permitted citation and end exactly like: claim [Smith2020].
+- Put citation brackets immediately before the final period; do not put sentence punctuation before a terminal citation.
 - For multiple citations, write separate brackets like [Smith2020] [Lee2021]; never combine keys inside one bracket.
 - Use only the exact citation keys listed as permitted in the user prompt.
+- Do not write an introductory or concluding sentence without a citation.
+- Do not place one citation after several separately punctuated sentences.
+- Do not add unsupported claims or padding to reach the word target.
 - If evidence is insufficient, output exactly: "Insufficient context for this dimension." """
 
 HAIKU_EXTRACTION_PROMPT_TEMPLATE = """Paper: "{title}" ({authors}, {year})
@@ -47,19 +49,23 @@ EXTRACT_PROMPT_TEMPLATE = HAIKU_EXTRACTION_PROMPT_TEMPLATE
 SYNTHESIS_PROMPT_TEMPLATE = """Topic: {topic}
 Dimension: {dimension}
 Allowed evidence: the summaries below, each prefixed by its citation key.
-Permitted citation keys: {allowed_citations}
 
-Write exactly one related-work paragraph of 4-5 sentences and 150-200 words total.
+Allowed citation keys:
+{allowed_citations}
+
+Write 150-200 words as exactly one related-work paragraph containing exactly 4 or 5 complete sentences.
 Use only the provided summaries and compare papers only where the evidence supports the comparison.
-Every sentence must end with one or more permitted citation keys in strict [AuthorYear] format.
-Place every terminal citation immediately before the sentence-ending punctuation, exactly like:
-Supported claim [Hassani2022] [Takagi2022].
-Use exactly one period, question mark, or exclamation point after the final citation bracket.
-Do not write uncited overview or framing sentences.
+Every sentence must contain at least one allowed citation and end using this exact pattern:
+Supported claim [Hassani2022].
+The citation appears before the final period. Do not put a period before the terminal citation.
+Do not write an uncited introductory, framing, transition, or concluding sentence.
+Do not place one citation after several separately punctuated sentences.
 Each cited claim must be supported by the cited summary.
 Use only the exact keys in the permitted-citation list above; do not invent or alter a key.
-Do not combine citations inside one bracket; write [Hassani2022] [Takagi2022], not [Hassani2022, Takagi2022].
-Do not include headings, bullets, Markdown, or unsupported claims.
+When a sentence needs multiple citations, use separate brackets before the final period:
+Supported comparison [Hassani2022] [Takagi2022].
+Never combine citations inside one bracket.
+Do not include headings, bullets, numbered lists, Markdown, unsupported claims, or padding.
 
 ---
 {summaries_block}
@@ -67,14 +73,59 @@ Do not include headings, bullets, Markdown, or unsupported claims.
 
 Paragraph:"""
 
+REPAIR_PROMPT_TEMPLATE = """Rewrite the synthesis to satisfy the formatting and citation contract.
+
+Preserve the factual meaning and evidence. Do not add new claims, evidence, or citation keys.
+Use only the supplied summaries.
+Produce 150-200 words in one paragraph with exactly 4 or 5 complete sentences.
+Every sentence must contain at least one allowed citation and end using exactly:
+Supported claim [AuthorYear].
+The citation must appear before the final period.
+Do not put one citation after several separately punctuated sentences.
+Use separate brackets for multiple citations; never group keys inside one bracket.
+Do not add unsupported content or padding merely to reach the word target.
+Return only the repaired paragraph.
+
+Allowed citation keys:
+{allowed_citations}
+
+Initial validation failures: {validation_failures}
+Sentence indexes missing terminal citations: {missing_terminal_citation_indexes}
+
+Grounded paper summaries:
+---
+{summaries_block}
+---
+
+Original synthesis:
+---
+{original_synthesis}
+---
+
+Repaired paragraph:"""
+
 _MAX_HAIKU_INPUT_CHARS = 3000
 _MIN_CROSS_PAPER_SUMMARIES = 2
+_MIN_REPAIRABLE_WORD_COUNT = 130
+_MAX_REPAIRABLE_WORD_COUNT = 220
+_MIN_REPAIRABLE_SENTENCE_COUNT = 3
+_MAX_REPAIRABLE_SENTENCE_COUNT = 6
+_REPAIRABLE_VALIDATION_FAILURES = frozenset(
+    {
+        "missing_terminal_citation",
+        "citation_format_invalid",
+        "sentence_count_violation",
+        "word_count_below_minimum",
+        "word_count_above_maximum",
+        "multiple_paragraphs_detected",
+    }
+)
 _CITATION_RE = re.compile(r"\[[A-Za-z][A-Za-z0-9]*\d{4}\]")
 _CITATION_FULLMATCH_RE = re.compile(r"\[[A-Za-z][A-Za-z0-9]*\d{4}\]")
 _BRACKET_TOKEN_RE = re.compile(r"\[[^\]\n]+\]")
 _GROUPED_CITATION_RE = re.compile(r"\[[^\]\n]*,[^\]\n]*\]")
 _MARKDOWN_HEADING_RE = re.compile(r"(?m)^\s*#{1,6}\s+\S")
-_TERMINAL_CITATION_RE = re.compile(r"(?:\[[A-Za-z][A-Za-z0-9]*\d{4}\][ \t]*)+[.!?]\s*$")
+_TERMINAL_CITATION_RE = re.compile(r"(?:\[[A-Za-z][A-Za-z0-9]*\d{4}\][ \t]*)+\.\s*$")
 _NON_TERMINAL_ABBREVIATION_RE = re.compile(
     r"\b(?:e\.g|i\.e|et al|fig|eq|sec|dr|mr|ms|prof)\.",
     flags=re.IGNORECASE,
@@ -86,6 +137,22 @@ _INSUFFICIENT_CONTEXT = "Insufficient context for this dimension."
 _DEGRADED_WARNING = (
     "Claude synthesis was unavailable or failed validation; local fallback was returned."
 )
+
+
+class CitationSentenceDiagnostic(TypedDict):
+    """Citation observations for one sanitized sentence boundary."""
+
+    index: int
+    has_recognized_citation: bool
+    has_terminal_citation: bool
+    observed_citations: list[str]
+
+
+class CitationValidationDetails(TypedDict):
+    """Sentence-level citation diagnostics without retaining model prose."""
+
+    sentences: list[CitationSentenceDiagnostic]
+    missing_terminal_citation_indexes: list[int]
 
 
 class SynthesisOutcome(TypedDict):
@@ -103,6 +170,7 @@ class SynthesisOutcome(TypedDict):
     observed_sentence_count: int
     observed_citations: list[str]
     unknown_citations: list[str]
+    citation_validation_details: CitationValidationDetails
     model_stages: dict[str, dict[str, Any]]
 
 
@@ -114,6 +182,7 @@ class ValidationDiagnostics(TypedDict):
     observed_sentence_count: int
     observed_citations: list[str]
     unknown_citations: list[str]
+    citation_validation_details: CitationValidationDetails
 
 
 def _fallback_reason(exc: Exception) -> str:
@@ -325,6 +394,40 @@ def _empty_validation_diagnostics(
         "observed_sentence_count": 0,
         "observed_citations": [],
         "unknown_citations": [],
+        "citation_validation_details": {
+            "sentences": [],
+            "missing_terminal_citation_indexes": [],
+        },
+    }
+
+
+def _citation_validation_details(
+    sentences: list[str],
+    allowed_citations: set[str],
+) -> CitationValidationDetails:
+    sentence_details: list[CitationSentenceDiagnostic] = []
+    missing_terminal_indexes: list[int] = []
+
+    for index, sentence in enumerate(sentences, start=1):
+        observed_citations = list(dict.fromkeys(_CITATION_RE.findall(sentence)))
+        has_terminal_citation = _TERMINAL_CITATION_RE.search(sentence) is not None
+        if not has_terminal_citation:
+            missing_terminal_indexes.append(index)
+
+        sentence_details.append(
+            {
+                "index": index,
+                "has_recognized_citation": any(
+                    citation in allowed_citations for citation in observed_citations
+                ),
+                "has_terminal_citation": has_terminal_citation,
+                "observed_citations": observed_citations,
+            }
+        )
+
+    return {
+        "sentences": sentence_details,
+        "missing_terminal_citation_indexes": missing_terminal_indexes,
     }
 
 
@@ -422,9 +525,12 @@ def _validate_synthesis(
     if unknown_citations:
         add_failure("unknown_citation")
 
+    citation_validation_details = _citation_validation_details(
+        sentences,
+        allowed_citations=allowed_citations,
+    )
     if require_terminal and (
-        not sentences
-        or any(_TERMINAL_CITATION_RE.search(sentence) is None for sentence in sentences)
+        not sentences or citation_validation_details["missing_terminal_citation_indexes"]
     ):
         add_failure("missing_terminal_citation")
 
@@ -434,6 +540,7 @@ def _validate_synthesis(
         "observed_sentence_count": len(sentences),
         "observed_citations": observed_citations,
         "unknown_citations": unknown_citations,
+        "citation_validation_details": citation_validation_details,
     }
     return normalized, _validation_failure_reason(validation_failures), diagnostics
 
@@ -493,6 +600,69 @@ def _extraction_stage(
     }
 
 
+def _is_repair_eligible(
+    diagnostics: ValidationDiagnostics,
+    extraction_stage: dict[str, Any],
+    usable_paper_count: int,
+) -> bool:
+    failures = set(diagnostics["validation_failures"])
+    if not failures or not failures.issubset(_REPAIRABLE_VALIDATION_FAILURES):
+        return False
+
+    if usable_paper_count < _MIN_CROSS_PAPER_SUMMARIES:
+        return False
+
+    if extraction_stage["status"] != "success":
+        return False
+
+    if diagnostics["unknown_citations"] or not diagnostics["observed_citations"]:
+        return False
+
+    word_count = diagnostics["observed_word_count"]
+    if "word_count_below_minimum" in failures and word_count < _MIN_REPAIRABLE_WORD_COUNT:
+        return False
+    if "word_count_above_maximum" in failures and word_count > _MAX_REPAIRABLE_WORD_COUNT:
+        return False
+
+    sentence_count = diagnostics["observed_sentence_count"]
+    if "sentence_count_violation" in failures and not (
+        _MIN_REPAIRABLE_SENTENCE_COUNT <= sentence_count <= _MAX_REPAIRABLE_SENTENCE_COUNT
+    ):
+        return False
+
+    return True
+
+
+def _repair_synthesis(
+    client: Any,
+    original_synthesis: str,
+    summaries_block: str,
+    allowed_citations: set[str],
+    diagnostics: ValidationDiagnostics,
+) -> str:
+    """Make exactly one grounded Sonnet rewrite request for repairable surface failures."""
+    prompt = REPAIR_PROMPT_TEMPLATE.format(
+        allowed_citations="\n".join(f"- {citation}" for citation in sorted(allowed_citations)),
+        validation_failures=", ".join(diagnostics["validation_failures"]),
+        missing_terminal_citation_indexes=", ".join(
+            str(index)
+            for index in diagnostics["citation_validation_details"][
+                "missing_terminal_citation_indexes"
+            ]
+        )
+        or "none",
+        summaries_block=summaries_block,
+        original_synthesis=original_synthesis,
+    )
+    response = client.messages.create(
+        model=SONNET_MODEL,
+        max_tokens=600,
+        system=SYSTEM_PROMPT,
+        messages=[{"role": "user", "content": prompt}],
+    )
+    return _response_text(response)
+
+
 def _degraded_outcome(
     valid_items: list[tuple[str, dict[str, Any], str]],
     paper_summaries: dict[str, dict[str, Any]],
@@ -504,12 +674,45 @@ def _degraded_outcome(
     validation_diagnostics: ValidationDiagnostics | None = None,
     synthesis_stage_status: str | None = None,
     warnings: list[str] | None = None,
+    synthesis_attempts: int = 1,
+    repair_attempted: bool = False,
+    initial_validation_diagnostics: ValidationDiagnostics | None = None,
+    repair_validation_diagnostics: ValidationDiagnostics | None = None,
+    repair_api_completed: bool | None = None,
 ) -> SynthesisOutcome:
     synthesis_stage: dict[str, Any] = {
         "status": synthesis_stage_status or ("validation_failed" if api_completed else "api_error"),
         "model": SONNET_MODEL,
         "api_completed": api_completed,
+        "attempts": synthesis_attempts,
+        "repair_attempted": repair_attempted,
+        "initial_validation_failures": (
+            initial_validation_diagnostics["validation_failures"]
+            if initial_validation_diagnostics
+            else []
+        ),
+        "repair_validation_failures": (
+            repair_validation_diagnostics["validation_failures"]
+            if repair_validation_diagnostics
+            else []
+        ),
+        "initial_missing_terminal_citation_indexes": (
+            initial_validation_diagnostics["citation_validation_details"][
+                "missing_terminal_citation_indexes"
+            ]
+            if initial_validation_diagnostics
+            else []
+        ),
+        "repair_missing_terminal_citation_indexes": (
+            repair_validation_diagnostics["citation_validation_details"][
+                "missing_terminal_citation_indexes"
+            ]
+            if repair_validation_diagnostics
+            else []
+        ),
     }
+    if repair_api_completed is not None:
+        synthesis_stage["repair_api_completed"] = repair_api_completed
     if error_type:
         synthesis_stage["error_type"] = error_type
 
@@ -674,6 +877,12 @@ def synthesize_dimension(
                     "status": "not_run",
                     "model": SONNET_MODEL,
                     "api_completed": False,
+                    "attempts": 0,
+                    "repair_attempted": False,
+                    "initial_validation_failures": [],
+                    "repair_validation_failures": [],
+                    "initial_missing_terminal_citation_indexes": [],
+                    "repair_missing_terminal_citation_indexes": [],
                 },
             },
         }
@@ -690,6 +899,7 @@ def synthesize_dimension(
                 ["insufficient_cross_paper_evidence"]
             ),
             synthesis_stage_status="not_run",
+            synthesis_attempts=0,
             warnings=[
                 "Fewer than two usable paper summaries were available; "
                 "Claude synthesis was not attempted."
@@ -708,7 +918,7 @@ def synthesize_dimension(
     prompt = SYNTHESIS_PROMPT_TEMPLATE.format(
         topic=topic,
         dimension=dimension,
-        allowed_citations=" ".join(sorted(allowed_citations)),
+        allowed_citations="\n".join(f"- {citation}" for citation in sorted(allowed_citations)),
         summaries_block=summaries_block,
     )
 
@@ -723,6 +933,7 @@ def synthesize_dimension(
             fallback_reason="synthesis_api_error",
             api_completed=False,
             error_type=_fallback_reason(exc),
+            synthesis_attempts=0,
         )
 
     try:
@@ -741,6 +952,7 @@ def synthesize_dimension(
             fallback_reason="synthesis_api_error",
             api_completed=False,
             error_type=_fallback_reason(exc),
+            synthesis_attempts=1,
         )
 
     try:
@@ -754,6 +966,7 @@ def synthesize_dimension(
             fallback_reason="synthesis_parse_error",
             api_completed=True,
             error_type=_fallback_reason(exc),
+            synthesis_attempts=1,
         )
 
     normalized, validation_reason, validation_diagnostics = _validate_synthesis(
@@ -761,7 +974,92 @@ def synthesize_dimension(
         allowed_citations=allowed_citations,
         require_terminal=True,
     )
+    extraction_stage = _extraction_stage(paper_summaries)
     if validation_reason:
+        if _is_repair_eligible(
+            validation_diagnostics,
+            extraction_stage=extraction_stage,
+            usable_paper_count=len(valid_items),
+        ):
+            try:
+                repaired_synthesis = _repair_synthesis(
+                    client,
+                    original_synthesis=normalized,
+                    summaries_block=summaries_block,
+                    allowed_citations=allowed_citations,
+                    diagnostics=validation_diagnostics,
+                )
+            except Exception as exc:
+                return _degraded_outcome(
+                    valid_items,
+                    paper_summaries,
+                    dimension=dimension,
+                    topic=topic,
+                    fallback_reason="synthesis_repair_api_error",
+                    api_completed=True,
+                    error_type=_fallback_reason(exc),
+                    validation_diagnostics=validation_diagnostics,
+                    synthesis_stage_status="repair_api_error",
+                    synthesis_attempts=2,
+                    repair_attempted=True,
+                    initial_validation_diagnostics=validation_diagnostics,
+                    repair_api_completed=False,
+                )
+
+            repaired_normalized, repair_reason, repair_diagnostics = _validate_synthesis(
+                repaired_synthesis,
+                allowed_citations=allowed_citations,
+                require_terminal=True,
+            )
+            if repair_reason:
+                return _degraded_outcome(
+                    valid_items,
+                    paper_summaries,
+                    dimension=dimension,
+                    topic=topic,
+                    fallback_reason=repair_reason,
+                    api_completed=True,
+                    validation_diagnostics=repair_diagnostics,
+                    synthesis_stage_status="validation_failed_after_repair",
+                    synthesis_attempts=2,
+                    repair_attempted=True,
+                    initial_validation_diagnostics=validation_diagnostics,
+                    repair_validation_diagnostics=repair_diagnostics,
+                    repair_api_completed=True,
+                )
+
+            return {
+                "synthesis": repaired_normalized,
+                "status": "success",
+                "generation_mode": "claude_sonnet",
+                "contract_compliant": True,
+                "fallback_reason": None,
+                "warnings": [],
+                "citations_validated": True,
+                **repair_diagnostics,
+                "model_stages": {
+                    "extraction": extraction_stage,
+                    "synthesis": {
+                        "status": "success_after_repair",
+                        "model": SONNET_MODEL,
+                        "api_completed": True,
+                        "attempts": 2,
+                        "repair_attempted": True,
+                        "repair_api_completed": True,
+                        "initial_validation_failures": validation_diagnostics[
+                            "validation_failures"
+                        ],
+                        "repair_validation_failures": [],
+                        "initial_missing_terminal_citation_indexes": (
+                            validation_diagnostics["citation_validation_details"][
+                                "missing_terminal_citation_indexes"
+                            ]
+                        ),
+                        "repair_missing_terminal_citation_indexes": [],
+                    },
+                },
+            }
+
         return _degraded_outcome(
             valid_items,
             paper_summaries,
@@ -770,9 +1068,10 @@ def synthesize_dimension(
             fallback_reason=validation_reason,
             api_completed=True,
             validation_diagnostics=validation_diagnostics,
+            synthesis_attempts=1,
+            initial_validation_diagnostics=validation_diagnostics,
         )
 
-    extraction_stage = _extraction_stage(paper_summaries)
     warnings = []
     status = "success"
     if extraction_stage["status"] == "degraded":
@@ -794,6 +1093,12 @@ def synthesize_dimension(
                 "status": "success",
                 "model": SONNET_MODEL,
                 "api_completed": True,
+                "attempts": 1,
+                "repair_attempted": False,
+                "initial_validation_failures": [],
+                "repair_validation_failures": [],
+                "initial_missing_terminal_citation_indexes": [],
+                "repair_missing_terminal_citation_indexes": [],
             },
         },
     }

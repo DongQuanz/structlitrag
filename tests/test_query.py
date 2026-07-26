@@ -43,9 +43,28 @@ def test_query_main_writes_sprint2_output_json(
         "observed_sentence_count": 4,
         "observed_citations": ["[Smith2020]"],
         "unknown_citations": [],
+        "citation_validation_details": {
+            "sentences": [
+                {
+                    "index": 1,
+                    "has_recognized_citation": True,
+                    "has_terminal_citation": True,
+                    "observed_citations": ["[Smith2020]"],
+                }
+            ],
+            "missing_terminal_citation_indexes": [],
+        },
         "model_stages": {
             "extraction": {"status": "success", "model": "haiku"},
-            "synthesis": {"status": "success", "model": "sonnet", "api_completed": True},
+            "synthesis": {
+                "status": "success_after_repair",
+                "model": "sonnet",
+                "api_completed": True,
+                "attempts": 2,
+                "repair_attempted": True,
+                "initial_validation_failures": ["missing_terminal_citation"],
+                "repair_validation_failures": [],
+            },
         },
     }
     retrieve_calls: list[dict[str, Any]] = []
@@ -113,8 +132,12 @@ def test_query_main_writes_sprint2_output_json(
         "observed_sentence_count": 4,
         "observed_citations": ["[Smith2020]"],
         "unknown_citations": [],
+        "citation_validation_details": synthesis_outcome["citation_validation_details"],
         "model_stages": synthesis_outcome["model_stages"],
     }
+    assert output["model_stages"]["synthesis"]["status"] == "success_after_repair"
+    assert output["model_stages"]["synthesis"]["attempts"] == 2
+    assert output["model_stages"]["synthesis"]["repair_attempted"] is True
     captured = capsys.readouterr()
     assert "SYNTHESIS - METHOD" in captured.out
     assert captured.err == ""
@@ -149,6 +172,17 @@ def test_query_main_preserves_degraded_json_and_warns_on_stderr(
         "observed_sentence_count": 1,
         "observed_citations": ["[Smith2020]"],
         "unknown_citations": [],
+        "citation_validation_details": {
+            "sentences": [
+                {
+                    "index": 1,
+                    "has_recognized_citation": True,
+                    "has_terminal_citation": False,
+                    "observed_citations": ["[Smith2020]"],
+                }
+            ],
+            "missing_terminal_citation_indexes": [1],
+        },
         "model_stages": {
             "extraction": {"status": "success", "model": "haiku"},
             "synthesis": {
@@ -205,6 +239,7 @@ def test_query_main_preserves_degraded_json_and_warns_on_stderr(
     assert output["observed_sentence_count"] == 1
     assert output["observed_citations"] == ["[Smith2020]"]
     assert output["unknown_citations"] == []
+    assert output["citation_validation_details"] == outcome["citation_validation_details"]
     assert set(
         {
             "topic",

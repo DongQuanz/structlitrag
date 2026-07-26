@@ -29,6 +29,26 @@ class _FakeClient:
         self.messages = _FakeMessages(text)
 
 
+class _QueuedMessages:
+    def __init__(self, responses: list[str | Exception]) -> None:
+        self.responses = responses
+        self.calls: list[dict[str, Any]] = []
+
+    def create(self, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        if not self.responses:
+            raise AssertionError("unexpected model call")
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return type("Response", (), {"content": [_TextBlock(response)]})()
+
+
+class _QueuedClient:
+    def __init__(self, responses: list[str | Exception]) -> None:
+        self.messages = _QueuedMessages(responses)
+
+
 class _FailingMessages:
     def create(self, **_kwargs: Any) -> Any:
         raise OSError("network unavailable")
@@ -57,6 +77,12 @@ _VALID_SYNTHESIS = (
     "retrieved summaries [Smith2020] [Lee2021]."
 )
 
+_MISSING_TERMINAL_SYNTHESIS = _VALID_SYNTHESIS.replace(
+    "scope [Smith2020].",
+    "scope [Smith2020] while retaining additional grounded wording.",
+    1,
+)
+
 
 def _paper_summaries() -> dict[str, dict[str, Any]]:
     return {
@@ -65,12 +91,20 @@ def _paper_summaries() -> dict[str, dict[str, Any]]:
             "title": "Attention for Vision",
             "authors": "Smith, Jane",
             "year": 2020,
+            "extraction_status": "success",
+            "generation_mode": "claude_haiku",
+            "fallback_reason": None,
+            "evidence_status": "usable",
         },
         "paper-2": {
             "summary": "Introduces a hierarchical visual modeling variant.",
             "title": "Hierarchical Vision Models",
             "authors": "Lee, Kai",
             "year": "2021",
+            "extraction_status": "success",
+            "generation_mode": "claude_haiku",
+            "fallback_reason": None,
+            "evidence_status": "usable",
         },
     }
 
@@ -319,46 +353,54 @@ def test_synthesize_dimension_calls_sonnet_with_sprint2_prompt(monkeypatch: Any)
     assert result["observed_sentence_count"] == 4
     assert result["observed_citations"] == ["[Smith2020]", "[Lee2021]"]
     assert result["unknown_citations"] == []
+    assert result["citation_validation_details"]["missing_terminal_citation_indexes"] == []
     assert result["model_stages"]["synthesis"] == {
         "status": "success",
         "model": synthesizer.SONNET_MODEL,
         "api_completed": True,
+        "attempts": 1,
+        "repair_attempted": False,
+        "initial_validation_failures": [],
+        "repair_validation_failures": [],
+        "initial_missing_terminal_citation_indexes": [],
+        "repair_missing_terminal_citation_indexes": [],
     }
     assert len(fake_client.messages.calls) == 1
     assert call["model"] == synthesizer.SONNET_MODEL
     assert call["max_tokens"] == 600
     assert call["system"] == synthesizer.SYSTEM_PROMPT
-    assert "Output exactly one paragraph with 4-5 sentences and 150-200 words." in call["system"]
-    assert (
-        "Put citation brackets immediately before the sentence-ending punctuation" in call["system"]
-    )
-    assert "End each sentence with exactly one period" in call["system"]
+    assert "Output 150-200 words as exactly one paragraph" in call["system"]
+    assert "exactly 4 or 5 complete sentences" in call["system"]
+    assert "Every sentence must contain at least one permitted citation" in call["system"]
+    assert "end exactly like: claim [Smith2020]." in call["system"]
+    assert "Put citation brackets immediately before the final period" in call["system"]
     assert (
         "For multiple citations, write separate brackets like [Smith2020] [Lee2021]; "
         "never combine keys inside one bracket." in call["system"]
     )
-    prompt = call["messages"][0]["content"]
-    assert "[Smith2020]" in prompt
-    assert "[Lee2021]" in prompt
-    assert "Permitted citation keys: [Lee2021] [Smith2020]" in prompt
-    assert "Dimension: Method" in prompt
     assert (
-        "Write exactly one related-work paragraph of 4-5 sentences and 150-200 words total."
-        in prompt
+        "Do not write an introductory or concluding sentence without a citation." in call["system"]
     )
+    prompt = call["messages"][0]["content"]
+    assert "Allowed citation keys:\n- [Lee2021]\n- [Smith2020]" in prompt
+    assert "Dimension: Method" in prompt
+    assert "Write 150-200 words as exactly one related-work paragraph" in prompt
+    assert "exactly 4 or 5 complete sentences" in prompt
     assert (
         "Use only the provided summaries and compare papers only where the evidence supports "
         "the comparison." in prompt
     )
-    assert "Every sentence must end with one or more permitted citation keys" in prompt
+    assert "Every sentence must contain at least one allowed citation" in prompt
+    assert "Supported claim [Hassani2022]." in prompt
+    assert "The citation appears before the final period." in prompt
     assert (
-        "Place every terminal citation immediately before the sentence-ending punctuation" in prompt
+        "Do not write an uncited introductory, framing, transition, or concluding sentence."
+        in prompt
     )
-    assert "Supported claim [Hassani2022] [Takagi2022]." in prompt
-    assert "Use exactly one period, question mark, or exclamation point" in prompt
-    assert "Do not write uncited overview or framing sentences." in prompt
-    assert "Do not combine citations inside one bracket" in prompt
-    assert "Do not include headings, bullets, Markdown, or unsupported claims." in prompt
+    assert "Do not place one citation after several separately punctuated sentences." in prompt
+    assert "Never combine citations inside one bracket." in prompt
+    assert "Do not include headings, bullets, numbered lists, Markdown" in prompt
+    assert "unsupported claims, or padding" in prompt
     assert "Sentence 1 must describe PersAM" not in prompt
 
 
@@ -398,6 +440,9 @@ def test_synthesize_dimension_handles_empty_sonnet_response(monkeypatch: Any) ->
     assert result["observed_citations"] == []
     assert result["unknown_citations"] == []
     assert result["model_stages"]["synthesis"]["api_completed"] is True
+    assert result["model_stages"]["synthesis"]["attempts"] == 1
+    assert result["model_stages"]["synthesis"]["repair_attempted"] is False
+    assert len(fake_client.messages.calls) == 1
 
 
 def test_synthesize_dimension_falls_back_when_response_is_too_short(monkeypatch: Any) -> None:
@@ -438,6 +483,9 @@ def test_synthesize_dimension_falls_back_when_response_is_too_short(monkeypatch:
     assert "[Smith2020]" in result["synthesis"]
     assert "[Lee2021]" in result["synthesis"]
     assert json.loads(json.dumps(result)) == result
+    assert result["model_stages"]["synthesis"]["attempts"] == 1
+    assert result["model_stages"]["synthesis"]["repair_attempted"] is False
+    assert len(fake_client.messages.calls) == 1
 
 
 def test_synthesize_dimension_falls_back_when_message_creation_fails(monkeypatch: Any) -> None:
@@ -472,6 +520,8 @@ def test_synthesize_dimension_falls_back_when_message_creation_fails(monkeypatch
     assert "network unavailable" not in json.dumps(result)
     assert "attention weights align token features" in result["synthesis"]
     assert "[Smith2020]" in result["synthesis"]
+    assert result["model_stages"]["synthesis"]["attempts"] == 1
+    assert result["model_stages"]["synthesis"]["repair_attempted"] is False
 
 
 def test_synthesize_dimension_falls_back_when_two_papers_have_no_citation(
@@ -502,6 +552,7 @@ def test_synthesize_dimension_falls_back_when_two_papers_have_no_citation(
     assert result["observed_citations"] == []
     assert "[Smith2020]" in result["synthesis"]
     assert "[Lee2021]" in result["synthesis"]
+    assert len(fake_client.messages.calls) == 1
 
 
 def test_synthesize_dimension_falls_back_on_grouped_citation(monkeypatch: Any) -> None:
@@ -525,6 +576,7 @@ def test_synthesize_dimension_falls_back_on_grouped_citation(monkeypatch: Any) -
     assert result["unknown_citations"] == []
     assert "[Smith2020]" in result["synthesis"]
     assert "[Lee2021]" in result["synthesis"]
+    assert len(fake_client.messages.calls) == 1
 
 
 def test_synthesize_dimension_falls_back_on_unknown_citation_key(monkeypatch: Any) -> None:
@@ -547,17 +599,15 @@ def test_synthesize_dimension_falls_back_on_unknown_citation_key(monkeypatch: An
     assert "[Smith2020]" in result["synthesis"]
     assert "[Lee2021]" in result["synthesis"]
     assert "[Garcia2024]" not in result["synthesis"]
+    assert len(fake_client.messages.calls) == 1
+    assert result["model_stages"]["synthesis"]["attempts"] == 1
+    assert result["model_stages"]["synthesis"]["repair_attempted"] is False
 
 
-def test_synthesize_dimension_falls_back_when_multi_paper_sentence_not_terminal_cited(
+def test_synthesize_dimension_repairs_missing_terminal_citation_once(
     monkeypatch: Any,
 ) -> None:
-    non_terminal = _VALID_SYNTHESIS.replace(
-        "[Smith2020].",
-        "[Smith2020] with no terminal citation.",
-        1,
-    )
-    fake_client = _FakeClient(non_terminal)
+    fake_client = _QueuedClient([_MISSING_TERMINAL_SYNTHESIS, _VALID_SYNTHESIS])
     monkeypatch.setattr(synthesizer, "_make_client", lambda: fake_client)
 
     result = synthesizer.synthesize_dimension(
@@ -566,12 +616,116 @@ def test_synthesize_dimension_falls_back_when_multi_paper_sentence_not_terminal_
         topic="vision transformer",
     )
 
-    assert result["synthesis"] != non_terminal
+    assert result["synthesis"] == _VALID_SYNTHESIS
+    assert result["status"] == "success"
+    assert result["generation_mode"] == "claude_sonnet"
+    assert result["contract_compliant"] is True
+    assert result["fallback_reason"] is None
+    assert result["citations_validated"] is True
+    assert result["validation_failures"] == []
+    assert len(fake_client.messages.calls) == 2
+
+    stage = result["model_stages"]["synthesis"]
+    assert stage["status"] == "success_after_repair"
+    assert stage["attempts"] == 2
+    assert stage["repair_attempted"] is True
+    assert stage["repair_api_completed"] is True
+    assert stage["initial_validation_failures"] == ["missing_terminal_citation"]
+    assert stage["repair_validation_failures"] == []
+    assert stage["initial_missing_terminal_citation_indexes"] == [1]
+    assert stage["repair_missing_terminal_citation_indexes"] == []
+
+    repair_call = fake_client.messages.calls[1]
+    repair_prompt = repair_call["messages"][0]["content"]
+    assert repair_call["model"] == synthesizer.SONNET_MODEL
+    assert _MISSING_TERMINAL_SYNTHESIS in repair_prompt
+    assert "Uses self-attention blocks for image representation." in repair_prompt
+    assert "Introduces a hierarchical visual modeling variant." in repair_prompt
+    assert "Allowed citation keys:\n- [Lee2021]\n- [Smith2020]" in repair_prompt
+    assert "Initial validation failures: missing_terminal_citation" in repair_prompt
+    assert "Sentence indexes missing terminal citations: 1" in repair_prompt
+    assert "Preserve the factual meaning and evidence. Do not add new claims" in repair_prompt
+    assert "Return only the repaired paragraph." in repair_prompt
+
+
+def test_synthesize_dimension_uses_one_repair_then_falls_back(
+    monkeypatch: Any,
+) -> None:
+    fake_client = _QueuedClient([_MISSING_TERMINAL_SYNTHESIS, _MISSING_TERMINAL_SYNTHESIS])
+    monkeypatch.setattr(synthesizer, "_make_client", lambda: fake_client)
+
+    result = synthesizer.synthesize_dimension(
+        _paper_summaries(),
+        dimension="Results",
+        topic="vision transformer",
+    )
+
+    assert result["synthesis"] != _MISSING_TERMINAL_SYNTHESIS
     assert result["status"] == "degraded"
+    assert result["generation_mode"] == "local_fallback"
+    assert result["contract_compliant"] is False
+    assert result["citations_validated"] is False
     assert result["fallback_reason"] == "synthesis_citation_validation_failed"
     assert "missing_terminal_citation" in result["validation_failures"]
     assert "[Smith2020]" in result["synthesis"]
     assert "[Lee2021]" in result["synthesis"]
+    assert len(fake_client.messages.calls) == 2
+
+    stage = result["model_stages"]["synthesis"]
+    assert stage["status"] == "validation_failed_after_repair"
+    assert stage["attempts"] == 2
+    assert stage["repair_attempted"] is True
+    assert stage["initial_validation_failures"] == ["missing_terminal_citation"]
+    assert stage["repair_validation_failures"] == ["missing_terminal_citation"]
+    assert stage["initial_missing_terminal_citation_indexes"] == [1]
+    assert stage["repair_missing_terminal_citation_indexes"] == [1]
+
+
+def test_repair_does_not_rerun_haiku(monkeypatch: Any) -> None:
+    fake_client = _QueuedClient(
+        [
+            "Uses self-attention blocks for image representation.",
+            "Introduces a hierarchical visual modeling variant.",
+            _MISSING_TERMINAL_SYNTHESIS,
+            _VALID_SYNTHESIS,
+        ]
+    )
+    monkeypatch.setattr(synthesizer, "_make_client", lambda: fake_client)
+
+    paper_summaries = synthesizer.extract_per_paper(
+        [
+            {
+                "paper_id": "paper-1",
+                "title": "Attention for Vision",
+                "authors": ["Jane Smith"],
+                "year": 2020,
+                "text": "The paper uses self-attention blocks for image representation.",
+            },
+            {
+                "paper_id": "paper-2",
+                "title": "Hierarchical Vision Models",
+                "authors": ["Kai Lee"],
+                "year": 2021,
+                "text": "The paper introduces a hierarchical visual modeling variant.",
+            },
+        ],
+        dimension="Method",
+    )
+    result = synthesizer.synthesize_dimension(
+        paper_summaries,
+        dimension="Method",
+        topic="vision transformer",
+    )
+
+    assert result["status"] == "success"
+    assert result["model_stages"]["synthesis"]["attempts"] == 2
+    assert [call["model"] for call in fake_client.messages.calls] == [
+        synthesizer.HAIKU_MODEL,
+        synthesizer.HAIKU_MODEL,
+        synthesizer.SONNET_MODEL,
+        synthesizer.SONNET_MODEL,
+    ]
+    assert fake_client.messages.responses == []
 
 
 def test_synthesize_dimension_reports_malformed_citation_format(monkeypatch: Any) -> None:
@@ -614,16 +768,75 @@ def test_synthesize_dimension_rejects_punctuation_before_terminal_citation(
     assert "missing_terminal_citation" in result["validation_failures"]
 
 
-def test_sentence_splitter_does_not_split_common_abbreviation() -> None:
+@pytest.mark.parametrize(
+    "body",
+    [
+        "the reported scores are 0.8313 and 0.0149",
+        "accuracy changes from 80.8% to 82.1%",
+        "several metrics are reported, e.g. accuracy and recall",
+        "the comparison is controlled, i.e. it uses the same split",
+        "Smith et al. report the controlled comparison",
+        "the convolutional network (CNN) complements the ViT",
+        "values 0.8313, 0.0149, 80.8%, and 82.1% are reported together",
+    ],
+)
+def test_sentence_splitter_preserves_decimals_abbreviations_and_parentheses(
+    body: str,
+) -> None:
     text = (
-        "The study reports several metrics, e.g. accuracy and recall [Smith2020]. "
+        f"The study states that {body} [Smith2020]. "
         "The comparison remains evidence-grounded [Lee2021]."
     )
 
-    assert synthesizer._split_sentences(text) == [
-        "The study reports several metrics, e.g. accuracy and recall [Smith2020].",
-        "The comparison remains evidence-grounded [Lee2021].",
-    ]
+    sentences = synthesizer._split_sentences(text)
+    assert len(sentences) == 2
+    assert sentences[0].endswith("[Smith2020].")
+    assert sentences[1] == "The comparison remains evidence-grounded [Lee2021]."
+
+
+@pytest.mark.parametrize(
+    ("text", "expected_terminal"),
+    [
+        ("A grounded claim [Smith2020].", [True]),
+        ("A grounded claim. [Smith2020]", [False, False]),
+        ("A grounded claim [Smith2020]", [False]),
+    ],
+)
+def test_terminal_citation_requires_citation_before_final_period(
+    text: str,
+    expected_terminal: list[bool],
+) -> None:
+    details = synthesizer._citation_validation_details(
+        synthesizer._split_sentences(text),
+        allowed_citations={"[Smith2020]"},
+    )
+
+    assert [
+        sentence["has_terminal_citation"] for sentence in details["sentences"]
+    ] == expected_terminal
+
+
+def test_citation_diagnostics_identify_missing_sentence_indexes() -> None:
+    _, reason, diagnostics = synthesizer._validate_synthesis(
+        _MISSING_TERMINAL_SYNTHESIS,
+        allowed_citations={"[Smith2020]", "[Lee2021]"},
+        require_terminal=True,
+    )
+
+    assert reason == "synthesis_citation_validation_failed"
+    assert diagnostics["validation_failures"] == ["missing_terminal_citation"]
+    assert diagnostics["observed_word_count"] == 158
+    assert diagnostics["observed_sentence_count"] == 4
+    assert diagnostics["unknown_citations"] == []
+    details = diagnostics["citation_validation_details"]
+    assert details["missing_terminal_citation_indexes"] == [1]
+    assert details["sentences"][0] == {
+        "index": 1,
+        "has_recognized_citation": True,
+        "has_terminal_citation": False,
+        "observed_citations": ["[Smith2020]"],
+    }
+    assert details["sentences"][1]["has_terminal_citation"] is True
 
 
 def test_validation_diagnostics_report_heading_and_overlong_output() -> None:
