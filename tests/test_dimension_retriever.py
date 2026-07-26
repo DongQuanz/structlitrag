@@ -45,12 +45,17 @@ def _write_chunks(
     tmp_path: Path,
     metadata: list[dict[str, Any]],
     missing_text_ids: set[str] | None = None,
+    texts: dict[str, str] | None = None,
 ) -> Path:
     missing_text_ids = missing_text_ids or set()
+    texts = texts or {}
     chunks = [
         {
             "chunk_id": item["chunk_id"],
-            "text": f"Original text for {item['chunk_id']}",
+            "text": texts.get(
+                str(item["chunk_id"]),
+                f"Original text for {item['chunk_id']}",
+            ),
         }
         for item in metadata
         if item.get("chunk_id") and item["chunk_id"] not in missing_text_ids
@@ -71,10 +76,16 @@ def _retrieve(
     top_k: int = 5,
     search_k: int = 50,
     missing_text_ids: set[str] | None = None,
+    texts: dict[str, str] | None = None,
     dimension: str = "Method",
 ) -> tuple[list[dict[str, Any]], _FakeIndex, list[str]]:
     index = _FakeIndex(scores=scores, indices=indices, ntotal=ntotal)
-    chunks_path = _write_chunks(tmp_path, metadata, missing_text_ids=missing_text_ids)
+    chunks_path = _write_chunks(
+        tmp_path,
+        metadata,
+        missing_text_ids=missing_text_ids,
+        texts=texts,
+    )
     embedded_queries: list[str] = []
 
     def fake_embed(query: str) -> np.ndarray:
@@ -115,6 +126,16 @@ def test_all_canonical_dimensions_select_their_query_template(
     assert embedded_queries == [
         retriever.DIMENSION_QUERIES[dimension].format(topic="vision transformer")
     ]
+
+
+def test_results_query_explicitly_targets_reported_experimental_evidence() -> None:
+    template = retriever.DIMENSION_QUERIES["Results"]
+
+    assert "experimental results" in template
+    assert "quantitative performance metrics" in template
+    assert "benchmark comparison" in template
+    assert "ablation study" in template
+    assert "outperforms baseline" in template
 
 
 @pytest.mark.parametrize("dimension", ["Unknown", "method", ""])
@@ -184,6 +205,40 @@ def test_tied_scores_keep_stable_faiss_candidate_order(
 
     assert [item["chunk_id"] for item in result] == ["chunk-b", "chunk-a", "chunk-c"]
     assert [item["score"] for item in result] == pytest.approx([0.8, 0.8, 0.7])
+
+
+def test_results_retrieval_prefers_result_evidence_over_method_only_candidates(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    metadata = [
+        _metadata("method-high", "paper-method"),
+        _metadata("results-b", "paper-b"),
+        _metadata("results-c", "paper-c"),
+    ]
+    result, _, _ = _retrieve(
+        monkeypatch,
+        tmp_path,
+        metadata=metadata,
+        scores=[0.99, 0.90, 0.85],
+        top_k=2,
+        dimension="Results",
+        texts={
+            "method-high": (
+                "We propose an attention architecture and describe its encoder layers "
+                "and training procedure."
+            ),
+            "results-b": (
+                "Results in Table 3 report 83.1% accuracy, outperforming every baseline."
+            ),
+            "results-c": (
+                "The experimental evaluation achieves 58.4 mAP and improves prior performance."
+            ),
+        },
+    )
+
+    assert [item["chunk_id"] for item in result] == ["results-b", "results-c"]
+    assert [item["score"] for item in result] == pytest.approx([0.90, 0.85])
 
 
 def test_wide_search_returns_five_chunks_from_three_papers(
