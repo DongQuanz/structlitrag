@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Any
 
@@ -38,6 +39,42 @@ class _FailingClient:
         self.messages = _FailingMessages()
 
 
+_VALID_SYNTHESIS = (
+    "The summaries indicate that Attention for Vision centers its method on self-attention "
+    "blocks that model patch-level representations, and it frames this mechanism as the "
+    "core architectural basis for image understanding within the reported scope [Smith2020]. "
+    "The Hierarchical Vision Models summary describes a method variant that organizes visual "
+    "processing into layered stages, presenting hierarchy as the key design decision for "
+    "balancing representation depth and efficient modeling behavior [Lee2021]. "
+    "Read together, the evidence supports a focused methodological contrast between a "
+    "single-stream attention-centric design and a staged hierarchical design, with both "
+    "claims grounded directly in extracted paper summaries rather than external interpretation "
+    "[Smith2020] [Lee2021]. "
+    "This synthesis therefore stays bounded to explicit method evidence, compares only "
+    "reported architectural intentions, and avoids uncited generalization or unsupported "
+    "performance framing in the final paragraph-level conclusion while preserving alignment "
+    "with each paper's stated mechanism, scope, and intended design rationale across the "
+    "retrieved summaries [Smith2020] [Lee2021]."
+)
+
+
+def _paper_summaries() -> dict[str, dict[str, Any]]:
+    return {
+        "paper-1": {
+            "summary": "Uses self-attention blocks for image representation.",
+            "title": "Attention for Vision",
+            "authors": "Smith, Jane",
+            "year": 2020,
+        },
+        "paper-2": {
+            "summary": "Introduces a hierarchical visual modeling variant.",
+            "title": "Hierarchical Vision Models",
+            "authors": "Lee, Kai",
+            "year": "2021",
+        },
+    }
+
+
 def test_synthesize_dimension_returns_insufficient_context_for_all_na(monkeypatch: Any) -> None:
     def fail_make_client() -> Any:
         raise AssertionError("client should not be created without valid summaries")
@@ -53,7 +90,13 @@ def test_synthesize_dimension_returns_insufficient_context_for_all_na(monkeypatc
         topic="vision transformer",
     )
 
-    assert result == "Insufficient context for this dimension."
+    assert result["synthesis"] == "Insufficient context for this dimension."
+    assert result["status"] == "failed"
+    assert result["generation_mode"] == "none"
+    assert result["contract_compliant"] is False
+    assert result["fallback_reason"] == "insufficient_context"
+    assert result["citations_validated"] is False
+    assert result["model_stages"]["synthesis"]["status"] == "not_run"
 
 
 def test_extract_per_paper_retains_na_summaries(monkeypatch: Any) -> None:
@@ -74,6 +117,9 @@ def test_extract_per_paper_retains_na_summaries(monkeypatch: Any) -> None:
     )
 
     assert result["paper-1"]["summary"] == "N/A"
+    assert result["paper-1"]["extraction_status"] == "success"
+    assert result["paper-1"]["generation_mode"] == "claude_haiku"
+    assert result["paper-1"]["fallback_reason"] is None
 
 
 @pytest.mark.parametrize(
@@ -148,6 +194,10 @@ def test_extract_per_paper_falls_back_when_client_creation_fails(monkeypatch: An
     assert "paper-1" in result
     assert result["paper-1"]["summary"] != "N/A"
     assert "self-attention" in result["paper-1"]["summary"]
+    assert result["paper-1"]["extraction_status"] == "degraded"
+    assert result["paper-1"]["generation_mode"] == "local_fallback"
+    assert result["paper-1"]["fallback_reason"] == "extraction_failure"
+    assert result["paper-1"]["error_type"] == "OSError"
 
 
 def test_extract_per_paper_falls_back_when_message_creation_fails(monkeypatch: Any) -> None:
@@ -168,50 +218,35 @@ def test_extract_per_paper_falls_back_when_message_creation_fails(monkeypatch: A
 
     assert result["paper-1"]["summary"] != "N/A"
     assert "self-attention" in result["paper-1"]["summary"]
+    assert result["paper-1"]["extraction_status"] == "degraded"
+    assert result["paper-1"]["generation_mode"] == "local_fallback"
+    assert result["paper-1"]["fallback_reason"] == "extraction_failure"
+    assert result["paper-1"]["error_type"] == "OSError"
 
 
 def test_synthesize_dimension_calls_sonnet_with_sprint2_prompt(monkeypatch: Any) -> None:
-    synthesis = (
-        "The summaries indicate that Attention for Vision centers its method on self-attention "
-        "blocks that model patch-level representations, and it frames this mechanism as the "
-        "core architectural basis for image understanding within the reported scope [Smith2020]. "
-        "The Hierarchical Vision Models summary describes a method variant that organizes visual "
-        "processing into layered stages, presenting hierarchy as the key design decision for "
-        "balancing representation depth and efficient modeling behavior [Lee2021]. "
-        "Read together, the evidence supports a focused methodological contrast between a "
-        "single-stream attention-centric design and a staged hierarchical design, with both "
-        "claims grounded directly in extracted paper summaries rather than external interpretation "
-        "[Smith2020] [Lee2021]. "
-        "This synthesis therefore stays bounded to explicit method evidence, compares only "
-        "reported architectural intentions, and avoids uncited generalization or unsupported "
-        "performance framing in the final paragraph-level conclusion while preserving alignment "
-        "with each paper's stated mechanism, scope, and intended design rationale across the "
-        "retrieved summaries [Smith2020] [Lee2021]."
-    )
-    fake_client = _FakeClient(synthesis)
+    fake_client = _FakeClient(_VALID_SYNTHESIS)
     monkeypatch.setattr(synthesizer, "_make_client", lambda: fake_client)
 
     result = synthesizer.synthesize_dimension(
-        {
-            "paper-1": {
-                "summary": "Uses self-attention blocks for image representation.",
-                "title": "Attention for Vision",
-                "authors": "Smith, Jane",
-                "year": 2020,
-            },
-            "paper-2": {
-                "summary": "Introduces a hierarchical visual modeling variant.",
-                "title": "Hierarchical Vision Models",
-                "authors": "Lee, Kai",
-                "year": "2021",
-            },
-        },
+        _paper_summaries(),
         dimension="Method",
         topic="vision transformer",
     )
 
     call = fake_client.messages.calls[0]
-    assert result == synthesis
+    assert result["synthesis"] == _VALID_SYNTHESIS
+    assert result["status"] == "success"
+    assert result["generation_mode"] == "claude_sonnet"
+    assert result["contract_compliant"] is True
+    assert result["fallback_reason"] is None
+    assert result["warnings"] == []
+    assert result["citations_validated"] is True
+    assert result["model_stages"]["synthesis"] == {
+        "status": "success",
+        "model": synthesizer.SONNET_MODEL,
+        "api_completed": True,
+    }
     assert call["model"] == synthesizer.SONNET_MODEL
     assert call["max_tokens"] == 600
     assert call["system"] == synthesizer.SYSTEM_PROMPT
@@ -247,6 +282,39 @@ def test_synthesize_dimension_calls_sonnet_with_sprint2_prompt(monkeypatch: Any)
     assert "Sentence 1 must describe PersAM" not in prompt
 
 
+def test_synthesize_dimension_normalizes_harmless_code_fence(monkeypatch: Any) -> None:
+    fake_client = _FakeClient(f"```text\n{_VALID_SYNTHESIS}\n```")
+    monkeypatch.setattr(synthesizer, "_make_client", lambda: fake_client)
+
+    result = synthesizer.synthesize_dimension(
+        _paper_summaries(),
+        dimension="Method",
+        topic="vision transformer",
+    )
+
+    assert result["synthesis"] == _VALID_SYNTHESIS
+    assert result["status"] == "success"
+    assert result["generation_mode"] == "claude_sonnet"
+    assert result["contract_compliant"] is True
+
+
+def test_synthesize_dimension_handles_empty_sonnet_response(monkeypatch: Any) -> None:
+    fake_client = _FakeClient("")
+    monkeypatch.setattr(synthesizer, "_make_client", lambda: fake_client)
+
+    result = synthesizer.synthesize_dimension(
+        _paper_summaries(),
+        dimension="Method",
+        topic="vision transformer",
+    )
+
+    assert result["status"] == "degraded"
+    assert result["generation_mode"] == "local_fallback"
+    assert result["contract_compliant"] is False
+    assert result["fallback_reason"] == "synthesis_empty_response"
+    assert result["model_stages"]["synthesis"]["api_completed"] is True
+
+
 def test_synthesize_dimension_falls_back_when_response_is_too_short(monkeypatch: Any) -> None:
     fake_client = _FakeClient("Too short.")
     monkeypatch.setattr(synthesizer, "_make_client", lambda: fake_client)
@@ -270,9 +338,15 @@ def test_synthesize_dimension_falls_back_when_response_is_too_short(monkeypatch:
         topic="vision transformer",
     )
 
-    assert len(result) >= 200
-    assert "[Smith2020]" in result
-    assert "[Lee2021]" in result
+    assert result["status"] == "degraded"
+    assert result["generation_mode"] == "local_fallback"
+    assert result["contract_compliant"] is False
+    assert result["fallback_reason"] == "synthesis_word_count_violation"
+    assert result["citations_validated"] is False
+    assert result["model_stages"]["synthesis"]["api_completed"] is True
+    assert "[Smith2020]" in result["synthesis"]
+    assert "[Lee2021]" in result["synthesis"]
+    assert json.loads(json.dumps(result)) == result
 
 
 def test_synthesize_dimension_falls_back_when_message_creation_fails(monkeypatch: Any) -> None:
@@ -291,152 +365,105 @@ def test_synthesize_dimension_falls_back_when_message_creation_fails(monkeypatch
         topic="attention mechanism transformer",
     )
 
-    assert result != "Insufficient context for this dimension."
-    assert len(result) >= 200
-    assert "attention weights align token features" in result
-    assert "[Smith2020]" in result
+    assert result["status"] == "degraded"
+    assert result["generation_mode"] == "local_fallback"
+    assert result["fallback_reason"] == "synthesis_api_error"
+    assert result["contract_compliant"] is False
+    assert result["model_stages"]["synthesis"]["error_type"] == "OSError"
+    assert "network unavailable" not in json.dumps(result)
+    assert "attention weights align token features" in result["synthesis"]
+    assert "[Smith2020]" in result["synthesis"]
 
 
 def test_synthesize_dimension_falls_back_when_two_papers_have_no_citation(
     monkeypatch: Any,
 ) -> None:
-    long_uncited_response = (
-        "The retrieved summaries describe complementary findings for the requested "
-        "dimension, including one paper that introduces a transformer-based modeling "
-        "approach and another that reports performance improvements from deeper "
-        "attention layers. The synthesis is long enough to satisfy the character "
-        "threshold, but it intentionally omits bracketed author-year citations."
+    long_uncited_response = _VALID_SYNTHESIS.replace(
+        "[Smith2020]", "from the Smith source"
+    ).replace(
+        "[Lee2021]",
+        "from the Lee source",
     )
     fake_client = _FakeClient(long_uncited_response)
     monkeypatch.setattr(synthesizer, "_make_client", lambda: fake_client)
 
     result = synthesizer.synthesize_dimension(
-        {
-            "paper-1": {
-                "summary": "Uses a transformer encoder to model image patches.",
-                "title": "Patch Models",
-                "authors": "Smith",
-                "year": 2020,
-            },
-            "paper-2": {
-                "summary": "Reports that deeper attention layers improve recognition.",
-                "title": "Deep Attention",
-                "authors": "Lee",
-                "year": 2021,
-            },
-        },
+        _paper_summaries(),
         dimension="Results",
         topic="vision transformer",
     )
 
-    assert result != long_uncited_response
-    assert len(result) >= 200
-    assert "[Smith2020]" in result
-    assert "[Lee2021]" in result
+    assert result["synthesis"] != long_uncited_response
+    assert result["status"] == "degraded"
+    assert result["generation_mode"] == "local_fallback"
+    assert result["fallback_reason"] == "synthesis_citation_validation_failed"
+    assert result["citations_validated"] is False
+    assert "[Smith2020]" in result["synthesis"]
+    assert "[Lee2021]" in result["synthesis"]
 
 
 def test_synthesize_dimension_falls_back_on_grouped_citation(monkeypatch: Any) -> None:
-    grouped = (
-        "The summaries describe complementary method adaptations in transformer systems "
-        "for vision and recognition pipelines [Smith2020]. Together they show a progression "
-        "from baseline self-attention to layered hierarchical designs that improve context "
-        "aggregation and modeling breadth [Smith2020, Lee2021]."
+    grouped = _VALID_SYNTHESIS.replace(
+        "[Smith2020] [Lee2021]",
+        "[Smith2020, Lee2021]",
     )
     fake_client = _FakeClient(grouped)
     monkeypatch.setattr(synthesizer, "_make_client", lambda: fake_client)
 
     result = synthesizer.synthesize_dimension(
-        {
-            "paper-1": {
-                "summary": "Uses a transformer encoder to model image patches.",
-                "title": "Patch Models",
-                "authors": "Smith",
-                "year": 2020,
-            },
-            "paper-2": {
-                "summary": "Reports that deeper attention layers improve recognition.",
-                "title": "Deep Attention",
-                "authors": "Lee",
-                "year": 2021,
-            },
-        },
+        _paper_summaries(),
         dimension="Results",
         topic="vision transformer",
     )
 
-    assert result != grouped
-    assert "[Smith2020]" in result
-    assert "[Lee2021]" in result
+    assert result["synthesis"] != grouped
+    assert result["status"] == "degraded"
+    assert result["fallback_reason"] == "synthesis_citation_validation_failed"
+    assert "[Smith2020]" in result["synthesis"]
+    assert "[Lee2021]" in result["synthesis"]
 
 
 def test_synthesize_dimension_falls_back_on_unknown_citation_key(monkeypatch: Any) -> None:
-    unknown_key = (
-        "One paper frames attention as the principal representation mechanism for image patches "
-        "and hierarchical refinement [Smith2020]. Another paper extends this line with deeper "
-        "stacks and stronger recognition outcomes while preserving transformer structure "
-        "[Garcia2024]."
-    )
+    unknown_key = _VALID_SYNTHESIS.replace("[Lee2021]", "[Garcia2024]")
     fake_client = _FakeClient(unknown_key)
     monkeypatch.setattr(synthesizer, "_make_client", lambda: fake_client)
 
     result = synthesizer.synthesize_dimension(
-        {
-            "paper-1": {
-                "summary": "Uses a transformer encoder to model image patches.",
-                "title": "Patch Models",
-                "authors": "Smith",
-                "year": 2020,
-            },
-            "paper-2": {
-                "summary": "Reports that deeper attention layers improve recognition.",
-                "title": "Deep Attention",
-                "authors": "Lee",
-                "year": 2021,
-            },
-        },
+        _paper_summaries(),
         dimension="Results",
         topic="vision transformer",
     )
 
-    assert result != unknown_key
-    assert "[Smith2020]" in result
-    assert "[Lee2021]" in result
-    assert "[Garcia2024]" not in result
+    assert result["synthesis"] != unknown_key
+    assert result["status"] == "degraded"
+    assert result["fallback_reason"] == "synthesis_citation_validation_failed"
+    assert "[Smith2020]" in result["synthesis"]
+    assert "[Lee2021]" in result["synthesis"]
+    assert "[Garcia2024]" not in result["synthesis"]
 
 
 def test_synthesize_dimension_falls_back_when_multi_paper_sentence_not_terminal_cited(
     monkeypatch: Any,
 ) -> None:
-    non_terminal = (
-        "Attention method A is summarized with a linked citation [Smith2020]. "
-        "A second sentence compares both papers but ends without citation. "
-        "A final sentence resumes strict citation placement [Lee2021]."
+    non_terminal = _VALID_SYNTHESIS.replace(
+        "[Smith2020].",
+        "[Smith2020] with no terminal citation.",
+        1,
     )
     fake_client = _FakeClient(non_terminal)
     monkeypatch.setattr(synthesizer, "_make_client", lambda: fake_client)
 
     result = synthesizer.synthesize_dimension(
-        {
-            "paper-1": {
-                "summary": "Uses a transformer encoder to model image patches.",
-                "title": "Patch Models",
-                "authors": "Smith",
-                "year": 2020,
-            },
-            "paper-2": {
-                "summary": "Reports that deeper attention layers improve recognition.",
-                "title": "Deep Attention",
-                "authors": "Lee",
-                "year": 2021,
-            },
-        },
+        _paper_summaries(),
         dimension="Results",
         topic="vision transformer",
     )
 
-    assert result != non_terminal
-    assert "[Smith2020]" in result
-    assert "[Lee2021]" in result
+    assert result["synthesis"] != non_terminal
+    assert result["status"] == "degraded"
+    assert result["fallback_reason"] == "synthesis_citation_validation_failed"
+    assert "[Smith2020]" in result["synthesis"]
+    assert "[Lee2021]" in result["synthesis"]
 
 
 def test_synthesis_compliance_rejects_multi_paragraph_output() -> None:

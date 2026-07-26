@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 from collections import defaultdict
-from typing import Any
+from typing import Any, TypedDict
 
 HAIKU_MODEL = "claude-haiku-4-5-20251001"
 SONNET_MODEL = "claude-sonnet-4-6"
@@ -63,7 +63,6 @@ Do not include headings, bullets, Markdown, or unsupported claims.
 Paragraph:"""
 
 _MAX_HAIKU_INPUT_CHARS = 3000
-_MIN_SYNTHESIS_CHARS = 200
 _CITATION_RE = re.compile(r"\[[A-Za-z][A-Za-z0-9]*\d{4}\]")
 _GROUPED_CITATION_RE = re.compile(r"\[[^\]\n]*,[^\]\n]*\]")
 _MARKDOWN_HEADING_RE = re.compile(r"(?m)^\s*#{1,6}\s+\S")
@@ -72,6 +71,22 @@ _UNKNOWN_TITLE = "Untitled paper"
 _UNKNOWN_AUTHORS = "Unknown authors"
 _UNKNOWN_YEAR = "n.d."
 _INSUFFICIENT_CONTEXT = "Insufficient context for this dimension."
+_DEGRADED_WARNING = (
+    "Claude synthesis was unavailable or failed validation; local fallback was returned."
+)
+
+
+class SynthesisOutcome(TypedDict):
+    """Machine-readable synthesis text, provenance, and validation state."""
+
+    synthesis: str
+    status: str
+    generation_mode: str
+    contract_compliant: bool
+    fallback_reason: str | None
+    warnings: list[str]
+    citations_validated: bool
+    model_stages: dict[str, dict[str, Any]]
 
 
 def _fallback_reason(exc: Exception) -> str:
@@ -180,12 +195,10 @@ def _fallback_synthesis(
     dimension: str,
     topic: str,
 ) -> str:
-    """Return a context-only synthesis if the LLM response misses Sprint 2 constraints."""
-    fallback_citations: list[str] = []
+    """Return an evidence-preserving local fallback without artificial padding."""
     sentences: list[str] = []
     for _, info, summary in valid_items:
         citation = _citation_key(info)
-        fallback_citations.append(citation)
         title = _as_non_empty_string(info.get("title"), _UNKNOWN_TITLE)
         clean_summary = " ".join(summary.split())
         evidence_span = clean_summary.rstrip()
@@ -194,23 +207,7 @@ def _fallback_synthesis(
             f"{evidence_span} {citation}."
         )
 
-    synthesis = " ".join(sentences)
-    while len(synthesis) < _MIN_SYNTHESIS_CHARS:
-        synthesis = (
-            f"{synthesis} Taken together, these paper-level summaries provide bounded "
-            f"context for the {dimension} dimension of the related work, while avoiding "
-            f"claims beyond the retrieved summaries."
-        )
-
-    if len(synthesis) < _MIN_SYNTHESIS_CHARS:
-        citation_tail = " ".join(dict.fromkeys(fallback_citations))
-        synthesis = (
-            f"{synthesis} Taken together, these paper-level summaries provide bounded context "
-            f"for the {dimension} dimension of the related work, while avoiding claims beyond "
-            f"the retrieved summaries {citation_tail}."
-        )
-
-    return synthesis
+    return " ".join(sentences)
 
 
 def _extract_citation_keys(text: str) -> set[str]:
@@ -241,48 +238,162 @@ def _has_grouped_citation(text: str) -> bool:
 
 
 def _sentences_end_with_citations(text: str) -> bool:
-    sentences = [
-        segment.strip() for segment in re.split(r"(?<=[.!?])\s+", text.strip()) if segment.strip()
-    ]
+    sentences = _split_sentences(text)
     if not sentences:
         return False
 
     return all(_TERMINAL_CITATION_RE.search(sentence) is not None for sentence in sentences)
 
 
+def _split_sentences(text: str) -> list[str]:
+    return [
+        segment.strip() for segment in re.split(r"(?<=[.!?])\s+", text.strip()) if segment.strip()
+    ]
+
+
+def _normalize_synthesis_text(text: str) -> str:
+    """Apply only meaning-preserving cleanup before contract validation."""
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+    fenced = re.fullmatch(
+        r"```(?:text|markdown)?[ \t]*\n?(.*?)\n?```",
+        normalized,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    if fenced:
+        normalized = fenced.group(1).strip()
+
+    quote_pairs = (('"', '"'), ("'", "'"), ("“", "”"), ("‘", "’"))
+    for opening, closing in quote_pairs:
+        if normalized.startswith(opening) and normalized.endswith(closing):
+            normalized = normalized[len(opening) : -len(closing)].strip()
+            break
+
+    normalized = re.sub(r"\n[ \t]*\n+", "\n", normalized)
+    return "\n".join(line.strip() for line in normalized.splitlines()).strip()
+
+
+def _validate_synthesis(
+    synthesis: str,
+    allowed_citations: set[str],
+    require_terminal: bool,
+) -> tuple[str, str | None]:
+    """Normalize a model response and return a specific rejection reason."""
+    normalized = _normalize_synthesis_text(synthesis)
+    if not normalized:
+        return normalized, "synthesis_empty_response"
+
+    if _MARKDOWN_HEADING_RE.search(normalized):
+        return normalized, "synthesis_format_validation_failed"
+
+    if not _is_single_paragraph(normalized):
+        return normalized, "synthesis_format_validation_failed"
+
+    if _has_bullets_or_numbered_list(normalized):
+        return normalized, "synthesis_format_validation_failed"
+
+    words = _word_count(normalized)
+    if words < 150 or words > 200:
+        return normalized, "synthesis_word_count_violation"
+
+    sentences = _split_sentences(normalized)
+    if len(sentences) < 4 or len(sentences) > 5:
+        return normalized, "synthesis_format_validation_failed"
+
+    if _has_grouped_citation(normalized):
+        return normalized, "synthesis_citation_validation_failed"
+
+    found_citations = _extract_citation_keys(normalized)
+    if not found_citations:
+        return normalized, "synthesis_citation_validation_failed"
+
+    if not found_citations.issubset(allowed_citations):
+        return normalized, "synthesis_citation_validation_failed"
+
+    if require_terminal and not _sentences_end_with_citations(normalized):
+        return normalized, "synthesis_citation_validation_failed"
+
+    return normalized, None
+
+
 def _is_synthesis_compliant(
     synthesis: str, allowed_citations: set[str], require_terminal: bool
 ) -> bool:
-    if not synthesis.strip():
-        return False
+    _, reason = _validate_synthesis(
+        synthesis,
+        allowed_citations=allowed_citations,
+        require_terminal=require_terminal,
+    )
+    return reason is None
 
-    if _MARKDOWN_HEADING_RE.search(synthesis):
-        return False
 
-    if not _is_single_paragraph(synthesis):
-        return False
+def _extraction_stage(
+    paper_summaries: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    total = len(paper_summaries)
+    successful = sum(
+        info.get("extraction_status") == "success" for info in paper_summaries.values()
+    )
+    fallback_count = sum(
+        info.get("generation_mode") == "local_fallback" for info in paper_summaries.values()
+    )
+    reasons = sorted(
+        {
+            str(info["fallback_reason"])
+            for info in paper_summaries.values()
+            if info.get("fallback_reason")
+        }
+    )
 
-    if _has_bullets_or_numbered_list(synthesis):
-        return False
+    if total == 0:
+        status = "not_run"
+    elif fallback_count:
+        status = "degraded"
+    elif successful == total:
+        status = "success"
+    else:
+        status = "unknown"
 
-    words = _word_count(synthesis)
-    if words < 150 or words > 200:
-        return False
+    return {
+        "status": status,
+        "model": HAIKU_MODEL,
+        "papers_total": total,
+        "papers_completed_by_model": successful,
+        "papers_using_fallback": fallback_count,
+        "fallback_reasons": reasons,
+    }
 
-    if _has_grouped_citation(synthesis):
-        return False
 
-    found_citations = _extract_citation_keys(synthesis)
-    if not found_citations:
-        return False
+def _degraded_outcome(
+    valid_items: list[tuple[str, dict[str, Any], str]],
+    paper_summaries: dict[str, dict[str, Any]],
+    dimension: str,
+    topic: str,
+    fallback_reason: str,
+    api_completed: bool,
+    error_type: str | None = None,
+) -> SynthesisOutcome:
+    synthesis_stage: dict[str, Any] = {
+        "status": "validation_failed" if api_completed else "api_error",
+        "model": SONNET_MODEL,
+        "api_completed": api_completed,
+    }
+    if error_type:
+        synthesis_stage["error_type"] = error_type
 
-    if not found_citations.issubset(allowed_citations):
-        return False
-
-    if require_terminal and not _sentences_end_with_citations(synthesis):
-        return False
-
-    return True
+    return {
+        "synthesis": _fallback_synthesis(valid_items, dimension=dimension, topic=topic),
+        "status": "degraded",
+        "generation_mode": "local_fallback",
+        "contract_compliant": False,
+        "fallback_reason": fallback_reason,
+        "warnings": [_DEGRADED_WARNING],
+        "citations_validated": False,
+        "model_stages": {
+            "extraction": _extraction_stage(paper_summaries),
+            "synthesis": synthesis_stage,
+        },
+    }
 
 
 def extract_per_paper(
@@ -304,6 +415,9 @@ def extract_per_paper(
             "using retrieved context."
         )
         client = None
+        client_error_type = _fallback_reason(exc)
+    else:
+        client_error_type = None
 
     grouped: dict[str, dict[str, Any]] = {}
     texts_by_paper: defaultdict[str, list[str]] = defaultdict(list)
@@ -342,8 +456,16 @@ def extract_per_paper(
             text=combined_text,
         )
         used_fallback = client is None
+        extraction_status = "success"
+        generation_mode = "claude_haiku"
+        fallback_reason: str | None = None
+        error_type: str | None = None
         if client is None:
             summary = _context_only_summary(combined_text, dimension)
+            extraction_status = "degraded"
+            generation_mode = "local_fallback"
+            fallback_reason = "extraction_failure"
+            error_type = client_error_type
         else:
             try:
                 response = client.messages.create(
@@ -359,14 +481,26 @@ def extract_per_paper(
                 )
                 used_fallback = True
                 summary = _context_only_summary(combined_text, dimension)
+                extraction_status = "degraded"
+                generation_mode = "local_fallback"
+                fallback_reason = "extraction_failure"
+                error_type = _fallback_reason(exc)
         if not summary:
             summary = "N/A"
+            extraction_status = "degraded"
+            generation_mode = "none"
+            fallback_reason = "extraction_empty_response"
 
         results[paper_id] = {
             "summary": summary,
             "title": info["title"],
             "authors": info["authors"],
             "year": info["year"],
+            "extraction_status": extraction_status,
+            "generation_mode": generation_mode,
+            "model": HAIKU_MODEL if generation_mode == "claude_haiku" else None,
+            "fallback_reason": fallback_reason,
+            "error_type": error_type,
         }
         if used_fallback:
             print(f"  [Fallback] Extracted '{dimension}' for: {info['title'][:60]}...")
@@ -380,17 +514,32 @@ def synthesize_dimension(
     paper_summaries: dict[str, dict[str, Any]],
     dimension: str,
     topic: str,
-) -> str:
+) -> SynthesisOutcome:
     """
     Synthesize one dimension-specific related-work paragraph using Claude Sonnet.
 
-    Returns the Sprint 2 insufficient-context string when every provided summary is
-    empty or N/A. Otherwise, calls Sonnet with max_tokens=600 and returns a
-    paragraph constrained to the provided per-paper summaries.
+    Returns structured provenance for either a validated Claude synthesis or an
+    explicitly degraded local fallback.
     """
     valid_items = _valid_summary_items(paper_summaries)
     if not valid_items:
-        return _INSUFFICIENT_CONTEXT
+        return {
+            "synthesis": _INSUFFICIENT_CONTEXT,
+            "status": "failed",
+            "generation_mode": "none",
+            "contract_compliant": False,
+            "fallback_reason": "insufficient_context",
+            "warnings": ["No relevant paper summaries were available for synthesis."],
+            "citations_validated": False,
+            "model_stages": {
+                "extraction": _extraction_stage(paper_summaries),
+                "synthesis": {
+                    "status": "not_run",
+                    "model": SONNET_MODEL,
+                    "api_completed": False,
+                },
+            },
+        }
 
     summaries_block = "\n\n".join(
         (
@@ -410,28 +559,84 @@ def synthesize_dimension(
 
     try:
         client = _make_client()
+    except Exception as exc:
+        return _degraded_outcome(
+            valid_items,
+            paper_summaries,
+            dimension=dimension,
+            topic=topic,
+            fallback_reason="synthesis_api_error",
+            api_completed=False,
+            error_type=_fallback_reason(exc),
+        )
+
+    try:
         response = client.messages.create(
             model=SONNET_MODEL,
             max_tokens=600,
             system=SYSTEM_PROMPT,
             messages=[{"role": "user", "content": prompt}],
         )
+    except Exception as exc:
+        return _degraded_outcome(
+            valid_items,
+            paper_summaries,
+            dimension=dimension,
+            topic=topic,
+            fallback_reason="synthesis_api_error",
+            api_completed=False,
+            error_type=_fallback_reason(exc),
+        )
+
+    try:
         synthesis = _response_text(response)
     except Exception as exc:
-        print(
-            f"  [Fallback] Claude Sonnet unavailable ({_fallback_reason(exc)}); "
-            "using retrieved context."
+        return _degraded_outcome(
+            valid_items,
+            paper_summaries,
+            dimension=dimension,
+            topic=topic,
+            fallback_reason="synthesis_parse_error",
+            api_completed=True,
+            error_type=_fallback_reason(exc),
         )
-        return _fallback_synthesis(valid_items, dimension=dimension, topic=topic)
 
-    needs_fallback = len(synthesis) < _MIN_SYNTHESIS_CHARS
-    needs_fallback = needs_fallback or not _is_synthesis_compliant(
+    normalized, validation_reason = _validate_synthesis(
         synthesis,
         allowed_citations=allowed_citations,
         require_terminal=True,
     )
+    if validation_reason:
+        return _degraded_outcome(
+            valid_items,
+            paper_summaries,
+            dimension=dimension,
+            topic=topic,
+            fallback_reason=validation_reason,
+            api_completed=True,
+        )
 
-    if needs_fallback:
-        return _fallback_synthesis(valid_items, dimension=dimension, topic=topic)
+    extraction_stage = _extraction_stage(paper_summaries)
+    warnings = []
+    status = "success"
+    if extraction_stage["status"] == "degraded":
+        status = "partial"
+        warnings.append("One or more paper summaries used local extraction fallback.")
 
-    return synthesis
+    return {
+        "synthesis": normalized,
+        "status": status,
+        "generation_mode": "claude_sonnet",
+        "contract_compliant": True,
+        "fallback_reason": None,
+        "warnings": warnings,
+        "citations_validated": True,
+        "model_stages": {
+            "extraction": extraction_stage,
+            "synthesis": {
+                "status": "success",
+                "model": SONNET_MODEL,
+                "api_completed": True,
+            },
+        },
+    }
