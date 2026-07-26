@@ -267,12 +267,20 @@ Retrieved 5 chunks from 4 papers.
 ============================================================
 SYNTHESIS — METHOD | Topic: vision transformer
 ============================================================
-<paragraph 150–250 words with citations [AuthorYear]>
+<paragraph 150–200 words with citations [AuthorYear]>
 ============================================================
 ✅ Saved → data/synthesis/vision_transformer_Method.json
 ```
 
-The saved JSON contains `topic`, `dimension`, `top_k`, `n_papers`, `paper_summaries`, and `synthesis`.
+The saved JSON preserves the legacy fields `topic`, `dimension`, `top_k`, `n_papers`,
+`paper_summaries`, and `synthesis`. It also includes `status`, `generation_mode`,
+`contract_compliant`, `fallback_reason`, `warnings`, `citations_validated`, and `model_stages`.
+A normal Claude synthesis is marked `generation_mode: "claude_sonnet"` and
+`contract_compliant: true` only after the 150–200-word, format, and citation checks pass.
+If Claude is unavailable or its response fails validation, the pipeline saves the local
+context-only text for resilience but marks it `status: "degraded"`,
+`generation_mode: "local_fallback"`, and `contract_compliant: false`. The CLI writes the
+degradation warning to `stderr`, leaving the saved JSON machine-readable.
 
 > Note: `src/retrieval/retriever.py` is an internal module used by `query.py`; it is not intended to be run directly from the CLI.
 
