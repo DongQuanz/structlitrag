@@ -96,7 +96,78 @@ def test_synthesize_dimension_returns_insufficient_context_for_all_na(monkeypatc
     assert result["contract_compliant"] is False
     assert result["fallback_reason"] == "insufficient_context"
     assert result["citations_validated"] is False
+    assert result["validation_failures"] == ["insufficient_cross_paper_evidence"]
+    assert result["observed_word_count"] == 0
+    assert result["observed_sentence_count"] == 0
+    assert result["observed_citations"] == []
+    assert result["unknown_citations"] == []
     assert result["model_stages"]["synthesis"]["status"] == "not_run"
+    assert result["model_stages"]["extraction"]["papers_with_usable_evidence"] == 0
+    assert result["model_stages"]["extraction"]["papers_with_unavailable_evidence"] == 2
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        "N/A",
+        "N/A.",
+        " N/A \n\n",
+        "n/a\n\nThe excerpt contains methodology rather than results.",
+        "n/A",
+        "Insufficient evidence",
+        "insufficient EVIDENCE because the excerpt has no reported metric.",
+        "Not applicable",
+        "NOT APPLICABLE: only a method is described.",
+    ],
+)
+def test_unavailable_summary_variants_are_normalized(summary: str) -> None:
+    assert synthesizer._is_na(summary)
+
+
+def test_valid_summary_with_ordinary_text_is_not_unavailable() -> None:
+    assert not synthesizer._is_na(
+        "The evaluation reports a valid N/A handling rate and a measured accuracy gain."
+    )
+
+
+def test_one_usable_paper_skips_sonnet_and_excludes_unavailable_fallback(
+    monkeypatch: Any,
+) -> None:
+    def fail_make_client() -> Any:
+        raise AssertionError("Sonnet must not be called for one usable paper")
+
+    monkeypatch.setattr(synthesizer, "_make_client", fail_make_client)
+    result = synthesizer.synthesize_dimension(
+        {
+            "paper-1": {
+                "summary": "Reports 83.1% accuracy, above the compared baselines.",
+                "title": "Measured Study",
+                "authors": "Smith",
+                "year": 2020,
+            },
+            "paper-2": {
+                "summary": " N/A\n\nThe excerpt only describes the architecture.",
+                "title": "Method-only Study",
+                "authors": "Lee",
+                "year": 2021,
+            },
+        },
+        dimension="Results",
+        topic="vision transformer",
+    )
+
+    assert result["status"] == "degraded"
+    assert result["generation_mode"] == "local_fallback"
+    assert result["fallback_reason"] == "insufficient_cross_paper_evidence"
+    assert result["contract_compliant"] is False
+    assert result["validation_failures"] == ["insufficient_cross_paper_evidence"]
+    assert result["model_stages"]["synthesis"]["status"] == "not_run"
+    assert result["model_stages"]["synthesis"]["api_completed"] is False
+    assert result["model_stages"]["extraction"]["papers_with_usable_evidence"] == 1
+    assert "Reports 83.1% accuracy" in result["synthesis"]
+    assert "only describes the architecture" not in result["synthesis"]
+    assert "[Smith2020]" in result["synthesis"]
+    assert "[Lee2021]" not in result["synthesis"]
 
 
 def test_extract_per_paper_retains_na_summaries(monkeypatch: Any) -> None:
@@ -120,6 +191,7 @@ def test_extract_per_paper_retains_na_summaries(monkeypatch: Any) -> None:
     assert result["paper-1"]["extraction_status"] == "success"
     assert result["paper-1"]["generation_mode"] == "claude_haiku"
     assert result["paper-1"]["fallback_reason"] is None
+    assert result["paper-1"]["evidence_status"] == "unavailable"
 
 
 @pytest.mark.parametrize(
@@ -242,19 +314,25 @@ def test_synthesize_dimension_calls_sonnet_with_sprint2_prompt(monkeypatch: Any)
     assert result["fallback_reason"] is None
     assert result["warnings"] == []
     assert result["citations_validated"] is True
+    assert result["validation_failures"] == []
+    assert result["observed_word_count"] == 153
+    assert result["observed_sentence_count"] == 4
+    assert result["observed_citations"] == ["[Smith2020]", "[Lee2021]"]
+    assert result["unknown_citations"] == []
     assert result["model_stages"]["synthesis"] == {
         "status": "success",
         "model": synthesizer.SONNET_MODEL,
         "api_completed": True,
     }
+    assert len(fake_client.messages.calls) == 1
     assert call["model"] == synthesizer.SONNET_MODEL
     assert call["max_tokens"] == 600
     assert call["system"] == synthesizer.SYSTEM_PROMPT
     assert "Output exactly one paragraph with 4-5 sentences and 150-200 words." in call["system"]
     assert (
-        "The final sentence must end exactly with separate citation keys and no words after them."
-        in call["system"]
+        "Put citation brackets immediately before the sentence-ending punctuation" in call["system"]
     )
+    assert "End each sentence with exactly one period" in call["system"]
     assert (
         "For multiple citations, write separate brackets like [Smith2020] [Lee2021]; "
         "never combine keys inside one bracket." in call["system"]
@@ -262,6 +340,7 @@ def test_synthesize_dimension_calls_sonnet_with_sprint2_prompt(monkeypatch: Any)
     prompt = call["messages"][0]["content"]
     assert "[Smith2020]" in prompt
     assert "[Lee2021]" in prompt
+    assert "Permitted citation keys: [Lee2021] [Smith2020]" in prompt
     assert "Dimension: Method" in prompt
     assert (
         "Write exactly one related-work paragraph of 4-5 sentences and 150-200 words total."
@@ -271,11 +350,12 @@ def test_synthesize_dimension_calls_sonnet_with_sprint2_prompt(monkeypatch: Any)
         "Use only the provided summaries and compare papers only where the evidence supports "
         "the comparison." in prompt
     )
-    assert "Every sentence must end with one or more separate citation keys" in prompt
+    assert "Every sentence must end with one or more permitted citation keys" in prompt
     assert (
-        "The final sentence must end with citation brackets only; do not put words after "
-        "the final citation key." in prompt
+        "Place every terminal citation immediately before the sentence-ending punctuation" in prompt
     )
+    assert "Supported claim [Hassani2022] [Takagi2022]." in prompt
+    assert "Use exactly one period, question mark, or exclamation point" in prompt
     assert "Do not write uncited overview or framing sentences." in prompt
     assert "Do not combine citations inside one bracket" in prompt
     assert "Do not include headings, bullets, Markdown, or unsupported claims." in prompt
@@ -312,6 +392,11 @@ def test_synthesize_dimension_handles_empty_sonnet_response(monkeypatch: Any) ->
     assert result["generation_mode"] == "local_fallback"
     assert result["contract_compliant"] is False
     assert result["fallback_reason"] == "synthesis_empty_response"
+    assert result["validation_failures"] == ["empty_response"]
+    assert result["observed_word_count"] == 0
+    assert result["observed_sentence_count"] == 0
+    assert result["observed_citations"] == []
+    assert result["unknown_citations"] == []
     assert result["model_stages"]["synthesis"]["api_completed"] is True
 
 
@@ -343,6 +428,12 @@ def test_synthesize_dimension_falls_back_when_response_is_too_short(monkeypatch:
     assert result["contract_compliant"] is False
     assert result["fallback_reason"] == "synthesis_word_count_violation"
     assert result["citations_validated"] is False
+    assert "word_count_below_minimum" in result["validation_failures"]
+    assert "sentence_count_violation" in result["validation_failures"]
+    assert "missing_citation" in result["validation_failures"]
+    assert "missing_terminal_citation" in result["validation_failures"]
+    assert result["observed_word_count"] == 2
+    assert result["observed_sentence_count"] == 1
     assert result["model_stages"]["synthesis"]["api_completed"] is True
     assert "[Smith2020]" in result["synthesis"]
     assert "[Lee2021]" in result["synthesis"]
@@ -359,7 +450,13 @@ def test_synthesize_dimension_falls_back_when_message_creation_fails(monkeypatch
                 "title": "Attention Methods",
                 "authors": "Smith",
                 "year": 2020,
-            }
+            },
+            "paper-2": {
+                "summary": "The second paper describes a different attention alignment mechanism.",
+                "title": "Alignment Mechanisms",
+                "authors": "Lee",
+                "year": 2021,
+            },
         },
         dimension="Method",
         topic="attention mechanism transformer",
@@ -370,6 +467,8 @@ def test_synthesize_dimension_falls_back_when_message_creation_fails(monkeypatch
     assert result["fallback_reason"] == "synthesis_api_error"
     assert result["contract_compliant"] is False
     assert result["model_stages"]["synthesis"]["error_type"] == "OSError"
+    assert result["validation_failures"] == []
+    assert result["observed_word_count"] == 0
     assert "network unavailable" not in json.dumps(result)
     assert "attention weights align token features" in result["synthesis"]
     assert "[Smith2020]" in result["synthesis"]
@@ -398,6 +497,9 @@ def test_synthesize_dimension_falls_back_when_two_papers_have_no_citation(
     assert result["generation_mode"] == "local_fallback"
     assert result["fallback_reason"] == "synthesis_citation_validation_failed"
     assert result["citations_validated"] is False
+    assert "missing_citation" in result["validation_failures"]
+    assert "missing_terminal_citation" in result["validation_failures"]
+    assert result["observed_citations"] == []
     assert "[Smith2020]" in result["synthesis"]
     assert "[Lee2021]" in result["synthesis"]
 
@@ -419,6 +521,8 @@ def test_synthesize_dimension_falls_back_on_grouped_citation(monkeypatch: Any) -
     assert result["synthesis"] != grouped
     assert result["status"] == "degraded"
     assert result["fallback_reason"] == "synthesis_citation_validation_failed"
+    assert "grouped_citation_not_allowed" in result["validation_failures"]
+    assert result["unknown_citations"] == []
     assert "[Smith2020]" in result["synthesis"]
     assert "[Lee2021]" in result["synthesis"]
 
@@ -437,6 +541,9 @@ def test_synthesize_dimension_falls_back_on_unknown_citation_key(monkeypatch: An
     assert result["synthesis"] != unknown_key
     assert result["status"] == "degraded"
     assert result["fallback_reason"] == "synthesis_citation_validation_failed"
+    assert "unknown_citation" in result["validation_failures"]
+    assert result["unknown_citations"] == ["[Garcia2024]"]
+    assert "[Garcia2024]" in result["observed_citations"]
     assert "[Smith2020]" in result["synthesis"]
     assert "[Lee2021]" in result["synthesis"]
     assert "[Garcia2024]" not in result["synthesis"]
@@ -462,8 +569,86 @@ def test_synthesize_dimension_falls_back_when_multi_paper_sentence_not_terminal_
     assert result["synthesis"] != non_terminal
     assert result["status"] == "degraded"
     assert result["fallback_reason"] == "synthesis_citation_validation_failed"
+    assert "missing_terminal_citation" in result["validation_failures"]
     assert "[Smith2020]" in result["synthesis"]
     assert "[Lee2021]" in result["synthesis"]
+
+
+def test_synthesize_dimension_reports_malformed_citation_format(monkeypatch: Any) -> None:
+    malformed = _VALID_SYNTHESIS.replace("[Lee2021]", "[Lee-2021]")
+    fake_client = _FakeClient(malformed)
+    monkeypatch.setattr(synthesizer, "_make_client", lambda: fake_client)
+
+    result = synthesizer.synthesize_dimension(
+        _paper_summaries(),
+        dimension="Method",
+        topic="vision transformer",
+    )
+
+    assert result["status"] == "degraded"
+    assert result["fallback_reason"] == "synthesis_citation_validation_failed"
+    assert "citation_format_invalid" in result["validation_failures"]
+    assert "[Lee-2021]" not in result["observed_citations"]
+    assert result["unknown_citations"] == []
+
+
+def test_synthesize_dimension_rejects_punctuation_before_terminal_citation(
+    monkeypatch: Any,
+) -> None:
+    punctuation_before = _VALID_SYNTHESIS.replace(
+        "scope [Smith2020].",
+        "scope. [Smith2020]",
+        1,
+    )
+    fake_client = _FakeClient(punctuation_before)
+    monkeypatch.setattr(synthesizer, "_make_client", lambda: fake_client)
+
+    result = synthesizer.synthesize_dimension(
+        _paper_summaries(),
+        dimension="Method",
+        topic="vision transformer",
+    )
+
+    assert result["status"] == "degraded"
+    assert result["fallback_reason"] == "synthesis_citation_validation_failed"
+    assert "missing_terminal_citation" in result["validation_failures"]
+
+
+def test_sentence_splitter_does_not_split_common_abbreviation() -> None:
+    text = (
+        "The study reports several metrics, e.g. accuracy and recall [Smith2020]. "
+        "The comparison remains evidence-grounded [Lee2021]."
+    )
+
+    assert synthesizer._split_sentences(text) == [
+        "The study reports several metrics, e.g. accuracy and recall [Smith2020].",
+        "The comparison remains evidence-grounded [Lee2021].",
+    ]
+
+
+def test_validation_diagnostics_report_heading_and_overlong_output() -> None:
+    heading_text = f"# Results\n{_VALID_SYNTHESIS}"
+    _, heading_reason, heading_diagnostics = synthesizer._validate_synthesis(
+        heading_text,
+        allowed_citations={"[Smith2020]", "[Lee2021]"},
+        require_terminal=True,
+    )
+    overlong_text = _VALID_SYNTHESIS.replace(
+        "The summaries indicate",
+        " ".join(["Additional"] * 60) + " The summaries indicate",
+        1,
+    )
+    _, overlong_reason, overlong_diagnostics = synthesizer._validate_synthesis(
+        overlong_text,
+        allowed_citations={"[Smith2020]", "[Lee2021]"},
+        require_terminal=True,
+    )
+
+    assert heading_reason == "synthesis_format_validation_failed"
+    assert "heading_or_list_detected" in heading_diagnostics["validation_failures"]
+    assert overlong_reason == "synthesis_word_count_violation"
+    assert "word_count_above_maximum" in overlong_diagnostics["validation_failures"]
+    assert overlong_diagnostics["observed_word_count"] == 213
 
 
 def test_synthesis_compliance_rejects_multi_paragraph_output() -> None:

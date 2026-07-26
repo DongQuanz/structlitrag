@@ -23,10 +23,12 @@ Rules:
 - Use only the provided summaries; never infer mechanisms, applications, datasets, metrics, or conclusions beyond them.
 - Output exactly one paragraph with 4-5 sentences and 150-200 words.
 - No headings, section labels, bullets, Markdown, or preamble.
-- Every sentence must end with one or more separate citation keys in strict [AuthorYear] format.
-- The final sentence must end exactly with separate citation keys and no words after them.
+- Every sentence must end with one or more permitted citation keys in strict [AuthorYear] format.
+- Put citation brackets immediately before the sentence-ending punctuation, for example: claim [Smith2020].
+- End each sentence with exactly one period, question mark, or exclamation point after its citation brackets.
 - For multiple citations, write separate brackets like [Smith2020] [Lee2021]; never combine keys inside one bracket.
-- Use only citation keys present in the input. If evidence is insufficient, output exactly: "Insufficient context for this dimension."""
+- Use only the exact citation keys listed as permitted in the user prompt.
+- If evidence is insufficient, output exactly: "Insufficient context for this dimension." """
 
 HAIKU_EXTRACTION_PROMPT_TEMPLATE = """Paper: "{title}" ({authors}, {year})
 Dimension to extract: {dimension}
@@ -45,14 +47,17 @@ EXTRACT_PROMPT_TEMPLATE = HAIKU_EXTRACTION_PROMPT_TEMPLATE
 SYNTHESIS_PROMPT_TEMPLATE = """Topic: {topic}
 Dimension: {dimension}
 Allowed evidence: the summaries below, each prefixed by its citation key.
+Permitted citation keys: {allowed_citations}
 
 Write exactly one related-work paragraph of 4-5 sentences and 150-200 words total.
 Use only the provided summaries and compare papers only where the evidence supports the comparison.
-Every sentence must end with one or more separate citation keys in strict [AuthorYear] format.
-The final sentence must end with citation brackets only; do not put words after the final citation key.
+Every sentence must end with one or more permitted citation keys in strict [AuthorYear] format.
+Place every terminal citation immediately before the sentence-ending punctuation, exactly like:
+Supported claim [Hassani2022] [Takagi2022].
+Use exactly one period, question mark, or exclamation point after the final citation bracket.
 Do not write uncited overview or framing sentences.
 Each cited claim must be supported by the cited summary.
-Use only citation keys present in the summaries block.
+Use only the exact keys in the permitted-citation list above; do not invent or alter a key.
 Do not combine citations inside one bracket; write [Hassani2022] [Takagi2022], not [Hassani2022, Takagi2022].
 Do not include headings, bullets, Markdown, or unsupported claims.
 
@@ -63,10 +68,17 @@ Do not include headings, bullets, Markdown, or unsupported claims.
 Paragraph:"""
 
 _MAX_HAIKU_INPUT_CHARS = 3000
+_MIN_CROSS_PAPER_SUMMARIES = 2
 _CITATION_RE = re.compile(r"\[[A-Za-z][A-Za-z0-9]*\d{4}\]")
+_CITATION_FULLMATCH_RE = re.compile(r"\[[A-Za-z][A-Za-z0-9]*\d{4}\]")
+_BRACKET_TOKEN_RE = re.compile(r"\[[^\]\n]+\]")
 _GROUPED_CITATION_RE = re.compile(r"\[[^\]\n]*,[^\]\n]*\]")
 _MARKDOWN_HEADING_RE = re.compile(r"(?m)^\s*#{1,6}\s+\S")
-_TERMINAL_CITATION_RE = re.compile(r"(?:\[[A-Za-z][A-Za-z0-9]*\d{4}\]\s*)+[.!?\"')\]]*\s*$")
+_TERMINAL_CITATION_RE = re.compile(r"(?:\[[A-Za-z][A-Za-z0-9]*\d{4}\][ \t]*)+[.!?]\s*$")
+_NON_TERMINAL_ABBREVIATION_RE = re.compile(
+    r"\b(?:e\.g|i\.e|et al|fig|eq|sec|dr|mr|ms|prof)\.",
+    flags=re.IGNORECASE,
+)
 _UNKNOWN_TITLE = "Untitled paper"
 _UNKNOWN_AUTHORS = "Unknown authors"
 _UNKNOWN_YEAR = "n.d."
@@ -86,7 +98,22 @@ class SynthesisOutcome(TypedDict):
     fallback_reason: str | None
     warnings: list[str]
     citations_validated: bool
+    validation_failures: list[str]
+    observed_word_count: int
+    observed_sentence_count: int
+    observed_citations: list[str]
+    unknown_citations: list[str]
     model_stages: dict[str, dict[str, Any]]
+
+
+class ValidationDiagnostics(TypedDict):
+    """Safe, serializable observations from deterministic synthesis validation."""
+
+    validation_failures: list[str]
+    observed_word_count: int
+    observed_sentence_count: int
+    observed_citations: list[str]
+    unknown_citations: list[str]
 
 
 def _fallback_reason(exc: Exception) -> str:
@@ -156,7 +183,16 @@ def _response_text(response: Any) -> str:
 
 
 def _is_na(summary: str) -> bool:
-    return summary.strip().strip('"').strip("'").rstrip(".").upper() == "N/A"
+    normalized = summary.strip().strip('"').strip("'").strip()
+    return (
+        re.match(
+            r"^(?:n\s*/\s*a|not\s+applicable|insufficient\s+(?:evidence|context|information))"
+            r"(?:\b|[.:\s-])",
+            normalized,
+            flags=re.IGNORECASE,
+        )
+        is not None
+    )
 
 
 def _citation_key(info: dict[str, Any]) -> str:
@@ -246,8 +282,15 @@ def _sentences_end_with_citations(text: str) -> bool:
 
 
 def _split_sentences(text: str) -> list[str]:
+    placeholder = "\u2024"
+    protected = _NON_TERMINAL_ABBREVIATION_RE.sub(
+        lambda match: match.group(0).replace(".", placeholder),
+        text.strip(),
+    )
     return [
-        segment.strip() for segment in re.split(r"(?<=[.!?])\s+", text.strip()) if segment.strip()
+        segment.replace(placeholder, ".").strip()
+        for segment in re.split(r"(?<=[.!?])\s+", protected)
+        if segment.strip()
     ]
 
 
@@ -273,53 +316,132 @@ def _normalize_synthesis_text(text: str) -> str:
     return "\n".join(line.strip() for line in normalized.splitlines()).strip()
 
 
+def _empty_validation_diagnostics(
+    validation_failures: list[str] | None = None,
+) -> ValidationDiagnostics:
+    return {
+        "validation_failures": list(validation_failures or []),
+        "observed_word_count": 0,
+        "observed_sentence_count": 0,
+        "observed_citations": [],
+        "unknown_citations": [],
+    }
+
+
+def _validation_failure_reason(validation_failures: list[str]) -> str | None:
+    """Map detailed validation failures to the stable public fallback reason."""
+    if not validation_failures:
+        return None
+
+    if "empty_response" in validation_failures:
+        return "synthesis_empty_response"
+
+    format_failures = {
+        "heading_or_list_detected",
+        "multiple_paragraphs_detected",
+    }
+    if format_failures.intersection(validation_failures):
+        return "synthesis_format_validation_failed"
+
+    word_count_failures = {
+        "word_count_below_minimum",
+        "word_count_above_maximum",
+    }
+    if word_count_failures.intersection(validation_failures):
+        return "synthesis_word_count_violation"
+
+    if "sentence_count_violation" in validation_failures:
+        return "synthesis_format_validation_failed"
+
+    citation_failures = {
+        "missing_citation",
+        "missing_terminal_citation",
+        "unknown_citation",
+        "grouped_citation_not_allowed",
+        "citation_format_invalid",
+    }
+    if citation_failures.intersection(validation_failures):
+        return "synthesis_citation_validation_failed"
+
+    return "synthesis_format_validation_failed"
+
+
 def _validate_synthesis(
     synthesis: str,
     allowed_citations: set[str],
     require_terminal: bool,
-) -> tuple[str, str | None]:
-    """Normalize a model response and return a specific rejection reason."""
+) -> tuple[str, str | None, ValidationDiagnostics]:
+    """Normalize a model response and return safe, specific validation diagnostics."""
     normalized = _normalize_synthesis_text(synthesis)
     if not normalized:
-        return normalized, "synthesis_empty_response"
+        diagnostics = _empty_validation_diagnostics(["empty_response"])
+        return normalized, "synthesis_empty_response", diagnostics
 
-    if _MARKDOWN_HEADING_RE.search(normalized):
-        return normalized, "synthesis_format_validation_failed"
+    validation_failures: list[str] = []
+
+    def add_failure(failure: str) -> None:
+        if failure not in validation_failures:
+            validation_failures.append(failure)
+
+    if _MARKDOWN_HEADING_RE.search(normalized) or _has_bullets_or_numbered_list(normalized):
+        add_failure("heading_or_list_detected")
 
     if not _is_single_paragraph(normalized):
-        return normalized, "synthesis_format_validation_failed"
+        add_failure("multiple_paragraphs_detected")
 
-    if _has_bullets_or_numbered_list(normalized):
-        return normalized, "synthesis_format_validation_failed"
-
-    words = _word_count(normalized)
-    if words < 150 or words > 200:
-        return normalized, "synthesis_word_count_violation"
+    observed_word_count = _word_count(normalized)
+    if observed_word_count < 150:
+        add_failure("word_count_below_minimum")
+    elif observed_word_count > 200:
+        add_failure("word_count_above_maximum")
 
     sentences = _split_sentences(normalized)
     if len(sentences) < 4 or len(sentences) > 5:
-        return normalized, "synthesis_format_validation_failed"
+        add_failure("sentence_count_violation")
 
     if _has_grouped_citation(normalized):
-        return normalized, "synthesis_citation_validation_failed"
+        add_failure("grouped_citation_not_allowed")
 
-    found_citations = _extract_citation_keys(normalized)
-    if not found_citations:
-        return normalized, "synthesis_citation_validation_failed"
+    bracket_tokens = _BRACKET_TOKEN_RE.findall(normalized)
+    invalid_citation_tokens = [
+        token
+        for token in bracket_tokens
+        if _CITATION_FULLMATCH_RE.fullmatch(token) is None
+        and _GROUPED_CITATION_RE.fullmatch(token) is None
+    ]
+    if invalid_citation_tokens:
+        add_failure("citation_format_invalid")
 
-    if not found_citations.issubset(allowed_citations):
-        return normalized, "synthesis_citation_validation_failed"
+    observed_citations = list(dict.fromkeys(_CITATION_RE.findall(normalized)))
+    if not observed_citations and not _has_grouped_citation(normalized):
+        add_failure("missing_citation")
 
-    if require_terminal and not _sentences_end_with_citations(normalized):
-        return normalized, "synthesis_citation_validation_failed"
+    unknown_citations = [
+        citation for citation in observed_citations if citation not in allowed_citations
+    ]
+    if unknown_citations:
+        add_failure("unknown_citation")
 
-    return normalized, None
+    if require_terminal and (
+        not sentences
+        or any(_TERMINAL_CITATION_RE.search(sentence) is None for sentence in sentences)
+    ):
+        add_failure("missing_terminal_citation")
+
+    diagnostics: ValidationDiagnostics = {
+        "validation_failures": validation_failures,
+        "observed_word_count": observed_word_count,
+        "observed_sentence_count": len(sentences),
+        "observed_citations": observed_citations,
+        "unknown_citations": unknown_citations,
+    }
+    return normalized, _validation_failure_reason(validation_failures), diagnostics
 
 
 def _is_synthesis_compliant(
     synthesis: str, allowed_citations: set[str], require_terminal: bool
 ) -> bool:
-    _, reason = _validate_synthesis(
+    _, reason, _ = _validate_synthesis(
         synthesis,
         allowed_citations=allowed_citations,
         require_terminal=require_terminal,
@@ -331,6 +453,11 @@ def _extraction_stage(
     paper_summaries: dict[str, dict[str, Any]],
 ) -> dict[str, Any]:
     total = len(paper_summaries)
+    usable_evidence = 0
+    for info in paper_summaries.values():
+        summary = _as_non_empty_string(info.get("summary"), "")
+        if summary and not _is_na(summary):
+            usable_evidence += 1
     successful = sum(
         info.get("extraction_status") == "success" for info in paper_summaries.values()
     )
@@ -358,6 +485,8 @@ def _extraction_stage(
         "status": status,
         "model": HAIKU_MODEL,
         "papers_total": total,
+        "papers_with_usable_evidence": usable_evidence,
+        "papers_with_unavailable_evidence": total - usable_evidence,
         "papers_completed_by_model": successful,
         "papers_using_fallback": fallback_count,
         "fallback_reasons": reasons,
@@ -372,9 +501,12 @@ def _degraded_outcome(
     fallback_reason: str,
     api_completed: bool,
     error_type: str | None = None,
+    validation_diagnostics: ValidationDiagnostics | None = None,
+    synthesis_stage_status: str | None = None,
+    warnings: list[str] | None = None,
 ) -> SynthesisOutcome:
     synthesis_stage: dict[str, Any] = {
-        "status": "validation_failed" if api_completed else "api_error",
+        "status": synthesis_stage_status or ("validation_failed" if api_completed else "api_error"),
         "model": SONNET_MODEL,
         "api_completed": api_completed,
     }
@@ -387,8 +519,9 @@ def _degraded_outcome(
         "generation_mode": "local_fallback",
         "contract_compliant": False,
         "fallback_reason": fallback_reason,
-        "warnings": [_DEGRADED_WARNING],
+        "warnings": warnings or [_DEGRADED_WARNING],
         "citations_validated": False,
+        **(validation_diagnostics or _empty_validation_diagnostics()),
         "model_stages": {
             "extraction": _extraction_stage(paper_summaries),
             "synthesis": synthesis_stage,
@@ -490,6 +623,7 @@ def extract_per_paper(
             extraction_status = "degraded"
             generation_mode = "none"
             fallback_reason = "extraction_empty_response"
+        evidence_status = "unavailable" if _is_na(summary) else "usable"
 
         results[paper_id] = {
             "summary": summary,
@@ -501,6 +635,7 @@ def extract_per_paper(
             "model": HAIKU_MODEL if generation_mode == "claude_haiku" else None,
             "fallback_reason": fallback_reason,
             "error_type": error_type,
+            "evidence_status": evidence_status,
         }
         if used_fallback:
             print(f"  [Fallback] Extracted '{dimension}' for: {info['title'][:60]}...")
@@ -523,6 +658,7 @@ def synthesize_dimension(
     """
     valid_items = _valid_summary_items(paper_summaries)
     if not valid_items:
+        diagnostics = _empty_validation_diagnostics(["insufficient_cross_paper_evidence"])
         return {
             "synthesis": _INSUFFICIENT_CONTEXT,
             "status": "failed",
@@ -531,6 +667,7 @@ def synthesize_dimension(
             "fallback_reason": "insufficient_context",
             "warnings": ["No relevant paper summaries were available for synthesis."],
             "citations_validated": False,
+            **diagnostics,
             "model_stages": {
                 "extraction": _extraction_stage(paper_summaries),
                 "synthesis": {
@@ -540,6 +677,24 @@ def synthesize_dimension(
                 },
             },
         }
+
+    if len(valid_items) < _MIN_CROSS_PAPER_SUMMARIES:
+        return _degraded_outcome(
+            valid_items,
+            paper_summaries,
+            dimension=dimension,
+            topic=topic,
+            fallback_reason="insufficient_cross_paper_evidence",
+            api_completed=False,
+            validation_diagnostics=_empty_validation_diagnostics(
+                ["insufficient_cross_paper_evidence"]
+            ),
+            synthesis_stage_status="not_run",
+            warnings=[
+                "Fewer than two usable paper summaries were available; "
+                "Claude synthesis was not attempted."
+            ],
+        )
 
     summaries_block = "\n\n".join(
         (
@@ -553,7 +708,7 @@ def synthesize_dimension(
     prompt = SYNTHESIS_PROMPT_TEMPLATE.format(
         topic=topic,
         dimension=dimension,
-        n_papers=len(valid_items),
+        allowed_citations=" ".join(sorted(allowed_citations)),
         summaries_block=summaries_block,
     )
 
@@ -601,7 +756,7 @@ def synthesize_dimension(
             error_type=_fallback_reason(exc),
         )
 
-    normalized, validation_reason = _validate_synthesis(
+    normalized, validation_reason, validation_diagnostics = _validate_synthesis(
         synthesis,
         allowed_citations=allowed_citations,
         require_terminal=True,
@@ -614,6 +769,7 @@ def synthesize_dimension(
             topic=topic,
             fallback_reason=validation_reason,
             api_completed=True,
+            validation_diagnostics=validation_diagnostics,
         )
 
     extraction_stage = _extraction_stage(paper_summaries)
@@ -631,6 +787,7 @@ def synthesize_dimension(
         "fallback_reason": None,
         "warnings": warnings,
         "citations_validated": True,
+        **validation_diagnostics,
         "model_stages": {
             "extraction": extraction_stage,
             "synthesis": {
