@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -78,11 +79,20 @@ def main() -> None:
     paper_summaries = extract_per_paper(chunks, dimension=args.dimension)
 
     print("\n[3/3] Synthesizing cross-paper paragraph (Claude Sonnet)...")
-    synthesis = synthesize_dimension(
+    synthesis_outcome = synthesize_dimension(
         paper_summaries,
         dimension=args.dimension,
         topic=args.topic,
     )
+    synthesis = synthesis_outcome["synthesis"]
+
+    if synthesis_outcome["status"] in {"degraded", "failed"}:
+        reason = synthesis_outcome["fallback_reason"] or "unspecified_synthesis_failure"
+        print(
+            f"WARNING: synthesis result is {synthesis_outcome['status']} ({reason}); "
+            "the normal 150-200-word synthesis contract was not satisfied.",
+            file=sys.stderr,
+        )
 
     print("\n" + "=" * 60)
     print(f"SYNTHESIS - {args.dimension.upper()} | Topic: {args.topic}")
@@ -100,6 +110,13 @@ def main() -> None:
         "n_papers": len(paper_summaries),
         "paper_summaries": paper_summaries,
         "synthesis": synthesis,
+        "status": synthesis_outcome["status"],
+        "generation_mode": synthesis_outcome["generation_mode"],
+        "contract_compliant": synthesis_outcome["contract_compliant"],
+        "fallback_reason": synthesis_outcome["fallback_reason"],
+        "warnings": synthesis_outcome["warnings"],
+        "citations_validated": synthesis_outcome["citations_validated"],
+        "model_stages": synthesis_outcome["model_stages"],
     }
     with out_file.open("w", encoding="utf-8") as file:
         json.dump(result, file, ensure_ascii=False, indent=2)

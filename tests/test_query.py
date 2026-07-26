@@ -29,7 +29,20 @@ def test_query_main_writes_sprint2_output_json(
             "year": 2020,
         }
     }
-    synthesis = "A synthesis paragraph with enough context [Smith2020]."
+    synthesis = "A validated synthesis paragraph with enough context [Smith2020]."
+    synthesis_outcome = {
+        "synthesis": synthesis,
+        "status": "success",
+        "generation_mode": "claude_sonnet",
+        "contract_compliant": True,
+        "fallback_reason": None,
+        "warnings": [],
+        "citations_validated": True,
+        "model_stages": {
+            "extraction": {"status": "success", "model": "haiku"},
+            "synthesis": {"status": "success", "model": "sonnet", "api_completed": True},
+        },
+    }
     retrieve_calls: list[dict[str, Any]] = []
 
     monkeypatch.setattr(
@@ -62,7 +75,7 @@ def test_query_main_writes_sprint2_output_json(
     monkeypatch.setattr(
         query,
         "synthesize_dimension",
-        lambda *_args, **_kwargs: synthesis,
+        lambda *_args, **_kwargs: synthesis_outcome,
     )
 
     query.main()
@@ -84,5 +97,107 @@ def test_query_main_writes_sprint2_output_json(
         "n_papers": 1,
         "paper_summaries": paper_summaries,
         "synthesis": synthesis,
+        "status": "success",
+        "generation_mode": "claude_sonnet",
+        "contract_compliant": True,
+        "fallback_reason": None,
+        "warnings": [],
+        "citations_validated": True,
+        "model_stages": synthesis_outcome["model_stages"],
     }
-    assert "SYNTHESIS - METHOD" in capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert "SYNTHESIS - METHOD" in captured.out
+    assert captured.err == ""
+
+
+def test_query_main_preserves_degraded_json_and_warns_on_stderr(
+    monkeypatch: Any,
+    tmp_path: Path,
+    capsys: Any,
+) -> None:
+    fallback_text = "Context-only fallback evidence [Smith2020]."
+    paper_summaries = {
+        "paper-1": {
+            "summary": "Uses patch-based transformer modeling.",
+            "title": "Patch Models",
+            "authors": "Smith",
+            "year": 2020,
+        }
+    }
+    outcome = {
+        "synthesis": fallback_text,
+        "status": "degraded",
+        "generation_mode": "local_fallback",
+        "contract_compliant": False,
+        "fallback_reason": "synthesis_word_count_violation",
+        "warnings": [
+            "Claude synthesis was unavailable or failed validation; local fallback was returned."
+        ],
+        "citations_validated": False,
+        "model_stages": {
+            "extraction": {"status": "success", "model": "haiku"},
+            "synthesis": {
+                "status": "validation_failed",
+                "model": "sonnet",
+                "api_completed": True,
+            },
+        },
+    }
+    monkeypatch.setattr(
+        query,
+        "parse_args",
+        lambda: type(
+            "Args",
+            (),
+            {
+                "topic": "vision transformer",
+                "dimension": "Method",
+                "top_k": 1,
+                "index_dir": "unused-index",
+                "chunks": "unused-chunks.json",
+                "output_dir": str(tmp_path),
+            },
+        )(),
+    )
+    monkeypatch.setattr(
+        query,
+        "retrieve",
+        lambda **_kwargs: [
+            {
+                "paper_id": "paper-1",
+                "title": "Patch Models",
+                "authors": "Smith",
+                "year": 2020,
+                "text": "chunk text",
+            }
+        ],
+    )
+    monkeypatch.setattr(query, "extract_per_paper", lambda *_args, **_kwargs: paper_summaries)
+    monkeypatch.setattr(query, "synthesize_dimension", lambda *_args, **_kwargs: outcome)
+
+    query.main()
+
+    output_path = tmp_path / "vision_transformer_Method.json"
+    output = json.loads(output_path.read_text(encoding="utf-8"))
+    assert output["synthesis"] == fallback_text
+    assert output["status"] == "degraded"
+    assert output["generation_mode"] == "local_fallback"
+    assert output["contract_compliant"] is False
+    assert output["fallback_reason"] == "synthesis_word_count_violation"
+    assert output["citations_validated"] is False
+    assert set(
+        {
+            "topic",
+            "dimension",
+            "top_k",
+            "n_papers",
+            "paper_summaries",
+            "synthesis",
+        }
+    ).issubset(output)
+    assert json.loads(json.dumps(output)) == output
+
+    captured = capsys.readouterr()
+    assert "WARNING:" not in captured.out
+    assert "synthesis_word_count_violation" in captured.err
+    assert "normal 150-200-word synthesis contract was not satisfied" in captured.err
