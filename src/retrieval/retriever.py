@@ -7,6 +7,7 @@ literature-review dimension using a prebuilt FAISS index.
 
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +27,10 @@ DIMENSION_QUERIES: dict[str, str] = {
     "Problem": "{topic}: research problem, challenge, motivation, gap in literature",
     "Method": "{topic}: proposed method, model architecture, algorithm, approach",
     "Dataset": "{topic}: dataset, benchmark, evaluation data, corpus, experimental setup",
-    "Results": "{topic}: results, performance, accuracy, SOTA, comparison, metrics",
+    "Results": (
+        "{topic}: experimental results, quantitative performance metrics, accuracy, "
+        "SOTA benchmark comparison, ablation study, improvement, outperforms baseline"
+    ),
     "Limitations": "{topic}: limitations, future work, weaknesses, drawbacks, scope",
 }
 
@@ -44,6 +48,35 @@ REQUIRED_OUTPUT_KEYS = [
     "score",
 ]
 REQUIRED_METADATA_KEYS = ("chunk_id", "paper_id", "title", "authors", "year")
+
+_MIN_RESULTS_EVIDENCE_SCORE = 3
+_RESULTS_EVIDENCE_PATTERNS: tuple[tuple[re.Pattern[str], int], ...] = (
+    (re.compile(r"\b(?:results?|findings?)\b", flags=re.IGNORECASE), 1),
+    (re.compile(r"\b(?:experiments?|experimental|evaluation)\b", flags=re.IGNORECASE), 1),
+    (re.compile(r"\b(?:table|tab\.)\s*\d+\b", flags=re.IGNORECASE), 3),
+    (
+        re.compile(
+            r"\b(?:accuracy|Accuracy|precision|Precision|recall|Recall|F1|mAP|AP50|AP75|"
+            r"mIoU|IoU|AUC|BLEU|ROUGE|throughput|Throughput)\b"
+        ),
+        2,
+    ),
+    (
+        re.compile(
+            r"\b(?:outperform(?:s|ed|ing)?|improv(?:e|es|ed|ing|ement|ements)|"
+            r"achiev(?:e|es|ed|ing)|higher|lower)\b",
+            flags=re.IGNORECASE,
+        ),
+        2,
+    ),
+    (
+        re.compile(
+            r"\b\d+(?:\.\d+)?\s*(?:%|±|fps|imgs/sec)\b",
+            flags=re.IGNORECASE,
+        ),
+        2,
+    ),
+)
 
 
 def _build_query(topic: str, dimension: str) -> str:
@@ -167,6 +200,24 @@ def _build_output_chunk(meta: dict, text: str, score: float) -> dict:
     return chunk
 
 
+def _results_evidence_score(text: str) -> int:
+    """Score explicit experimental-result signals without inventing semantic evidence."""
+    return sum(weight for pattern, weight in _RESULTS_EVIDENCE_PATTERNS if pattern.search(text))
+
+
+def _prioritize_results_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Stably prefer candidates with explicit Results signals over method-only text."""
+    return sorted(
+        candidates,
+        key=lambda chunk: (
+            _results_evidence_score(str(chunk.get("text", ""))) >= _MIN_RESULTS_EVIDENCE_SCORE,
+            _results_evidence_score(str(chunk.get("text", ""))),
+            float(chunk["score"]),
+        ),
+        reverse=True,
+    )
+
+
 def retrieve(
     topic: str,
     dimension: str,
@@ -216,8 +267,7 @@ def retrieve(
     candidate_count = min(max(search_k, top_k), index.ntotal)
     scores, indices = index.search(query_vector, candidate_count)
 
-    results: list[dict] = []
-    paper_count: dict[str, int] = {}
+    candidates: list[dict[str, Any]] = []
     seen_chunk_ids: set[str] = set()
 
     for score, index_position in zip(scores[0], indices[0]):
@@ -253,21 +303,32 @@ def retrieve(
             logger.warning("Skipping duplicate chunk_id=%s", chunk_id)
             continue
 
-        if paper_count.get(paper_id, 0) >= MAX_CHUNKS_PER_PAPER:
-            continue
-
         text = id_to_text.get(chunk_id_key, "")
         if not text:
             logger.warning("Text not found for chunk_id=%s", chunk_id)
 
         chunk = _build_output_chunk(meta=meta, text=text, score=float(score))
-        results.append(chunk)
+        candidates.append(chunk)
 
         seen_chunk_ids.add(chunk_id_key)
-        paper_count[paper_id] = paper_count.get(paper_id, 0) + 1
 
+    ranked_candidates = (
+        _prioritize_results_candidates(candidates) if dimension == "Results" else candidates
+    )
+    results: list[dict[str, Any]] = []
+    paper_count: dict[str, int] = {}
+    for chunk in ranked_candidates:
+        paper_id_key = str(chunk["paper_id"])
+        if paper_count.get(paper_id_key, 0) >= MAX_CHUNKS_PER_PAPER:
+            continue
+
+        results.append(chunk)
+        paper_count[paper_id_key] = paper_count.get(paper_id_key, 0) + 1
         if len(results) >= top_k:
             break
+
+    if dimension == "Results":
+        results.sort(key=lambda chunk: float(chunk["score"]), reverse=True)
 
     return results
 
