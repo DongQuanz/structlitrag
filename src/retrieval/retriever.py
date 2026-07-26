@@ -43,6 +43,7 @@ REQUIRED_OUTPUT_KEYS = [
     "text",
     "score",
 ]
+REQUIRED_METADATA_KEYS = ("chunk_id", "paper_id", "title", "authors", "year")
 
 
 def _build_query(topic: str, dimension: str) -> str:
@@ -205,18 +206,19 @@ def retrieve(
     query = _build_query(topic=topic, dimension=dimension)
 
     index, metadata = _load_faiss_index(index_dir)
-    id_to_text = _load_texts(chunks_path)
-    query_vector = _embed_query(query)
 
     if index.ntotal == 0:
         logger.warning("FAISS index is empty")
         return []
 
+    id_to_text = _load_texts(chunks_path)
+    query_vector = _embed_query(query)
     candidate_count = min(max(search_k, top_k), index.ntotal)
     scores, indices = index.search(query_vector, candidate_count)
 
     results: list[dict] = []
     paper_count: dict[str, int] = {}
+    seen_chunk_ids: set[str] = set()
 
     for score, index_position in zip(scores[0], indices[0]):
         if index_position < 0:
@@ -230,6 +232,15 @@ def retrieve(
             continue
 
         meta = metadata[int(index_position)]
+        missing_keys = [key for key in REQUIRED_METADATA_KEYS if meta.get(key) is None]
+        if missing_keys:
+            logger.warning(
+                "Skipping metadata item missing required keys %s at index position %s",
+                ", ".join(missing_keys),
+                index_position,
+            )
+            continue
+
         chunk_id = meta.get("chunk_id")
         paper_id = meta.get("paper_id")
 
@@ -237,16 +248,22 @@ def retrieve(
             logger.warning("Skipping metadata item missing chunk_id or paper_id")
             continue
 
+        chunk_id_key = str(chunk_id)
+        if chunk_id_key in seen_chunk_ids:
+            logger.warning("Skipping duplicate chunk_id=%s", chunk_id)
+            continue
+
         if paper_count.get(paper_id, 0) >= MAX_CHUNKS_PER_PAPER:
             continue
 
-        text = id_to_text.get(str(chunk_id), "")
+        text = id_to_text.get(chunk_id_key, "")
         if not text:
             logger.warning("Text not found for chunk_id=%s", chunk_id)
 
         chunk = _build_output_chunk(meta=meta, text=text, score=float(score))
         results.append(chunk)
 
+        seen_chunk_ids.add(chunk_id_key)
         paper_count[paper_id] = paper_count.get(paper_id, 0) + 1
 
         if len(results) >= top_k:
