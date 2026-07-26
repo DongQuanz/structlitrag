@@ -121,6 +121,7 @@ def main() -> None:
         "observed_sentence_count": synthesis_outcome["observed_sentence_count"],
         "observed_citations": synthesis_outcome["observed_citations"],
         "unknown_citations": synthesis_outcome["unknown_citations"],
+        "citation_validation_details": synthesis_outcome["citation_validation_details"],
         "model_stages": synthesis_outcome["model_stages"],
     }
     with out_file.open("w", encoding="utf-8") as file:
