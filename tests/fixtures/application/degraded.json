@@ -1,0 +1,57 @@
+{
+  "topic": "attention mechanism transformer",
+  "dimension": "Method",
+  "top_k": 5,
+  "n_papers": 2,
+  "paper_summaries": {
+    "1809.04281v3": {
+      "summary": "The paper applies self-attention to sequence modeling.",
+      "title": "Synthetic Attention Study",
+      "authors": "A. Smith",
+      "year": 2018,
+      "evidence_status": "usable"
+    },
+    "2002.00741v1": {
+      "summary": "The paper introduces a contextual temporal attention module.",
+      "title": "Synthetic Temporal Study",
+      "authors": "B. Lee",
+      "year": 2020,
+      "evidence_status": "usable"
+    }
+  },
+  "synthesis": "Local fallback retains the two evidence records [Smith2018] [Lee2020].",
+  "status": "degraded",
+  "generation_mode": "local_fallback",
+  "contract_compliant": false,
+  "fallback_reason": "synthesis_api_error",
+  "warnings": [
+    "Claude synthesis was unavailable or failed validation; local fallback was returned."
+  ],
+  "citations_validated": false,
+  "validation_failures": [],
+  "observed_word_count": 0,
+  "observed_sentence_count": 0,
+  "observed_citations": [],
+  "unknown_citations": [],
+  "citation_validation_details": {
+    "sentences": [],
+    "missing_terminal_citation_indexes": []
+  },
+  "model_stages": {
+    "extraction": {
+      "status": "success",
+      "model": "claude-haiku-test",
+      "papers_total": 2,
+      "papers_with_usable_evidence": 2,
+      "papers_with_unavailable_evidence": 0
+    },
+    "synthesis": {
+      "status": "api_error",
+      "model": "claude-sonnet-test",
+      "api_completed": false,
+      "attempts": 0,
+      "repair_attempted": false,
+      "error_type": "OSError"
+    }
+  }
+}
