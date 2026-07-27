@@ -1,0 +1,68 @@
+{
+  "topic": "attention mechanism transformer",
+  "dimension": "Results",
+  "top_k": 5,
+  "n_papers": 2,
+  "paper_summaries": {
+    "1809.04281v3": {
+      "summary": "N/A",
+      "title": "Synthetic Attention Study",
+      "authors": "A. Smith",
+      "year": 2018,
+      "extraction_status": "success",
+      "generation_mode": "claude_haiku",
+      "model": "claude-haiku-test",
+      "fallback_reason": null,
+      "error_type": null,
+      "evidence_status": "unavailable"
+    },
+    "2002.00741v1": {
+      "summary": "Insufficient evidence.",
+      "title": "Synthetic Temporal Study",
+      "authors": "B. Lee",
+      "year": 2020,
+      "extraction_status": "success",
+      "generation_mode": "claude_haiku",
+      "model": "claude-haiku-test",
+      "fallback_reason": null,
+      "error_type": null,
+      "evidence_status": "unavailable"
+    }
+  },
+  "synthesis": "Insufficient context for this dimension.",
+  "status": "failed",
+  "generation_mode": "none",
+  "contract_compliant": false,
+  "fallback_reason": "insufficient_context",
+  "warnings": [
+    "No relevant paper summaries were available for synthesis."
+  ],
+  "citations_validated": false,
+  "validation_failures": [
+    "insufficient_cross_paper_evidence"
+  ],
+  "observed_word_count": 0,
+  "observed_sentence_count": 0,
+  "observed_citations": [],
+  "unknown_citations": [],
+  "citation_validation_details": {
+    "sentences": [],
+    "missing_terminal_citation_indexes": []
+  },
+  "model_stages": {
+    "extraction": {
+      "status": "success",
+      "model": "claude-haiku-test",
+      "papers_total": 2,
+      "papers_with_usable_evidence": 0,
+      "papers_with_unavailable_evidence": 2
+    },
+    "synthesis": {
+      "status": "not_run",
+      "model": "claude-sonnet-test",
+      "api_completed": false,
+      "attempts": 0,
+      "repair_attempted": false
+    }
+  }
+}
