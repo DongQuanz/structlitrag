@@ -1,0 +1,43 @@
+{
+  "topic": "attention mechanism transformer",
+  "dimension": "Method",
+  "top_k": 5,
+  "n_papers": 0,
+  "paper_summaries": {},
+  "synthesis": "Insufficient context for this dimension.",
+  "status": "failed",
+  "generation_mode": "none",
+  "contract_compliant": false,
+  "fallback_reason": "insufficient_context",
+  "warnings": [
+    "No relevant paper summaries were available for synthesis."
+  ],
+  "citations_validated": false,
+  "validation_failures": [
+    "insufficient_cross_paper_evidence"
+  ],
+  "observed_word_count": 0,
+  "observed_sentence_count": 0,
+  "observed_citations": [],
+  "unknown_citations": [],
+  "citation_validation_details": {
+    "sentences": [],
+    "missing_terminal_citation_indexes": []
+  },
+  "model_stages": {
+    "extraction": {
+      "status": "not_run",
+      "model": "claude-haiku-test",
+      "papers_total": 0,
+      "papers_with_usable_evidence": 0,
+      "papers_with_unavailable_evidence": 0
+    },
+    "synthesis": {
+      "status": "not_run",
+      "model": "claude-sonnet-test",
+      "api_completed": false,
+      "attempts": 0,
+      "repair_attempted": false
+    }
+  }
+}
