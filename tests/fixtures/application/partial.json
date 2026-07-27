@@ -1,0 +1,74 @@
+{
+  "topic": "attention mechanism transformer",
+  "dimension": "Method",
+  "top_k": 5,
+  "n_papers": 2,
+  "paper_summaries": {
+    "1809.04281v3": {
+      "summary": "Retrieved context records a self-attention mechanism.",
+      "title": "Synthetic Attention Study",
+      "authors": "A. Smith",
+      "year": 2018,
+      "extraction_status": "degraded",
+      "generation_mode": "local_fallback",
+      "model": null,
+      "fallback_reason": "extraction_failure",
+      "error_type": "OSError",
+      "evidence_status": "usable"
+    },
+    "2002.00741v1": {
+      "summary": "The paper introduces a contextual temporal attention module.",
+      "title": "Synthetic Temporal Study",
+      "authors": "B. Lee",
+      "year": 2020,
+      "extraction_status": "success",
+      "generation_mode": "claude_haiku",
+      "model": "claude-haiku-test",
+      "fallback_reason": null,
+      "error_type": null,
+      "evidence_status": "usable"
+    }
+  },
+  "synthesis": "Both synthetic records report explicit attention mechanisms [Smith2018] [Lee2020].",
+  "status": "partial",
+  "generation_mode": "claude_sonnet",
+  "contract_compliant": true,
+  "fallback_reason": null,
+  "warnings": [
+    "One or more paper summaries used local extraction fallback."
+  ],
+  "citations_validated": true,
+  "validation_failures": [],
+  "observed_word_count": 155,
+  "observed_sentence_count": 4,
+  "observed_citations": [
+    "[Smith2018]",
+    "[Lee2020]"
+  ],
+  "unknown_citations": [],
+  "citation_validation_details": {
+    "sentences": [],
+    "missing_terminal_citation_indexes": []
+  },
+  "model_stages": {
+    "extraction": {
+      "status": "degraded",
+      "model": "claude-haiku-test",
+      "papers_total": 2,
+      "papers_with_usable_evidence": 2,
+      "papers_with_unavailable_evidence": 0,
+      "papers_completed_by_model": 1,
+      "papers_using_fallback": 1,
+      "fallback_reasons": [
+        "extraction_failure"
+      ]
+    },
+    "synthesis": {
+      "status": "success",
+      "model": "claude-sonnet-test",
+      "api_completed": true,
+      "attempts": 1,
+      "repair_attempted": false
+    }
+  }
+}
