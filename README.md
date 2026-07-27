@@ -11,7 +11,7 @@
 [![FAISS](https://img.shields.io/badge/FAISS-CPU-orange.svg)](https://github.com/facebookresearch/faiss)
 [![Claude](https://img.shields.io/badge/Anthropic-Claude-D4A27F.svg)](https://www.anthropic.com/)
 
-[**Quickstart**](#-quickstart) · [**Architecture**](#architecture) · [**Usage**](#-usage) · [**Evaluation**](#-evaluation) · [**Citation**](#-citation)
+[**Quickstart**](#-quickstart) · [**Architecture Overview**](#architecture-overview) · [**Usage**](#-usage) · [**Evaluation**](#-evaluation) · [**Citation**](#-citation)
 
 </div>
 
@@ -39,7 +39,13 @@ The system is built from scratch (no LangChain or LlamaIndex) to maintain full t
 
 ---
 
-## Architecture
+## Architecture Overview
+
+StructLitRAG follows a Sprint 2-ready data flow: `ingest.py` searches arXiv, downloads PDFs, parses text, and chunks papers into `data/chunks/chunks.json`; `src/retrieval/indexer.py` embeds those chunks with `all-MiniLM-L6-v2` and saves a FAISS index; `query.py` then retrieves dimension-relevant chunks, extracts per-paper summaries with Claude Haiku (`claude-haiku-4-5-20251001`), and synthesizes a cross-paper paragraph with Claude Sonnet (`claude-sonnet-4-6`). In short:
+
+```text
+ingest → chunk → index → retrieve → synthesize
+```
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -74,11 +80,11 @@ The system is built from scratch (no LangChain or LlamaIndex) to maintain full t
 │                     SYNTHESIS (Sprint 2-3)                      │
 ├─────────────────────────────────────────────────────────────────┤
 │  Claude Haiku     ──►   Per-paper extraction                    │
-│  (cost-optimized)       (~$0.80/M input tokens)                 │
+│  claude-haiku-4-5-20251001 (cost-optimized)                     │
 │                                              │                  │
 │                                              ▼                  │
 │  Claude Sonnet    ──►   Cross-paper synthesis per dimension     │
-│  (quality-tier)         (~$3/M input tokens)                    │
+│  claude-sonnet-4-6 (quality-tier)                               │
 └─────────────────────────────────────────────────────────────────┘
                                               │
 ┌─────────────────────────────────────────────▼───────────────────┐
@@ -130,9 +136,13 @@ pip install -r requirements.txt
 # Configure API key
 export ANTHROPIC_API_KEY="sk-ant-..."
 
-# Run the full pipeline
+# Step 1: ingest papers and create data/chunks/chunks.json
 python ingest.py --query "vision transformer" --n 20
-python src/retrieval/indexer.py
+
+# Step 2: build the FAISS index from chunks
+python src/retrieval/indexer.py --chunks data/chunks/chunks.json --output data/index
+
+# Step 3: retrieve and synthesize one research dimension
 python query.py --topic "vision transformer" --dimension Method --top-k 5
 
 # Or launch the web UI
@@ -226,6 +236,14 @@ python src/retrieval/indexer.py --chunks data/chunks/chunks.json --output data/i
 
 **Output:** `data/index/index.faiss` and `data/index/metadata.json`.
 
+**Expected output**
+
+```
+[Indexer] Loaded 150-400 chunks
+Batches: 100%|██████████| ...
+[Indexer] Saved 150-400 vectors → data/index/
+```
+
 ### Step 3 — Query by dimension
 
 Retrieve relevant chunks and synthesize a Related Work paragraph for a chosen dimension.
@@ -236,22 +254,35 @@ python query.py --topic "vision transformer" --dimension Method --top-k 5
 
 **Available dimensions:** `Problem` · `Method` · `Dataset` · `Results` · `Limitations`
 
-**Sample output**
+**Expected output**
 
 ```
+[1/3] Retrieving top-5 chunks for dimension 'Method'...
+Retrieved 5 chunks from 4 papers.
+
+[2/3] Extracting per-paper summaries (Claude Haiku)...
+[Haiku] Extracted 'Method' for: Attention Is All You Need...
+
+[3/3] Synthesizing cross-paper paragraph (Claude Sonnet)...
 ============================================================
 SYNTHESIS — METHOD | Topic: vision transformer
 ============================================================
-Vision Transformers (ViT) adapt the self-attention mechanism from NLP to image
-classification by dividing images into fixed-size patches and treating them as
-token sequences [Dosovitskiy2021]. Liu et al. [Liu2021] extend this approach with
-a hierarchical architecture using shifted windows to capture local context
-efficiently. Touvron et al. [Touvron2021] demonstrate that ViT can be trained
-effectively with strong data augmentation and knowledge distillation, reducing
-the dependency on large-scale pretraining datasets...
+<paragraph 150–200 words with citations [AuthorYear]>
 ============================================================
-✓ Saved → data/synthesis/vision_transformer_Method.json
+✅ Saved → data/synthesis/vision_transformer_Method.json
 ```
+
+The saved JSON preserves the legacy fields `topic`, `dimension`, `top_k`, `n_papers`,
+`paper_summaries`, and `synthesis`. It also includes `status`, `generation_mode`,
+`contract_compliant`, `fallback_reason`, `warnings`, `citations_validated`, and `model_stages`.
+A normal Claude synthesis is marked `generation_mode: "claude_sonnet"` and
+`contract_compliant: true` only after the 150–200-word, format, and citation checks pass.
+If Claude is unavailable or its response fails validation, the pipeline saves the local
+context-only text for resilience but marks it `status: "degraded"`,
+`generation_mode: "local_fallback"`, and `contract_compliant: false`. The CLI writes the
+degradation warning to `stderr`, leaving the saved JSON machine-readable.
+
+> Note: `src/retrieval/retriever.py` is an internal module used by `query.py`; it is not intended to be run directly from the CLI.
 
 ### Step 4 — Launch the web UI
 
@@ -415,7 +446,7 @@ Verify current pricing at the [Anthropic API documentation](https://docs.claude.
 ## Roadmap
 
 - [x] **Sprint 1** — Data ingestion pipeline (arXiv → chunks.json)
-- [ ] **Sprint 2** — RAG core (FAISS index + dimension retrieval + Claude synthesis)
+- [x] **Sprint 2** — RAG core (FAISS index + dimension retrieval + Claude synthesis)
 - [ ] **Sprint 3** — Streamlit UI + Literature Matrix + IEEE/BibTeX export
 - [ ] **Sprint 4** — Ablation study + BERTScore evaluation + paper draft + HuggingFace Spaces deployment
 
