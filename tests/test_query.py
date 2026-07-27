@@ -1,0 +1,258 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import query
+
+
+def test_query_main_writes_sprint2_output_json(
+    monkeypatch: Any,
+    tmp_path: Path,
+    capsys: Any,
+) -> None:
+    chunks = [
+        {
+            "paper_id": "paper-1",
+            "title": "Patch Models",
+            "authors": "Smith",
+            "year": 2020,
+            "text": "chunk text",
+        }
+    ]
+    paper_summaries = {
+        "paper-1": {
+            "summary": "Uses patch-based transformer modeling.",
+            "title": "Patch Models",
+            "authors": "Smith",
+            "year": 2020,
+        }
+    }
+    synthesis = "A validated synthesis paragraph with enough context [Smith2020]."
+    synthesis_outcome = {
+        "synthesis": synthesis,
+        "status": "success",
+        "generation_mode": "claude_sonnet",
+        "contract_compliant": True,
+        "fallback_reason": None,
+        "warnings": [],
+        "citations_validated": True,
+        "validation_failures": [],
+        "observed_word_count": 151,
+        "observed_sentence_count": 4,
+        "observed_citations": ["[Smith2020]"],
+        "unknown_citations": [],
+        "citation_validation_details": {
+            "sentences": [
+                {
+                    "index": 1,
+                    "has_recognized_citation": True,
+                    "has_terminal_citation": True,
+                    "observed_citations": ["[Smith2020]"],
+                }
+            ],
+            "missing_terminal_citation_indexes": [],
+        },
+        "model_stages": {
+            "extraction": {"status": "success", "model": "haiku"},
+            "synthesis": {
+                "status": "success_after_repair",
+                "model": "sonnet",
+                "api_completed": True,
+                "attempts": 2,
+                "repair_attempted": True,
+                "initial_validation_failures": ["missing_terminal_citation"],
+                "repair_validation_failures": [],
+            },
+        },
+    }
+    retrieve_calls: list[dict[str, Any]] = []
+
+    monkeypatch.setattr(
+        query,
+        "parse_args",
+        lambda: type(
+            "Args",
+            (),
+            {
+                "topic": "vision transformer",
+                "dimension": "Method",
+                "top_k": 5,
+                "index_dir": "data/index",
+                "chunks": "data/chunks/chunks.json",
+                "output_dir": str(tmp_path),
+            },
+        )(),
+    )
+
+    def fake_retrieve(**kwargs: Any) -> list[dict[str, Any]]:
+        retrieve_calls.append(kwargs)
+        return chunks
+
+    monkeypatch.setattr(query, "retrieve", fake_retrieve)
+    monkeypatch.setattr(
+        query,
+        "extract_per_paper",
+        lambda *_args, **_kwargs: paper_summaries,
+    )
+    monkeypatch.setattr(
+        query,
+        "synthesize_dimension",
+        lambda *_args, **_kwargs: synthesis_outcome,
+    )
+
+    query.main()
+
+    output = json.loads((tmp_path / "vision_transformer_Method.json").read_text(encoding="utf-8"))
+    assert retrieve_calls == [
+        {
+            "topic": "vision transformer",
+            "dimension": "Method",
+            "index_dir": "data/index",
+            "chunks_path": "data/chunks/chunks.json",
+            "top_k": 5,
+        }
+    ]
+    assert output == {
+        "topic": "vision transformer",
+        "dimension": "Method",
+        "top_k": 5,
+        "n_papers": 1,
+        "paper_summaries": paper_summaries,
+        "synthesis": synthesis,
+        "status": "success",
+        "generation_mode": "claude_sonnet",
+        "contract_compliant": True,
+        "fallback_reason": None,
+        "warnings": [],
+        "citations_validated": True,
+        "validation_failures": [],
+        "observed_word_count": 151,
+        "observed_sentence_count": 4,
+        "observed_citations": ["[Smith2020]"],
+        "unknown_citations": [],
+        "citation_validation_details": synthesis_outcome["citation_validation_details"],
+        "model_stages": synthesis_outcome["model_stages"],
+    }
+    assert output["model_stages"]["synthesis"]["status"] == "success_after_repair"
+    assert output["model_stages"]["synthesis"]["attempts"] == 2
+    assert output["model_stages"]["synthesis"]["repair_attempted"] is True
+    captured = capsys.readouterr()
+    assert "SYNTHESIS - METHOD" in captured.out
+    assert captured.err == ""
+
+
+def test_query_main_preserves_degraded_json_and_warns_on_stderr(
+    monkeypatch: Any,
+    tmp_path: Path,
+    capsys: Any,
+) -> None:
+    fallback_text = "Context-only fallback evidence [Smith2020]."
+    paper_summaries = {
+        "paper-1": {
+            "summary": "Uses patch-based transformer modeling.",
+            "title": "Patch Models",
+            "authors": "Smith",
+            "year": 2020,
+        }
+    }
+    outcome = {
+        "synthesis": fallback_text,
+        "status": "degraded",
+        "generation_mode": "local_fallback",
+        "contract_compliant": False,
+        "fallback_reason": "synthesis_word_count_violation",
+        "warnings": [
+            "Claude synthesis was unavailable or failed validation; local fallback was returned."
+        ],
+        "citations_validated": False,
+        "validation_failures": ["word_count_below_minimum"],
+        "observed_word_count": 6,
+        "observed_sentence_count": 1,
+        "observed_citations": ["[Smith2020]"],
+        "unknown_citations": [],
+        "citation_validation_details": {
+            "sentences": [
+                {
+                    "index": 1,
+                    "has_recognized_citation": True,
+                    "has_terminal_citation": False,
+                    "observed_citations": ["[Smith2020]"],
+                }
+            ],
+            "missing_terminal_citation_indexes": [1],
+        },
+        "model_stages": {
+            "extraction": {"status": "success", "model": "haiku"},
+            "synthesis": {
+                "status": "validation_failed",
+                "model": "sonnet",
+                "api_completed": True,
+            },
+        },
+    }
+    monkeypatch.setattr(
+        query,
+        "parse_args",
+        lambda: type(
+            "Args",
+            (),
+            {
+                "topic": "vision transformer",
+                "dimension": "Method",
+                "top_k": 1,
+                "index_dir": "unused-index",
+                "chunks": "unused-chunks.json",
+                "output_dir": str(tmp_path),
+            },
+        )(),
+    )
+    monkeypatch.setattr(
+        query,
+        "retrieve",
+        lambda **_kwargs: [
+            {
+                "paper_id": "paper-1",
+                "title": "Patch Models",
+                "authors": "Smith",
+                "year": 2020,
+                "text": "chunk text",
+            }
+        ],
+    )
+    monkeypatch.setattr(query, "extract_per_paper", lambda *_args, **_kwargs: paper_summaries)
+    monkeypatch.setattr(query, "synthesize_dimension", lambda *_args, **_kwargs: outcome)
+
+    query.main()
+
+    output_path = tmp_path / "vision_transformer_Method.json"
+    output = json.loads(output_path.read_text(encoding="utf-8"))
+    assert output["synthesis"] == fallback_text
+    assert output["status"] == "degraded"
+    assert output["generation_mode"] == "local_fallback"
+    assert output["contract_compliant"] is False
+    assert output["fallback_reason"] == "synthesis_word_count_violation"
+    assert output["citations_validated"] is False
+    assert output["validation_failures"] == ["word_count_below_minimum"]
+    assert output["observed_word_count"] == 6
+    assert output["observed_sentence_count"] == 1
+    assert output["observed_citations"] == ["[Smith2020]"]
+    assert output["unknown_citations"] == []
+    assert output["citation_validation_details"] == outcome["citation_validation_details"]
+    assert set(
+        {
+            "topic",
+            "dimension",
+            "top_k",
+            "n_papers",
+            "paper_summaries",
+            "synthesis",
+        }
+    ).issubset(output)
+    assert json.loads(json.dumps(output)) == output
+
+    captured = capsys.readouterr()
+    assert "WARNING:" not in captured.out
+    assert "synthesis_word_count_violation" in captured.err
+    assert "normal 150-200-word synthesis contract was not satisfied" in captured.err
