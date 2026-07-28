@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, ClassVar, Mapping, TypeAlias
 
+from src.dimensions import CANONICAL_DIMENSIONS
+
 from .provenance import evidence_records_from_result, validate_retrieval_snapshot
 
 IDENTITY_VERSION = 1
@@ -32,7 +34,7 @@ CORPUS_MANIFEST_SCHEMA_VERSION = 1
 ANALYSIS_RUN_SCHEMA_VERSION = 1
 WORKSPACE_SCHEMA_VERSION = 1
 
-VALID_DIMENSIONS = frozenset({"Problem", "Method", "Dataset", "Results", "Limitations"})
+VALID_DIMENSIONS = frozenset(CANONICAL_DIMENSIONS)
 VALID_OUTCOME_STATES = frozenset({"success", "partial", "degraded", "failed"})
 
 JSONValue: TypeAlias = None | bool | int | float | str | list["JSONValue"] | dict[str, "JSONValue"]

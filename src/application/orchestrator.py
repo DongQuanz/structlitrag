@@ -31,6 +31,7 @@ from src.application.progress import (
     ProgressState,
 )
 from src.application.provenance import PROVENANCE_AVAILABLE, build_retrieval_snapshot
+from src.dimensions import CANONICAL_DIMENSIONS
 from src.retrieval.retriever import DEFAULT_SEARCH_K, retrieve
 from src.synthesis.synthesizer import (
     HAIKU_EXTRACTION_PROMPT_TEMPLATE,
@@ -43,7 +44,6 @@ from src.synthesis.synthesizer import (
     synthesize_dimension,
 )
 
-CANONICAL_DIMENSIONS = ("Problem", "Method", "Dataset", "Results", "Limitations")
 _CLIENT_UNSET = CLIENT_UNSET
 _PORTABLE_USAGE_FIELDS = (
     "input_tokens",
