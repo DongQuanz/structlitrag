@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import MutableMapping
+import json
+import re
+from collections.abc import Mapping, MutableMapping
 from copy import deepcopy
 from typing import Any
 
 WORKSPACE_SESSION_KEY = "workspace"
-WORKSPACE_SHELL_SCHEMA_VERSION = 1
+WORKSPACE_SHELL_SCHEMA_VERSION = 2
 
 _LEGACY_SESSION_KEYS = (
     "api_key",
@@ -27,13 +29,45 @@ _INITIAL_WORKSPACE_STATE = {
     "corpus_id": None,
     "index_id": None,
     "index_generation": None,
+    "corpus": {
+        "source_mode": "fixed_local",
+        "corpus_id": None,
+        "fingerprint": None,
+        "name": None,
+        "paper_count": None,
+        "chunk_count": None,
+        "redistribution_policy": None,
+        "rights_statuses": [],
+        "licenses": [],
+        "policy_warnings": [],
+    },
+    "index": {
+        "index_id": None,
+        "fingerprint": None,
+        "generation": None,
+        "lifecycle_state": None,
+        "safe_action": "inspect",
+        "disposition": None,
+        "embedding_provider": None,
+        "embedding_model": None,
+        "embedding_revision": None,
+        "vector_dimension": None,
+        "normalized": None,
+        "index_type": None,
+        "metadata_schema_version": None,
+        "chunk_count": None,
+        "reason_code": None,
+        "warning": "Load and inspect the fixed/local corpus to determine index readiness.",
+    },
     "readiness": {
         "state": "not_ready",
         "reason": "No fixed/local corpus or compatible index is active.",
+        "analysis_eligible": False,
     },
     "operation": {
         "state": "idle",
         "stage": None,
+        "code": None,
         "message": None,
     },
     "outcome": {
@@ -42,6 +76,8 @@ _INITIAL_WORKSPACE_STATE = {
         "message": None,
     },
 }
+
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 def new_workspace_state() -> dict[str, Any]:
@@ -69,6 +105,56 @@ def initialize_workspace_state(
     workspace = session_state[WORKSPACE_SESSION_KEY]
     if not isinstance(workspace, dict):
         raise TypeError("workspace session state must be a dictionary")
+    if workspace.get("schema_version") != WORKSPACE_SHELL_SCHEMA_VERSION:
+        workspace = new_workspace_state()
+        session_state[WORKSPACE_SESSION_KEY] = workspace
+    return workspace
+
+
+def apply_readiness_patch(
+    workspace: dict[str, Any],
+    patch: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Apply one portable readiness result without touching prior analysis outcome."""
+    if set(patch) != {"corpus", "index", "readiness", "operation"}:
+        raise ValueError("readiness patch fields are invalid")
+    detached = deepcopy(dict(patch))
+    json.dumps(detached, ensure_ascii=False, allow_nan=False, sort_keys=True)
+
+    corpus = detached["corpus"]
+    index = detached["index"]
+    readiness = detached["readiness"]
+    operation = detached["operation"]
+    if not all(isinstance(value, dict) for value in (corpus, index, readiness, operation)):
+        raise TypeError("readiness patch records must be dictionaries")
+
+    corpus_id = corpus.get("corpus_id")
+    index_id = index.get("index_id")
+    generation = index.get("generation")
+    for value, name in ((corpus_id, "corpus_id"), (index_id, "index_id")):
+        if value is not None and (
+            not isinstance(value, str) or _SHA256_RE.fullmatch(value) is None
+        ):
+            raise ValueError(f"{name} must be a lowercase SHA-256 identity or null")
+    if generation is not None and (not isinstance(generation, str) or not generation):
+        raise ValueError("index generation must be a non-empty string or null")
+
+    eligible = readiness.get("analysis_eligible")
+    state = readiness.get("state")
+    if not isinstance(eligible, bool):
+        raise ValueError("analysis_eligible must be a boolean")
+    if (state == "ready") is not eligible:
+        raise ValueError("ready state and analysis eligibility must agree")
+    if eligible and not all((corpus_id, index_id, generation)):
+        raise ValueError("ready state requires complete corpus/index/generation identity")
+
+    workspace["corpus_id"] = corpus_id
+    workspace["index_id"] = index_id
+    workspace["index_generation"] = generation
+    workspace["corpus"] = corpus
+    workspace["index"] = index
+    workspace["readiness"] = readiness
+    workspace["operation"] = operation
     return workspace
 
 
