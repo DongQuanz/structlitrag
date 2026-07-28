@@ -14,6 +14,8 @@ from typing import Any
 
 import tiktoken
 
+from src.chunk_schema import REQUIRED_CHUNK_KEYS
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -24,18 +26,7 @@ _ENCODING_NAME = "cl100k_base"
 _DEFAULT_CHUNK_SIZE = 512
 _DEFAULT_OVERLAP = 64
 
-_REQUIRED_CHUNK_KEYS = {
-    "chunk_id",
-    "paper_id",
-    "title",
-    "authors",
-    "year",
-    "chunk_index",
-    "total_chunks",
-    "text",
-    "token_count",
-    "char_offset",
-}
+_REQUIRED_CHUNK_KEYS = REQUIRED_CHUNK_KEYS | {"char_offset"}
 
 
 # ---------------------------------------------------------------------------

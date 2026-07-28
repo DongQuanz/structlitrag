@@ -1,5 +1,26 @@
 """Versioned application contracts for StructLitRAG."""
 
+from .index_manifest import (
+    CORPUS_POLICY_VERSION,
+    INDEX_MANIFEST_SCHEMA_VERSION,
+    IndexBuildConfig,
+    IndexManifest,
+    build_corpus_manifest,
+    load_corpus_manifest,
+    load_index_manifest,
+    persist_corpus_manifest,
+    persist_index_manifest,
+    validate_corpus_manifest,
+)
+from .index_service import (
+    DEFAULT_INDEX_CONFIG,
+    IndexHandle,
+    IndexInspection,
+    IndexLifecycleState,
+    IndexLifecycleStatus,
+    build_or_load_index,
+    inspect_index,
+)
 from .models import (
     ANALYSIS_RUN_SCHEMA_VERSION,
     CORPUS_MANIFEST_SCHEMA_VERSION,
@@ -33,6 +54,23 @@ from .provenance import (
 )
 
 __all__ = [
+    "CORPUS_POLICY_VERSION",
+    "INDEX_MANIFEST_SCHEMA_VERSION",
+    "IndexBuildConfig",
+    "IndexManifest",
+    "build_corpus_manifest",
+    "load_corpus_manifest",
+    "load_index_manifest",
+    "persist_corpus_manifest",
+    "persist_index_manifest",
+    "validate_corpus_manifest",
+    "DEFAULT_INDEX_CONFIG",
+    "IndexHandle",
+    "IndexInspection",
+    "IndexLifecycleState",
+    "IndexLifecycleStatus",
+    "build_or_load_index",
+    "inspect_index",
     "ANALYSIS_RUN_SCHEMA_VERSION",
     "CORPUS_MANIFEST_SCHEMA_VERSION",
     "IDENTITY_VERSION",

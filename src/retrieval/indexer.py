@@ -28,23 +28,23 @@ import faiss
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
+from src.chunk_schema import (
+    REQUIRED_CHUNK_KEYS as REQUIRED_CHUNK_KEYS,
+)
+from src.chunk_schema import (
+    validate_chunks as validate_chunks,
+)
+
 MODEL_NAME = "all-MiniLM-L6-v2"
+MODEL_PROVIDER = "sentence-transformers"
+MODEL_REVISION = "UNPINNED"
 EMBEDDING_DIM = 384
+NORMALIZE_EMBEDDINGS = True
+INDEX_TYPE = "IndexFlatIP"
+METADATA_SCHEMA_VERSION = 1
 
 DEFAULT_CHUNKS_PATH = "data/chunks/chunks.json"
 DEFAULT_INDEX_DIR = "data/index"
-
-REQUIRED_CHUNK_KEYS = {
-    "chunk_id",
-    "paper_id",
-    "title",
-    "authors",
-    "year",
-    "chunk_index",
-    "total_chunks",
-    "text",
-    "token_count",
-}
 
 logger = logging.getLogger(__name__)
 
@@ -83,50 +83,6 @@ def load_chunks(chunks_path: str | Path) -> list[dict[str, Any]]:
     return chunks
 
 
-def validate_chunks(chunks: list[dict[str, Any]]) -> None:
-    """
-    Validate chunk structure before indexing.
-
-    This function does not modify chunks. It only checks that the input matches
-    the expected Sprint 1 output contract.
-
-    Args:
-        chunks: List of chunk dictionaries.
-
-    Raises:
-        ValueError: If required fields are missing or invalid.
-    """
-    seen_chunk_ids: set[str] = set()
-
-    for i, chunk in enumerate(chunks):
-        if not isinstance(chunk, dict):
-            raise ValueError(f"Chunk[{i}] must be a dictionary.")
-
-        missing_keys = REQUIRED_CHUNK_KEYS - set(chunk.keys())
-        if missing_keys:
-            raise ValueError(f"Chunk[{i}] missing required keys: {sorted(missing_keys)}")
-
-        chunk_id = chunk.get("chunk_id")
-        if not isinstance(chunk_id, str) or not chunk_id.strip():
-            raise ValueError(f"Chunk[{i}].chunk_id must be a non-empty string.")
-
-        if chunk_id in seen_chunk_ids:
-            raise ValueError(f"Duplicate chunk_id found: {chunk_id}")
-        seen_chunk_ids.add(chunk_id)
-
-        text = chunk.get("text")
-        if not isinstance(text, str) or not text.strip():
-            raise ValueError(f"Chunk[{i}].text must be a non-empty string.")
-
-        paper_id = chunk.get("paper_id")
-        if not isinstance(paper_id, str) or not paper_id.strip():
-            raise ValueError(f"Chunk[{i}].paper_id must be a non-empty string.")
-
-        token_count = chunk.get("token_count")
-        if not isinstance(token_count, int) or token_count <= 0:
-            raise ValueError(f"Chunk[{i}].token_count must be a positive integer.")
-
-
 def embed_chunks(
     chunks: list[dict[str, Any]],
     batch_size: int = 32,
@@ -156,7 +112,7 @@ def embed_chunks(
         batch_size=batch_size,
         show_progress_bar=show_progress_bar,
         convert_to_numpy=True,
-        normalize_embeddings=True,
+        normalize_embeddings=NORMALIZE_EMBEDDINGS,
     )
 
     embeddings = np.asarray(embeddings, dtype=np.float32)
@@ -178,7 +134,11 @@ def embed_chunks(
     return embeddings
 
 
-def build_index(embeddings: np.ndarray) -> faiss.IndexFlatIP:
+def build_index(
+    embeddings: np.ndarray,
+    *,
+    dimension: int = EMBEDDING_DIM,
+) -> faiss.IndexFlatIP:
     """
     Build a FAISS IndexFlatIP index.
 
@@ -186,7 +146,8 @@ def build_index(embeddings: np.ndarray) -> faiss.IndexFlatIP:
     to cosine similarity.
 
     Args:
-        embeddings: float32 numpy array of shape (N, 384).
+        embeddings: float32 numpy array of shape (N, dimension).
+        dimension: Required vector dimension.
 
     Returns:
         FAISS IndexFlatIP containing all embeddings.
@@ -199,12 +160,15 @@ def build_index(embeddings: np.ndarray) -> faiss.IndexFlatIP:
     if embeddings.shape[0] == 0:
         raise ValueError("Cannot build FAISS index from empty embeddings.")
 
-    if embeddings.shape[1] != EMBEDDING_DIM:
+    if isinstance(dimension, bool) or not isinstance(dimension, int) or dimension <= 0:
+        raise ValueError("dimension must be a positive integer.")
+
+    if embeddings.shape[1] != dimension:
         raise ValueError(
-            f"Embedding dimension mismatch: got {embeddings.shape[1]}, expected {EMBEDDING_DIM}."
+            f"Embedding dimension mismatch: got {embeddings.shape[1]}, expected {dimension}."
         )
 
-    index = faiss.IndexFlatIP(EMBEDDING_DIM)
+    index = faiss.IndexFlatIP(dimension)
     index.add(embeddings)
 
     if index.ntotal != embeddings.shape[0]:
@@ -215,13 +179,18 @@ def build_index(embeddings: np.ndarray) -> faiss.IndexFlatIP:
     return index
 
 
-def _metadata_from_chunks(chunks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def metadata_from_chunks(chunks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """
     Create metadata list aligned with FAISS vector order.
 
     The text field is intentionally removed to keep metadata.json lightweight.
     """
     return [{key: value for key, value in chunk.items() if key != "text"} for chunk in chunks]
+
+
+def _metadata_from_chunks(chunks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Backward-compatible private alias for the public metadata projection."""
+    return metadata_from_chunks(chunks)
 
 
 def save_index(
@@ -258,7 +227,7 @@ def save_index(
     temp_index_path = out / "index.faiss.tmp"
     temp_metadata_path = out / "metadata.json.tmp"
 
-    metadata = _metadata_from_chunks(chunks)
+    metadata = metadata_from_chunks(chunks)
 
     faiss.write_index(index, str(temp_index_path))
 
