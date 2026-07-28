@@ -12,18 +12,6 @@ def test_query_main_writes_sprint2_output_json(
     tmp_path: Path,
     capsys: Any,
 ) -> None:
-    chunks = [
-        {
-            "chunk_id": "paper-1:0001",
-            "paper_id": "paper-1",
-            "title": "Patch Models",
-            "authors": "Smith",
-            "year": 2020,
-            "text": "chunk text",
-            "score": 0.9,
-            "char_offset": 12,
-        }
-    ]
     paper_summaries = {
         "paper-1": {
             "summary": "Uses patch-based transformer modeling.",
@@ -73,54 +61,7 @@ def test_query_main_writes_sprint2_output_json(
             },
         },
     }
-    retrieve_calls: list[dict[str, Any]] = []
-
-    monkeypatch.setattr(
-        query,
-        "parse_args",
-        lambda: type(
-            "Args",
-            (),
-            {
-                "topic": "vision transformer",
-                "dimension": "Method",
-                "top_k": 5,
-                "index_dir": "data/index",
-                "chunks": "data/chunks/chunks.json",
-                "output_dir": str(tmp_path),
-            },
-        )(),
-    )
-
-    def fake_retrieve(**kwargs: Any) -> list[dict[str, Any]]:
-        retrieve_calls.append(kwargs)
-        return chunks
-
-    monkeypatch.setattr(query, "retrieve", fake_retrieve)
-    monkeypatch.setattr(
-        query,
-        "extract_per_paper",
-        lambda *_args, **_kwargs: paper_summaries,
-    )
-    monkeypatch.setattr(
-        query,
-        "synthesize_dimension",
-        lambda *_args, **_kwargs: synthesis_outcome,
-    )
-
-    query.main()
-
-    output = json.loads((tmp_path / "vision_transformer_Method.json").read_text(encoding="utf-8"))
-    assert retrieve_calls == [
-        {
-            "topic": "vision transformer",
-            "dimension": "Method",
-            "index_dir": "data/index",
-            "chunks_path": "data/chunks/chunks.json",
-            "top_k": 5,
-        }
-    ]
-    assert output == {
+    service_result = {
         "topic": "vision transformer",
         "dimension": "Method",
         "top_k": 5,
@@ -153,6 +94,45 @@ def test_query_main_writes_sprint2_output_json(
         "citation_validation_details": synthesis_outcome["citation_validation_details"],
         "model_stages": synthesis_outcome["model_stages"],
     }
+    service_calls: list[dict[str, Any]] = []
+
+    monkeypatch.setattr(
+        query,
+        "parse_args",
+        lambda: type(
+            "Args",
+            (),
+            {
+                "topic": "vision transformer",
+                "dimension": "Method",
+                "top_k": 5,
+                "index_dir": "data/index",
+                "chunks": "data/chunks/chunks.json",
+                "output_dir": str(tmp_path),
+            },
+        )(),
+    )
+
+    def fake_run_dimension(**kwargs: Any) -> dict[str, Any]:
+        assert kwargs.pop("progress_callback") is query._print_progress
+        service_calls.append(kwargs)
+        return service_result
+
+    monkeypatch.setattr(query, "run_dimension", fake_run_dimension)
+
+    query.main()
+
+    output = json.loads((tmp_path / "vision_transformer_Method.json").read_text(encoding="utf-8"))
+    assert service_calls == [
+        {
+            "topic": "vision transformer",
+            "dimension": "Method",
+            "index_dir": "data/index",
+            "chunks_path": "data/chunks/chunks.json",
+            "top_k": 5,
+        }
+    ]
+    assert output == service_result
     assert output["model_stages"]["synthesis"]["status"] == "success_after_repair"
     assert output["model_stages"]["synthesis"]["attempts"] == 2
     assert output["model_stages"]["synthesis"]["repair_attempted"] is True
@@ -213,6 +193,39 @@ def test_query_main_preserves_degraded_json_and_warns_on_stderr(
             },
         },
     }
+    service_result = {
+        "topic": "vision transformer",
+        "dimension": "Method",
+        "top_k": 1,
+        "n_papers": 1,
+        "provenance_status": "available",
+        "retrieval_snapshot": [
+            {
+                "retrieval_ref": "retrieval:0001:paper-1:0001",
+                "chunk_id": "paper-1:0001",
+                "paper_id": "paper-1",
+                "score": 0.9,
+                "text_ref": "chunk:paper-1:0001",
+                "char_offset": None,
+            }
+        ],
+        "paper_summaries": paper_summaries,
+        "citation_registry": outcome["citation_registry"],
+        "synthesis": fallback_text,
+        "status": "degraded",
+        "generation_mode": "local_fallback",
+        "contract_compliant": False,
+        "fallback_reason": "synthesis_word_count_violation",
+        "warnings": outcome["warnings"],
+        "citations_validated": False,
+        "validation_failures": ["word_count_below_minimum"],
+        "observed_word_count": 6,
+        "observed_sentence_count": 1,
+        "observed_citations": ["[Smith2020]"],
+        "unknown_citations": [],
+        "citation_validation_details": outcome["citation_validation_details"],
+        "model_stages": outcome["model_stages"],
+    }
     monkeypatch.setattr(
         query,
         "parse_args",
@@ -229,24 +242,7 @@ def test_query_main_preserves_degraded_json_and_warns_on_stderr(
             },
         )(),
     )
-    monkeypatch.setattr(
-        query,
-        "retrieve",
-        lambda **_kwargs: [
-            {
-                "chunk_id": "paper-1:0001",
-                "paper_id": "paper-1",
-                "title": "Patch Models",
-                "authors": "Smith",
-                "year": 2020,
-                "text": "chunk text",
-                "score": 0.9,
-                "char_offset": None,
-            }
-        ],
-    )
-    monkeypatch.setattr(query, "extract_per_paper", lambda *_args, **_kwargs: paper_summaries)
-    monkeypatch.setattr(query, "synthesize_dimension", lambda *_args, **_kwargs: outcome)
+    monkeypatch.setattr(query, "run_dimension", lambda **_kwargs: service_result)
 
     query.main()
 

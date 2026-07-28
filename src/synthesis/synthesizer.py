@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Any, TypedDict
+from typing import Any, Callable, TypedDict
 
 from src.application.provenance import group_chunks_for_extraction
 from src.synthesis.citation_registry import CitationRegistry
@@ -140,6 +140,7 @@ _INSUFFICIENT_CONTEXT = "Insufficient context for this dimension."
 _DEGRADED_WARNING = (
     "Claude synthesis was unavailable or failed validation; local fallback was returned."
 )
+_CLIENT_UNSET = object()
 
 
 class CitationSentenceDiagnostic(TypedDict):
@@ -219,6 +220,14 @@ def _make_client() -> Any:
         raise ImportError("Install anthropic>=0.30 to use synthesis features.") from exc
 
     return anthropic.Anthropic(api_key=api_key)
+
+
+def _report_status(
+    callback: Callable[[str], None] | None,
+    message: str,
+) -> None:
+    if callback is not None:
+        callback(message)
 
 
 def _as_non_empty_string(value: Any, default: str) -> str:
@@ -752,6 +761,9 @@ def extract_per_paper(
     chunks: list[dict[str, Any]],
     dimension: str,
     retrieval_snapshot: list[dict[str, Any]] | None = None,
+    *,
+    client: Any = _CLIENT_UNSET,
+    status_callback: Callable[[str], None] | None = print,
 ) -> dict[str, dict[str, Any]]:
     """
     Extract one dimension-specific summary per paper using Claude Haiku.
@@ -761,11 +773,13 @@ def extract_per_paper(
     so query outputs preserve the paper-level extraction record.
     """
     try:
-        client = _make_client()
+        if client is _CLIENT_UNSET:
+            client = _make_client()
     except Exception as exc:
-        print(
+        _report_status(
+            status_callback,
             f"  [Fallback] Claude Haiku unavailable ({_fallback_reason(exc)}); "
-            "using retrieved context."
+            "using retrieved context.",
         )
         client = None
         client_error_type = _fallback_reason(exc)
@@ -822,9 +836,11 @@ def extract_per_paper(
                 )
                 summary = _response_text(response)
             except Exception as exc:
-                print(
+                _report_status(
+                    status_callback,
                     f"  [Fallback] Claude Haiku extraction failed for "
-                    f"{info['title'][:60]} ({_fallback_reason(exc)}); using retrieved context."
+                    f"{info['title'][:60]} ({_fallback_reason(exc)}); "
+                    "using retrieved context.",
                 )
                 used_fallback = True
                 summary = _context_only_summary(combined_text, dimension)
@@ -856,9 +872,15 @@ def extract_per_paper(
             "retrieval_refs": list(extraction_input["retrieval_refs"]),
         }
         if used_fallback:
-            print(f"  [Fallback] Extracted '{dimension}' for: {info['title'][:60]}...")
+            _report_status(
+                status_callback,
+                f"  [Fallback] Extracted '{dimension}' for: {info['title'][:60]}...",
+            )
         else:
-            print(f"  [Haiku] Extracted '{dimension}' for: {info['title'][:60]}...")
+            _report_status(
+                status_callback,
+                f"  [Haiku] Extracted '{dimension}' for: {info['title'][:60]}...",
+            )
 
     citation_registry = CitationRegistry.from_paper_summaries(results)
     for entry in citation_registry.entries:
@@ -872,6 +894,8 @@ def synthesize_dimension(
     paper_summaries: dict[str, dict[str, Any]],
     dimension: str,
     topic: str,
+    *,
+    client: Any = _CLIENT_UNSET,
 ) -> SynthesisOutcome:
     """
     Synthesize one dimension-specific related-work paragraph using Claude Sonnet.
@@ -946,19 +970,20 @@ def synthesize_dimension(
         summaries_block=summaries_block,
     )
 
-    try:
-        client = _make_client()
-    except Exception as exc:
-        return _degraded_outcome(
-            valid_items,
-            paper_summaries,
-            dimension=dimension,
-            topic=topic,
-            fallback_reason="synthesis_api_error",
-            api_completed=False,
-            error_type=_fallback_reason(exc),
-            synthesis_attempts=0,
-        )
+    if client is _CLIENT_UNSET:
+        try:
+            client = _make_client()
+        except Exception as exc:
+            return _degraded_outcome(
+                valid_items,
+                paper_summaries,
+                dimension=dimension,
+                topic=topic,
+                fallback_reason="synthesis_api_error",
+                api_completed=False,
+                error_type=_fallback_reason(exc),
+                synthesis_attempts=0,
+            )
 
     try:
         response = client.messages.create(

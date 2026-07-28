@@ -8,9 +8,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from src.application.provenance import PROVENANCE_AVAILABLE, build_retrieval_snapshot
-from src.retrieval.retriever import VALID_DIMENSIONS, retrieve
-from src.synthesis.synthesizer import extract_per_paper, synthesize_dimension
+from src.application.orchestrator import run_dimension
+from src.application.progress import ProgressEvent
+from src.retrieval.retriever import VALID_DIMENSIONS
 
 DEFAULT_INDEX_DIR = "data/index"
 DEFAULT_CHUNKS_PATH = "data/chunks/chunks.json"
@@ -24,6 +24,20 @@ def _output_path(output_dir: str, topic: str, dimension: str) -> Path:
 
 def _count_papers(chunks: list[dict[str, Any]]) -> int:
     return len({chunk.get("paper_id") for chunk in chunks if chunk.get("paper_id")})
+
+
+def _print_progress(event: ProgressEvent) -> None:
+    if event.state == "started":
+        labels = {
+            "retrieval": (f"\n[1/3] Retrieving chunks for dimension '{event.dimension}'..."),
+            "extraction": "\n[2/3] Extracting per-paper summaries (Claude Haiku)...",
+            "synthesis": "\n[3/3] Synthesizing cross-paper paragraph (Claude Sonnet)...",
+        }
+        label = labels.get(event.stage)
+        if label is not None:
+            print(label)
+    elif event.stage == "retrieval" and event.state == "completed":
+        print(f"      Retrieved {event.item_count or 0} chunks.")
 
 
 def parse_args() -> argparse.Namespace:
@@ -66,36 +80,20 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
 
-    print(f"\n[1/3] Retrieving top-{args.top_k} chunks for dimension '{args.dimension}'...")
-    chunks = retrieve(
+    result = run_dimension(
         topic=args.topic,
         dimension=args.dimension,
         index_dir=args.index_dir,
         chunks_path=args.chunks,
         top_k=args.top_k,
+        progress_callback=_print_progress,
     )
-    print(f"      Retrieved {len(chunks)} chunks from {_count_papers(chunks)} papers.")
-    retrieval_snapshot = build_retrieval_snapshot(chunks)
+    synthesis = result["synthesis"]
 
-    print("\n[2/3] Extracting per-paper summaries (Claude Haiku)...")
-    paper_summaries = extract_per_paper(
-        chunks,
-        dimension=args.dimension,
-        retrieval_snapshot=retrieval_snapshot,
-    )
-
-    print("\n[3/3] Synthesizing cross-paper paragraph (Claude Sonnet)...")
-    synthesis_outcome = synthesize_dimension(
-        paper_summaries,
-        dimension=args.dimension,
-        topic=args.topic,
-    )
-    synthesis = synthesis_outcome["synthesis"]
-
-    if synthesis_outcome["status"] in {"degraded", "failed"}:
-        reason = synthesis_outcome["fallback_reason"] or "unspecified_synthesis_failure"
+    if result["status"] in {"degraded", "failed"}:
+        reason = result["fallback_reason"] or "unspecified_synthesis_failure"
         print(
-            f"WARNING: synthesis result is {synthesis_outcome['status']} ({reason}); "
+            f"WARNING: synthesis result is {result['status']} ({reason}); "
             "the normal 150-200-word synthesis contract was not satisfied.",
             file=sys.stderr,
         )
@@ -109,30 +107,6 @@ def main() -> None:
     out_file = _output_path(args.output_dir, args.topic, args.dimension)
     out_file.parent.mkdir(parents=True, exist_ok=True)
 
-    result = {
-        "topic": args.topic,
-        "dimension": args.dimension,
-        "top_k": args.top_k,
-        "n_papers": len(paper_summaries),
-        "provenance_status": PROVENANCE_AVAILABLE,
-        "retrieval_snapshot": retrieval_snapshot,
-        "paper_summaries": paper_summaries,
-        "citation_registry": synthesis_outcome["citation_registry"],
-        "synthesis": synthesis,
-        "status": synthesis_outcome["status"],
-        "generation_mode": synthesis_outcome["generation_mode"],
-        "contract_compliant": synthesis_outcome["contract_compliant"],
-        "fallback_reason": synthesis_outcome["fallback_reason"],
-        "warnings": synthesis_outcome["warnings"],
-        "citations_validated": synthesis_outcome["citations_validated"],
-        "validation_failures": synthesis_outcome["validation_failures"],
-        "observed_word_count": synthesis_outcome["observed_word_count"],
-        "observed_sentence_count": synthesis_outcome["observed_sentence_count"],
-        "observed_citations": synthesis_outcome["observed_citations"],
-        "unknown_citations": synthesis_outcome["unknown_citations"],
-        "citation_validation_details": synthesis_outcome["citation_validation_details"],
-        "model_stages": synthesis_outcome["model_stages"],
-    }
     with out_file.open("w", encoding="utf-8") as file:
         json.dump(result, file, ensure_ascii=False, indent=2)
 
