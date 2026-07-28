@@ -24,7 +24,7 @@ def _write_json(path: Path, value: object) -> Path:
 def test_current_application_export_fixtures_pass_policy() -> None:
     result = scan_paths([APPLICATION_FIXTURES])
 
-    assert result.files_scanned == 5
+    assert result.files_scanned == 6
     assert result.findings == ()
 
 
@@ -125,7 +125,7 @@ def test_default_cli_scans_current_export_fixtures(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     assert main([]) == 0
-    assert "Artifact policy check passed: 5 file(s) scanned." in capsys.readouterr().out
+    assert "Artifact policy check passed: 6 file(s) scanned." in capsys.readouterr().out
 
 
 def test_ci_workflow_is_valid_yaml_and_runs_required_gates() -> None:
