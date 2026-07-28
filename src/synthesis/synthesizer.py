@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import os
 import re
-from collections import defaultdict
 from typing import Any, TypedDict
+
+from src.application.provenance import group_chunks_for_extraction
+from src.synthesis.citation_registry import CitationRegistry
 
 HAIKU_MODEL = "claude-haiku-4-5-20251001"
 SONNET_MODEL = "claude-sonnet-4-6"
@@ -120,12 +122,13 @@ _REPAIRABLE_VALIDATION_FAILURES = frozenset(
         "multiple_paragraphs_detected",
     }
 )
-_CITATION_RE = re.compile(r"\[[A-Za-z][A-Za-z0-9]*\d{4}\]")
-_CITATION_FULLMATCH_RE = re.compile(r"\[[A-Za-z][A-Za-z0-9]*\d{4}\]")
+_CITATION_TOKEN_PATTERN = r"[A-Za-z][A-Za-z0-9]*(?:\d{4}[a-z]*|nd[a-z]*)"
+_CITATION_RE = re.compile(rf"\[{_CITATION_TOKEN_PATTERN}\]")
+_CITATION_FULLMATCH_RE = re.compile(rf"\[{_CITATION_TOKEN_PATTERN}\]")
 _BRACKET_TOKEN_RE = re.compile(r"\[[^\]\n]+\]")
 _GROUPED_CITATION_RE = re.compile(r"\[[^\]\n]*,[^\]\n]*\]")
 _MARKDOWN_HEADING_RE = re.compile(r"(?m)^\s*#{1,6}\s+\S")
-_TERMINAL_CITATION_RE = re.compile(r"(?:\[[A-Za-z][A-Za-z0-9]*\d{4}\][ \t]*)+\.\s*$")
+_TERMINAL_CITATION_RE = re.compile(rf"(?:\[{_CITATION_TOKEN_PATTERN}\][ \t]*)+\.\s*$")
 _NON_TERMINAL_ABBREVIATION_RE = re.compile(
     r"\b(?:e\.g|i\.e|et al|fig|eq|sec|dr|mr|ms|prof)\.",
     flags=re.IGNORECASE,
@@ -171,6 +174,7 @@ class SynthesisOutcome(TypedDict):
     observed_citations: list[str]
     unknown_citations: list[str]
     citation_validation_details: CitationValidationDetails
+    citation_registry: list[dict[str, str | int]]
     model_stages: dict[str, dict[str, Any]]
 
 
@@ -299,11 +303,16 @@ def _fallback_synthesis(
     valid_items: list[tuple[str, dict[str, Any], str]],
     dimension: str,
     topic: str,
+    citation_registry: CitationRegistry | None = None,
 ) -> str:
     """Return an evidence-preserving local fallback without artificial padding."""
+    if citation_registry is None:
+        citation_registry = CitationRegistry.from_paper_summaries(
+            {paper_id: info for paper_id, info, _ in valid_items}
+        )
     sentences: list[str] = []
-    for _, info, summary in valid_items:
-        citation = _citation_key(info)
+    for paper_id, info, summary in valid_items:
+        citation = citation_registry.citation_for(paper_id)
         title = _as_non_empty_string(info.get("title"), _UNKNOWN_TITLE)
         clean_summary = " ".join(summary.split())
         evidence_span = clean_summary.rstrip()
@@ -680,6 +689,7 @@ def _degraded_outcome(
     repair_validation_diagnostics: ValidationDiagnostics | None = None,
     repair_api_completed: bool | None = None,
 ) -> SynthesisOutcome:
+    citation_registry = CitationRegistry.from_paper_summaries(paper_summaries)
     synthesis_stage: dict[str, Any] = {
         "status": synthesis_stage_status or ("validation_failed" if api_completed else "api_error"),
         "model": SONNET_MODEL,
@@ -717,13 +727,19 @@ def _degraded_outcome(
         synthesis_stage["error_type"] = error_type
 
     return {
-        "synthesis": _fallback_synthesis(valid_items, dimension=dimension, topic=topic),
+        "synthesis": _fallback_synthesis(
+            valid_items,
+            dimension=dimension,
+            topic=topic,
+            citation_registry=citation_registry,
+        ),
         "status": "degraded",
         "generation_mode": "local_fallback",
         "contract_compliant": False,
         "fallback_reason": fallback_reason,
         "warnings": warnings or [_DEGRADED_WARNING],
         "citations_validated": False,
+        "citation_registry": citation_registry.to_list(),
         **(validation_diagnostics or _empty_validation_diagnostics()),
         "model_stages": {
             "extraction": _extraction_stage(paper_summaries),
@@ -735,6 +751,7 @@ def _degraded_outcome(
 def extract_per_paper(
     chunks: list[dict[str, Any]],
     dimension: str,
+    retrieval_snapshot: list[dict[str, Any]] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """
     Extract one dimension-specific summary per paper using Claude Haiku.
@@ -755,33 +772,27 @@ def extract_per_paper(
     else:
         client_error_type = None
 
-    grouped: dict[str, dict[str, Any]] = {}
-    texts_by_paper: defaultdict[str, list[str]] = defaultdict(list)
-
-    for chunk in chunks:
-        paper_id = _as_non_empty_string(chunk.get("paper_id"), "")
-        if not paper_id:
-            continue
-
-        if paper_id not in grouped:
-            grouped[paper_id] = {
-                "title": _as_non_empty_string(chunk.get("title"), _UNKNOWN_TITLE),
-                "authors": _format_authors(chunk.get("authors")),
-                "year": chunk.get("year") if chunk.get("year") is not None else _UNKNOWN_YEAR,
-            }
-
-        text = _as_non_empty_string(chunk.get("text"), "")
-        if text:
-            texts_by_paper[paper_id].append(text)
+    extraction_inputs = group_chunks_for_extraction(
+        chunks,
+        max_chars=_MAX_HAIKU_INPUT_CHARS,
+        retrieval_snapshot=retrieval_snapshot,
+    )
 
     results: dict[str, dict[str, Any]] = {}
     dimension_guide = DIMENSION_EXTRACTION_GUIDES.get(
         dimension, "evidence relevant to the requested dimension"
     )
-    for paper_id, info in grouped.items():
-        combined_text = "\n\n".join(texts_by_paper[paper_id])[:_MAX_HAIKU_INPUT_CHARS]
-        if not combined_text.strip():
-            continue
+    for paper_id, extraction_input in extraction_inputs.items():
+        info = {
+            "title": _as_non_empty_string(extraction_input.get("title"), _UNKNOWN_TITLE),
+            "authors": _format_authors(extraction_input.get("authors")),
+            "year": (
+                extraction_input.get("year")
+                if extraction_input.get("year") is not None
+                else _UNKNOWN_YEAR
+            ),
+        }
+        combined_text = str(extraction_input["text"])
 
         prompt = HAIKU_EXTRACTION_PROMPT_TEMPLATE.format(
             title=info["title"],
@@ -829,6 +840,7 @@ def extract_per_paper(
         evidence_status = "unavailable" if _is_na(summary) else "usable"
 
         results[paper_id] = {
+            "paper_id": paper_id,
             "summary": summary,
             "title": info["title"],
             "authors": info["authors"],
@@ -839,11 +851,19 @@ def extract_per_paper(
             "fallback_reason": fallback_reason,
             "error_type": error_type,
             "evidence_status": evidence_status,
+            "provenance_status": extraction_input["provenance_status"],
+            "source_chunk_ids": list(extraction_input["source_chunk_ids"]),
+            "retrieval_refs": list(extraction_input["retrieval_refs"]),
         }
         if used_fallback:
             print(f"  [Fallback] Extracted '{dimension}' for: {info['title'][:60]}...")
         else:
             print(f"  [Haiku] Extracted '{dimension}' for: {info['title'][:60]}...")
+
+    citation_registry = CitationRegistry.from_paper_summaries(results)
+    for entry in citation_registry.entries:
+        results[entry.paper_id]["grounding_key"] = entry.grounding_key
+        results[entry.paper_id]["citation_render_number"] = entry.render_number
 
     return results
 
@@ -859,7 +879,8 @@ def synthesize_dimension(
     Returns structured provenance for either a validated Claude synthesis or an
     explicitly degraded local fallback.
     """
-    valid_items = _valid_summary_items(paper_summaries)
+    citation_registry = CitationRegistry.from_paper_summaries(paper_summaries)
+    valid_items = sorted(_valid_summary_items(paper_summaries), key=lambda item: item[0])
     if not valid_items:
         diagnostics = _empty_validation_diagnostics(["insufficient_cross_paper_evidence"])
         return {
@@ -870,6 +891,7 @@ def synthesize_dimension(
             "fallback_reason": "insufficient_context",
             "warnings": ["No relevant paper summaries were available for synthesis."],
             "citations_validated": False,
+            "citation_registry": citation_registry.to_list(),
             **diagnostics,
             "model_stages": {
                 "extraction": _extraction_stage(paper_summaries),
@@ -908,12 +930,14 @@ def synthesize_dimension(
 
     summaries_block = "\n\n".join(
         (
-            f"{_citation_key(info)} "
+            f"{citation_registry.citation_for(paper_id)} "
             f"{_as_non_empty_string(info.get('title'), _UNKNOWN_TITLE)}\n{summary}"
         )
-        for _, info, summary in valid_items
+        for paper_id, info, summary in valid_items
     )
-    allowed_citations = {_citation_key(info) for _, info, _ in valid_items}
+    allowed_citations = citation_registry.allowed_citations(
+        {paper_id for paper_id, _, _ in valid_items}
+    )
 
     prompt = SYNTHESIS_PROMPT_TEMPLATE.format(
         topic=topic,
@@ -1036,6 +1060,7 @@ def synthesize_dimension(
                 "fallback_reason": None,
                 "warnings": [],
                 "citations_validated": True,
+                "citation_registry": citation_registry.to_list(),
                 **repair_diagnostics,
                 "model_stages": {
                     "extraction": extraction_stage,
@@ -1086,6 +1111,7 @@ def synthesize_dimension(
         "fallback_reason": None,
         "warnings": warnings,
         "citations_validated": True,
+        "citation_registry": citation_registry.to_list(),
         **validation_diagnostics,
         "model_stages": {
             "extraction": extraction_stage,

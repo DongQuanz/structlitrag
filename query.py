@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from src.application.provenance import PROVENANCE_AVAILABLE, build_retrieval_snapshot
 from src.retrieval.retriever import VALID_DIMENSIONS, retrieve
 from src.synthesis.synthesizer import extract_per_paper, synthesize_dimension
 
@@ -74,9 +75,14 @@ def main() -> None:
         top_k=args.top_k,
     )
     print(f"      Retrieved {len(chunks)} chunks from {_count_papers(chunks)} papers.")
+    retrieval_snapshot = build_retrieval_snapshot(chunks)
 
     print("\n[2/3] Extracting per-paper summaries (Claude Haiku)...")
-    paper_summaries = extract_per_paper(chunks, dimension=args.dimension)
+    paper_summaries = extract_per_paper(
+        chunks,
+        dimension=args.dimension,
+        retrieval_snapshot=retrieval_snapshot,
+    )
 
     print("\n[3/3] Synthesizing cross-paper paragraph (Claude Sonnet)...")
     synthesis_outcome = synthesize_dimension(
@@ -108,7 +114,10 @@ def main() -> None:
         "dimension": args.dimension,
         "top_k": args.top_k,
         "n_papers": len(paper_summaries),
+        "provenance_status": PROVENANCE_AVAILABLE,
+        "retrieval_snapshot": retrieval_snapshot,
         "paper_summaries": paper_summaries,
+        "citation_registry": synthesis_outcome["citation_registry"],
         "synthesis": synthesis,
         "status": synthesis_outcome["status"],
         "generation_mode": synthesis_outcome["generation_mode"],

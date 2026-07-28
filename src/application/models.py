@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, ClassVar, Mapping, TypeAlias
 
+from .provenance import evidence_records_from_result, validate_retrieval_snapshot
+
 IDENTITY_VERSION = 1
 CORPUS_MANIFEST_SCHEMA_VERSION = 1
 ANALYSIS_RUN_SCHEMA_VERSION = 1
@@ -709,24 +711,13 @@ class AnalysisRun:
             raise ValueError("logical_run_key does not match the normative run identity")
         self._validate_run_id()
 
-        snapshot = _copy_json_value(list(self.retrieval_snapshot), "$.retrieval_snapshot")
-        if not isinstance(snapshot, list):
+        snapshot_value = _copy_json_value(
+            list(self.retrieval_snapshot),
+            "$.retrieval_snapshot",
+        )
+        if not isinstance(snapshot_value, list):
             raise ValueError("retrieval_snapshot must be a list")
-        for index, record in enumerate(snapshot):
-            if not isinstance(record, dict):
-                raise ValueError(f"retrieval_snapshot[{index}] must be an object")
-            for key in ("chunk_id", "paper_id", "score"):
-                if key not in record:
-                    raise ValueError(f"retrieval_snapshot[{index}] is missing {key}")
-            _require_non_empty_string(record["chunk_id"], f"retrieval_snapshot[{index}].chunk_id")
-            _require_non_empty_string(record["paper_id"], f"retrieval_snapshot[{index}].paper_id")
-            score = record["score"]
-            if (
-                isinstance(score, bool)
-                or not isinstance(score, int | float)
-                or not math.isfinite(score)
-            ):
-                raise ValueError(f"retrieval_snapshot[{index}].score must be finite")
+        snapshot = validate_retrieval_snapshot(snapshot_value, allow_legacy=True)
         object.__setattr__(self, "retrieval_snapshot", tuple(copy.deepcopy(snapshot)))
 
         result = _validate_sprint2_result(self.sprint2_result, self.request)
@@ -808,6 +799,11 @@ class AnalysisRun:
         extensions: dict[str, Any] | None = None,
         run_id: str | None = None,
     ) -> AnalysisRun:
+        if retrieval_snapshot is None:
+            embedded_snapshot = sprint2_result.get("retrieval_snapshot", [])
+            if not isinstance(embedded_snapshot, list):
+                raise ValueError("sprint2_result.retrieval_snapshot must be a list")
+            retrieval_snapshot = copy.deepcopy(embedded_snapshot)
         request = AnalysisRequest.create(
             corpus_id=corpus_id,
             index_id=index_id,
@@ -845,7 +841,7 @@ class AnalysisRun:
             sonnet_model=dict(sonnet_model),
             prompt_hashes=dict(prompt_hashes),
             client_policy_id=client_policy_id,
-            retrieval_snapshot=tuple(retrieval_snapshot or []),
+            retrieval_snapshot=tuple(retrieval_snapshot),
             sprint2_result=dict(sprint2_result),
             usage=usage or {},
             latency_ms=latency_ms,
@@ -855,6 +851,13 @@ class AnalysisRun:
     def to_sprint2_result(self) -> dict[str, JSONValue]:
         """Return a detached, lossless copy of the original Sprint 2 aggregate."""
         return copy.deepcopy(self.sprint2_result)
+
+    def evidence_records(self) -> dict[str, dict[str, Any]]:
+        """Expose linked evidence or explicit unavailability for legacy results."""
+        return evidence_records_from_result(
+            self.sprint2_result,
+            self.retrieval_snapshot,
+        )
 
     def to_dict(self) -> dict[str, JSONValue]:
         return {

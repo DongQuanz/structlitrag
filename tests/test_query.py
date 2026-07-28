@@ -14,11 +14,14 @@ def test_query_main_writes_sprint2_output_json(
 ) -> None:
     chunks = [
         {
+            "chunk_id": "paper-1:0001",
             "paper_id": "paper-1",
             "title": "Patch Models",
             "authors": "Smith",
             "year": 2020,
             "text": "chunk text",
+            "score": 0.9,
+            "char_offset": 12,
         }
     ]
     paper_summaries = {
@@ -38,6 +41,9 @@ def test_query_main_writes_sprint2_output_json(
         "fallback_reason": None,
         "warnings": [],
         "citations_validated": True,
+        "citation_registry": [
+            {"paper_id": "paper-1", "grounding_key": "Smith2020", "render_number": 1}
+        ],
         "validation_failures": [],
         "observed_word_count": 151,
         "observed_sentence_count": 4,
@@ -119,7 +125,19 @@ def test_query_main_writes_sprint2_output_json(
         "dimension": "Method",
         "top_k": 5,
         "n_papers": 1,
+        "provenance_status": "available",
+        "retrieval_snapshot": [
+            {
+                "retrieval_ref": "retrieval:0001:paper-1:0001",
+                "chunk_id": "paper-1:0001",
+                "paper_id": "paper-1",
+                "score": 0.9,
+                "text_ref": "chunk:paper-1:0001",
+                "char_offset": 12,
+            }
+        ],
         "paper_summaries": paper_summaries,
+        "citation_registry": synthesis_outcome["citation_registry"],
         "synthesis": synthesis,
         "status": "success",
         "generation_mode": "claude_sonnet",
@@ -167,6 +185,9 @@ def test_query_main_preserves_degraded_json_and_warns_on_stderr(
             "Claude synthesis was unavailable or failed validation; local fallback was returned."
         ],
         "citations_validated": False,
+        "citation_registry": [
+            {"paper_id": "paper-1", "grounding_key": "Smith2020", "render_number": 1}
+        ],
         "validation_failures": ["word_count_below_minimum"],
         "observed_word_count": 6,
         "observed_sentence_count": 1,
@@ -213,11 +234,14 @@ def test_query_main_preserves_degraded_json_and_warns_on_stderr(
         "retrieve",
         lambda **_kwargs: [
             {
+                "chunk_id": "paper-1:0001",
                 "paper_id": "paper-1",
                 "title": "Patch Models",
                 "authors": "Smith",
                 "year": 2020,
                 "text": "chunk text",
+                "score": 0.9,
+                "char_offset": None,
             }
         ],
     )
