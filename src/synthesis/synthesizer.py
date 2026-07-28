@@ -2,10 +2,21 @@
 
 from __future__ import annotations
 
-import os
 import re
+import time
 from typing import Any, Callable, TypedDict
 
+from src.application.client_policy import (
+    CLIENT_UNSET,
+    INTERACTIVE_CLIENT_POLICY,
+    ClientContext,
+    ClientPolicy,
+    build_anthropic_client,
+    call_messages,
+    client_error_context,
+    resolve_client,
+)
+from src.application.errors import ProviderCallError
 from src.application.provenance import group_chunks_for_extraction
 from src.synthesis.citation_registry import CitationRegistry
 
@@ -140,7 +151,7 @@ _INSUFFICIENT_CONTEXT = "Insufficient context for this dimension."
 _DEGRADED_WARNING = (
     "Claude synthesis was unavailable or failed validation; local fallback was returned."
 )
-_CLIENT_UNSET = object()
+_CLIENT_UNSET = CLIENT_UNSET
 
 
 class CitationSentenceDiagnostic(TypedDict):
@@ -177,6 +188,7 @@ class SynthesisOutcome(TypedDict):
     citation_validation_details: CitationValidationDetails
     citation_registry: list[dict[str, str | int]]
     model_stages: dict[str, dict[str, Any]]
+    provider_diagnostics: list[dict[str, Any]]
 
 
 class ValidationDiagnostics(TypedDict):
@@ -209,17 +221,40 @@ def _context_only_summary(text: str, dimension: str) -> str:
 
 
 def _make_client() -> Any:
-    """Create an Anthropic client from the ANTHROPIC_API_KEY environment variable."""
-    api_key = os.getenv("ANTHROPIC_API_KEY")
-    if not api_key:
-        raise EnvironmentError("ANTHROPIC_API_KEY not set.")
+    """Create one explicit interactive-policy client for direct legacy callers."""
+    return build_anthropic_client(INTERACTIVE_CLIENT_POLICY)
 
-    try:
-        import anthropic
-    except ImportError as exc:
-        raise ImportError("Install anthropic>=0.30 to use synthesis features.") from exc
 
-    return anthropic.Anthropic(api_key=api_key)
+def _resolve_model_client(
+    *,
+    client: Any,
+    client_policy: ClientPolicy,
+    client_context: ClientContext | None,
+    api_key: str | None,
+    client_factory: Callable[..., Any] | None,
+) -> ClientContext:
+    if client_context is not None:
+        if client_context.policy != client_policy:
+            raise ValueError("client_context policy does not match client_policy")
+        return client_context
+    if client is not _CLIENT_UNSET:
+        return ClientContext(policy=client_policy, client=client)
+    if client_policy == INTERACTIVE_CLIENT_POLICY and api_key is None and client_factory is None:
+        started = time.monotonic()
+        try:
+            resolved = _make_client()
+        except Exception as exc:
+            return client_error_context(
+                client_policy,
+                exc,
+                latency_ms=max(0, round((time.monotonic() - started) * 1000)),
+            )
+        return ClientContext(policy=client_policy, client=resolved)
+    return resolve_client(
+        client_policy,
+        api_key=api_key,
+        client_factory=client_factory,
+    )
 
 
 def _report_status(
@@ -653,11 +688,12 @@ def _is_repair_eligible(
 
 def _repair_synthesis(
     client: Any,
+    client_policy: ClientPolicy,
     original_synthesis: str,
     summaries_block: str,
     allowed_citations: set[str],
     diagnostics: ValidationDiagnostics,
-) -> str:
+) -> tuple[str, dict[str, Any]]:
     """Make exactly one grounded Sonnet rewrite request for repairable surface failures."""
     prompt = REPAIR_PROMPT_TEMPLATE.format(
         allowed_citations="\n".join(f"- {citation}" for citation in sorted(allowed_citations)),
@@ -672,13 +708,16 @@ def _repair_synthesis(
         summaries_block=summaries_block,
         original_synthesis=original_synthesis,
     )
-    response = client.messages.create(
+    call = call_messages(
+        client,
+        client_policy,
+        stage="repair",
         model=SONNET_MODEL,
         max_tokens=600,
         system=SYSTEM_PROMPT,
         messages=[{"role": "user", "content": prompt}],
     )
-    return _response_text(response)
+    return _response_text(call.response), call.diagnostic
 
 
 def _degraded_outcome(
@@ -697,6 +736,7 @@ def _degraded_outcome(
     initial_validation_diagnostics: ValidationDiagnostics | None = None,
     repair_validation_diagnostics: ValidationDiagnostics | None = None,
     repair_api_completed: bool | None = None,
+    provider_diagnostics: list[dict[str, Any]] | None = None,
 ) -> SynthesisOutcome:
     citation_registry = CitationRegistry.from_paper_summaries(paper_summaries)
     synthesis_stage: dict[str, Any] = {
@@ -754,6 +794,7 @@ def _degraded_outcome(
             "extraction": _extraction_stage(paper_summaries),
             "synthesis": synthesis_stage,
         },
+        "provider_diagnostics": list(provider_diagnostics or []),
     }
 
 
@@ -763,6 +804,10 @@ def extract_per_paper(
     retrieval_snapshot: list[dict[str, Any]] | None = None,
     *,
     client: Any = _CLIENT_UNSET,
+    client_policy: ClientPolicy = INTERACTIVE_CLIENT_POLICY,
+    client_context: ClientContext | None = None,
+    api_key: str | None = None,
+    client_factory: Callable[..., Any] | None = None,
     status_callback: Callable[[str], None] | None = print,
 ) -> dict[str, dict[str, Any]]:
     """
@@ -772,19 +817,21 @@ def extract_per_paper(
     per paper as a cost guard. N/A summaries are retained in the returned mapping
     so query outputs preserve the paper-level extraction record.
     """
-    try:
-        if client is _CLIENT_UNSET:
-            client = _make_client()
-    except Exception as exc:
+    context = _resolve_model_client(
+        client=client,
+        client_policy=client_policy,
+        client_context=client_context,
+        api_key=api_key,
+        client_factory=client_factory,
+    )
+    client = context.client
+    if context.error is not None:
         _report_status(
             status_callback,
-            f"  [Fallback] Claude Haiku unavailable ({_fallback_reason(exc)}); "
+            f"  [Fallback] Claude Haiku unavailable ({context.source_type}); "
             "using retrieved context.",
         )
-        client = None
-        client_error_type = _fallback_reason(exc)
-    else:
-        client_error_type = None
+    client_error_type = context.source_type
 
     extraction_inputs = group_chunks_for_extraction(
         chunks,
@@ -821,6 +868,7 @@ def extract_per_paper(
         generation_mode = "claude_haiku"
         fallback_reason: str | None = None
         error_type: str | None = None
+        provider_diagnostic: dict[str, Any] | None = context.error_diagnostic
         if client is None:
             summary = _context_only_summary(combined_text, dimension)
             extraction_status = "degraded"
@@ -829,17 +877,21 @@ def extract_per_paper(
             error_type = client_error_type
         else:
             try:
-                response = client.messages.create(
+                call = call_messages(
+                    client,
+                    client_policy,
+                    stage="extraction",
                     model=HAIKU_MODEL,
                     max_tokens=300,
                     messages=[{"role": "user", "content": prompt}],
                 )
-                summary = _response_text(response)
-            except Exception as exc:
+                provider_diagnostic = call.diagnostic
+                summary = _response_text(call.response)
+            except ProviderCallError as exc:
                 _report_status(
                     status_callback,
                     f"  [Fallback] Claude Haiku extraction failed for "
-                    f"{info['title'][:60]} ({_fallback_reason(exc)}); "
+                    f"{info['title'][:60]} ({exc.source_type}); "
                     "using retrieved context.",
                 )
                 used_fallback = True
@@ -847,7 +899,8 @@ def extract_per_paper(
                 extraction_status = "degraded"
                 generation_mode = "local_fallback"
                 fallback_reason = "extraction_failure"
-                error_type = _fallback_reason(exc)
+                error_type = exc.source_type
+                provider_diagnostic = exc.diagnostic
         if not summary:
             summary = "N/A"
             extraction_status = "degraded"
@@ -870,6 +923,7 @@ def extract_per_paper(
             "provenance_status": extraction_input["provenance_status"],
             "source_chunk_ids": list(extraction_input["source_chunk_ids"]),
             "retrieval_refs": list(extraction_input["retrieval_refs"]),
+            "provider_diagnostic": provider_diagnostic,
         }
         if used_fallback:
             _report_status(
@@ -896,6 +950,10 @@ def synthesize_dimension(
     topic: str,
     *,
     client: Any = _CLIENT_UNSET,
+    client_policy: ClientPolicy = INTERACTIVE_CLIENT_POLICY,
+    client_context: ClientContext | None = None,
+    api_key: str | None = None,
+    client_factory: Callable[..., Any] | None = None,
 ) -> SynthesisOutcome:
     """
     Synthesize one dimension-specific related-work paragraph using Claude Sonnet.
@@ -931,6 +989,7 @@ def synthesize_dimension(
                     "repair_missing_terminal_citation_indexes": [],
                 },
             },
+            "provider_diagnostics": [],
         }
 
     if len(valid_items) < _MIN_CROSS_PAPER_SUMMARIES:
@@ -970,29 +1029,15 @@ def synthesize_dimension(
         summaries_block=summaries_block,
     )
 
-    if client is _CLIENT_UNSET:
-        try:
-            client = _make_client()
-        except Exception as exc:
-            return _degraded_outcome(
-                valid_items,
-                paper_summaries,
-                dimension=dimension,
-                topic=topic,
-                fallback_reason="synthesis_api_error",
-                api_completed=False,
-                error_type=_fallback_reason(exc),
-                synthesis_attempts=0,
-            )
-
-    try:
-        response = client.messages.create(
-            model=SONNET_MODEL,
-            max_tokens=600,
-            system=SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": prompt}],
-        )
-    except Exception as exc:
+    context = _resolve_model_client(
+        client=client,
+        client_policy=client_policy,
+        client_context=client_context,
+        api_key=api_key,
+        client_factory=client_factory,
+    )
+    client = context.client
+    if context.error is not None:
         return _degraded_outcome(
             valid_items,
             paper_summaries,
@@ -1000,23 +1045,40 @@ def synthesize_dimension(
             topic=topic,
             fallback_reason="synthesis_api_error",
             api_completed=False,
-            error_type=_fallback_reason(exc),
-            synthesis_attempts=1,
+            error_type=context.source_type,
+            synthesis_attempts=0,
+            provider_diagnostics=[context.error_diagnostic]
+            if context.error_diagnostic is not None
+            else [],
         )
 
+    provider_diagnostics: list[dict[str, Any]] = []
     try:
-        synthesis = _response_text(response)
-    except Exception as exc:
+        call = call_messages(
+            client,
+            client_policy,
+            stage="synthesis",
+            model=SONNET_MODEL,
+            max_tokens=600,
+            system=SYSTEM_PROMPT,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        provider_diagnostics.append(call.diagnostic)
+    except ProviderCallError as exc:
+        provider_diagnostics.append(exc.diagnostic)
         return _degraded_outcome(
             valid_items,
             paper_summaries,
             dimension=dimension,
             topic=topic,
-            fallback_reason="synthesis_parse_error",
-            api_completed=True,
-            error_type=_fallback_reason(exc),
+            fallback_reason="synthesis_api_error",
+            api_completed=False,
+            error_type=exc.source_type,
             synthesis_attempts=1,
+            provider_diagnostics=provider_diagnostics,
         )
+
+    synthesis = _response_text(call.response)
 
     normalized, validation_reason, validation_diagnostics = _validate_synthesis(
         synthesis,
@@ -1031,14 +1093,17 @@ def synthesize_dimension(
             usable_paper_count=len(valid_items),
         ):
             try:
-                repaired_synthesis = _repair_synthesis(
+                repaired_synthesis, repair_diagnostic = _repair_synthesis(
                     client,
+                    client_policy,
                     original_synthesis=normalized,
                     summaries_block=summaries_block,
                     allowed_citations=allowed_citations,
                     diagnostics=validation_diagnostics,
                 )
-            except Exception as exc:
+                provider_diagnostics.append(repair_diagnostic)
+            except ProviderCallError as exc:
+                provider_diagnostics.append(exc.diagnostic)
                 return _degraded_outcome(
                     valid_items,
                     paper_summaries,
@@ -1046,13 +1111,14 @@ def synthesize_dimension(
                     topic=topic,
                     fallback_reason="synthesis_repair_api_error",
                     api_completed=True,
-                    error_type=_fallback_reason(exc),
+                    error_type=exc.source_type,
                     validation_diagnostics=validation_diagnostics,
                     synthesis_stage_status="repair_api_error",
                     synthesis_attempts=2,
                     repair_attempted=True,
                     initial_validation_diagnostics=validation_diagnostics,
                     repair_api_completed=False,
+                    provider_diagnostics=provider_diagnostics,
                 )
 
             repaired_normalized, repair_reason, repair_diagnostics = _validate_synthesis(
@@ -1075,6 +1141,7 @@ def synthesize_dimension(
                     initial_validation_diagnostics=validation_diagnostics,
                     repair_validation_diagnostics=repair_diagnostics,
                     repair_api_completed=True,
+                    provider_diagnostics=provider_diagnostics,
                 )
 
             return {
@@ -1108,6 +1175,7 @@ def synthesize_dimension(
                         "repair_missing_terminal_citation_indexes": [],
                     },
                 },
+                "provider_diagnostics": provider_diagnostics,
             }
 
         return _degraded_outcome(
@@ -1120,6 +1188,7 @@ def synthesize_dimension(
             validation_diagnostics=validation_diagnostics,
             synthesis_attempts=1,
             initial_validation_diagnostics=validation_diagnostics,
+            provider_diagnostics=provider_diagnostics,
         )
 
     warnings = []
@@ -1152,4 +1221,5 @@ def synthesize_dimension(
                 "repair_missing_terminal_citation_indexes": [],
             },
         },
+        "provider_diagnostics": provider_diagnostics,
     }

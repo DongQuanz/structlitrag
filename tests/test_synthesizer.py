@@ -4,8 +4,11 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+import anthropic
+import httpx
 import pytest
 
+from src.application.errors import ClientConfigurationError
 from src.synthesis import synthesizer
 
 
@@ -51,7 +54,9 @@ class _QueuedClient:
 
 class _FailingMessages:
     def create(self, **_kwargs: Any) -> Any:
-        raise OSError("network unavailable")
+        raise anthropic.APIConnectionError(
+            request=httpx.Request("POST", "https://api.anthropic.test/v1/messages")
+        )
 
 
 class _FailingClient:
@@ -323,7 +328,9 @@ def test_extract_per_paper_falls_back_when_client_creation_fails(monkeypatch: An
     monkeypatch.setattr(
         synthesizer,
         "_make_client",
-        lambda: (_ for _ in ()).throw(EnvironmentError("ANTHROPIC_API_KEY not set.")),
+        lambda: (_ for _ in ()).throw(
+            ClientConfigurationError("Anthropic API key is not configured")
+        ),
     )
 
     result = synthesizer.extract_per_paper(
@@ -345,7 +352,7 @@ def test_extract_per_paper_falls_back_when_client_creation_fails(monkeypatch: An
     assert result["paper-1"]["extraction_status"] == "degraded"
     assert result["paper-1"]["generation_mode"] == "local_fallback"
     assert result["paper-1"]["fallback_reason"] == "extraction_failure"
-    assert result["paper-1"]["error_type"] == "OSError"
+    assert result["paper-1"]["error_type"] == "ClientConfigurationError"
 
 
 def test_extract_per_paper_falls_back_when_message_creation_fails(monkeypatch: Any) -> None:
@@ -369,7 +376,7 @@ def test_extract_per_paper_falls_back_when_message_creation_fails(monkeypatch: A
     assert result["paper-1"]["extraction_status"] == "degraded"
     assert result["paper-1"]["generation_mode"] == "local_fallback"
     assert result["paper-1"]["fallback_reason"] == "extraction_failure"
-    assert result["paper-1"]["error_type"] == "OSError"
+    assert result["paper-1"]["error_type"] == "APIConnectionError"
 
 
 def test_synthesize_dimension_calls_sonnet_with_sprint2_prompt(monkeypatch: Any) -> None:
@@ -594,7 +601,7 @@ def test_synthesize_dimension_falls_back_when_message_creation_fails(monkeypatch
     assert result["generation_mode"] == "local_fallback"
     assert result["fallback_reason"] == "synthesis_api_error"
     assert result["contract_compliant"] is False
-    assert result["model_stages"]["synthesis"]["error_type"] == "OSError"
+    assert result["model_stages"]["synthesis"]["error_type"] == "APIConnectionError"
     assert result["validation_failures"] == []
     assert result["observed_word_count"] == 0
     assert "network unavailable" not in json.dumps(result)

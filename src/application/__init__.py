@@ -1,5 +1,24 @@
 """Versioned application contracts for StructLitRAG."""
 
+from .client_policy import (
+    CLIENT_UNSET,
+    EVALUATION_CLIENT_POLICY,
+    INTERACTIVE_CLIENT_POLICY,
+    ClientContext,
+    ClientPolicy,
+    ModelCallResult,
+    build_anthropic_client,
+    call_messages,
+    client_error_context,
+    resolve_client,
+    validate_client_configuration,
+)
+from .errors import (
+    ApplicationErrorRecord,
+    ClientConfigurationError,
+    ProviderCallError,
+    translate_provider_error,
+)
 from .index_manifest import (
     CORPUS_POLICY_VERSION,
     INDEX_MANIFEST_SCHEMA_VERSION,
@@ -34,13 +53,6 @@ from .models import (
     canonical_records_digest,
     identity_digest,
 )
-from .orchestrator import (
-    AnalysisWorkspace,
-    DuplicateAnalysisError,
-    analyze,
-    analyze_all,
-    run_dimension,
-)
 from .progress import ProgressCallback, ProgressEvent, ProgressStage, ProgressState
 from .provenance import (
     PROVENANCE_AVAILABLE,
@@ -53,7 +65,39 @@ from .provenance import (
     validate_retrieval_snapshot,
 )
 
+_ORCHESTRATOR_EXPORTS = {
+    "AnalysisWorkspace",
+    "DuplicateAnalysisError",
+    "analyze",
+    "analyze_all",
+    "run_dimension",
+}
+
+
+def __getattr__(name: str):
+    if name in _ORCHESTRATOR_EXPORTS:
+        from . import orchestrator
+
+        return getattr(orchestrator, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 __all__ = [
+    "CLIENT_UNSET",
+    "EVALUATION_CLIENT_POLICY",
+    "INTERACTIVE_CLIENT_POLICY",
+    "ClientContext",
+    "ClientPolicy",
+    "ModelCallResult",
+    "build_anthropic_client",
+    "call_messages",
+    "client_error_context",
+    "resolve_client",
+    "validate_client_configuration",
+    "ApplicationErrorRecord",
+    "ClientConfigurationError",
+    "ProviderCallError",
+    "translate_provider_error",
     "CORPUS_POLICY_VERSION",
     "INDEX_MANIFEST_SCHEMA_VERSION",
     "IndexBuildConfig",

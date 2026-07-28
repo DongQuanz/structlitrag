@@ -12,6 +12,17 @@ from pathlib import Path
 from threading import Lock
 from typing import Any, Callable, Mapping, Sequence
 
+from src.application.client_policy import (
+    CLIENT_UNSET,
+    EVALUATION_CLIENT_POLICY,
+    INTERACTIVE_CLIENT_POLICY,
+    ClientContext,
+    ClientPolicy,
+    client_error_context,
+    resolve_client,
+    validate_client_configuration,
+)
+from src.application.errors import ClientConfigurationError, ProviderCallError
 from src.application.models import AnalysisRequest, AnalysisRun
 from src.application.progress import (
     ProgressCallback,
@@ -33,7 +44,13 @@ from src.synthesis.synthesizer import (
 )
 
 CANONICAL_DIMENSIONS = ("Problem", "Method", "Dataset", "Results", "Limitations")
-_CLIENT_UNSET = object()
+_CLIENT_UNSET = CLIENT_UNSET
+_PORTABLE_USAGE_FIELDS = (
+    "input_tokens",
+    "output_tokens",
+    "cache_creation_input_tokens",
+    "cache_read_input_tokens",
+)
 
 
 def _prompt_digest(text: str) -> str:
@@ -159,6 +176,7 @@ class _ProgressEmitter:
         state: ProgressState,
         *,
         item_count: int | None = None,
+        diagnostics: tuple[dict[str, Any], ...] = (),
     ) -> None:
         if self._callback is None:
             return
@@ -171,6 +189,7 @@ class _ProgressEmitter:
                 dimension=self._dimension,
                 item_count=item_count,
                 logical_run_key=self._logical_run_key,
+                diagnostics=diagnostics,
             )
         )
 
@@ -179,32 +198,29 @@ def _call_extract(
     chunks: list[dict[str, Any]],
     request: AnalysisRequest | _PipelineRequest,
     retrieval_snapshot: list[dict[str, Any]],
-    client: Any,
+    client_context: ClientContext,
 ) -> dict[str, dict[str, Any]]:
-    kwargs: dict[str, Any] = {"status_callback": None}
-    if client is not _CLIENT_UNSET:
-        kwargs["client"] = client
     return extract_per_paper(
         chunks,
         dimension=request.dimension,
         retrieval_snapshot=retrieval_snapshot,
-        **kwargs,
+        client_policy=client_context.policy,
+        client_context=client_context,
+        status_callback=None,
     )
 
 
 def _call_synthesis(
     paper_summaries: dict[str, dict[str, Any]],
     request: AnalysisRequest | _PipelineRequest,
-    client: Any,
+    client_context: ClientContext,
 ) -> dict[str, Any]:
-    kwargs: dict[str, Any] = {}
-    if client is not _CLIENT_UNSET:
-        kwargs["client"] = client
     return synthesize_dimension(
         paper_summaries,
         dimension=request.dimension,
         topic=request.topic,
-        **kwargs,
+        client_policy=client_context.policy,
+        client_context=client_context,
     )
 
 
@@ -229,12 +245,69 @@ def _build_sprint2_result(
     return result
 
 
+def _extraction_provider_diagnostics(
+    paper_summaries: Mapping[str, Mapping[str, Any]],
+) -> tuple[dict[str, Any], ...]:
+    diagnostics: list[dict[str, Any]] = []
+    for paper_id, summary in paper_summaries.items():
+        diagnostic = summary.get("provider_diagnostic")
+        if isinstance(diagnostic, Mapping):
+            copied = dict(diagnostic)
+            copied["paper_id"] = paper_id
+            diagnostics.append(copied)
+    return tuple(diagnostics)
+
+
+def _synthesis_provider_diagnostics(
+    synthesis_outcome: Mapping[str, Any],
+) -> tuple[dict[str, Any], ...]:
+    values = synthesis_outcome.get("provider_diagnostics")
+    if not isinstance(values, list):
+        return ()
+    return tuple(dict(value) for value in values if isinstance(value, Mapping))
+
+
+def _usage_from_provider_diagnostics(
+    extraction_diagnostics: Sequence[Mapping[str, Any]],
+    synthesis_diagnostics: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    model_calls: list[dict[str, Any]] = []
+    for diagnostic in (*extraction_diagnostics, *synthesis_diagnostics):
+        stage = diagnostic.get("stage")
+        if not isinstance(stage, str) or not stage:
+            continue
+        usage = diagnostic.get("usage")
+        if not isinstance(usage, Mapping):
+            continue
+        captured = {
+            field_name: value
+            for field_name in _PORTABLE_USAGE_FIELDS
+            if (
+                isinstance((value := usage.get(field_name)), int)
+                and not isinstance(value, bool)
+                and value >= 0
+            )
+        }
+        if not captured:
+            continue
+        call_usage: dict[str, Any] = {
+            "stage": stage,
+            **captured,
+        }
+        paper_id = diagnostic.get("paper_id")
+        if isinstance(paper_id, str) and paper_id:
+            call_usage["paper_id"] = paper_id
+        model_calls.append(call_usage)
+    return {"model_calls": model_calls} if model_calls else {}
+
+
 def _execute_pipeline(
     request: AnalysisRequest | _PipelineRequest,
     *,
     index_dir: str | Path,
     chunks_path: str | Path,
-    client: Any,
+    client_context: ClientContext,
+    client_policy_id: str,
     emitter: _ProgressEmitter,
 ) -> dict[str, Any]:
     emitter.emit("retrieval", "started")
@@ -259,27 +332,45 @@ def _execute_pipeline(
             chunks,
             request,
             retrieval_snapshot,
-            client,
+            client_context,
         )
     except Exception:
         emitter.emit("extraction", "failed")
         raise
-    emitter.emit("extraction", "completed", item_count=len(paper_summaries))
+    extraction_diagnostics = _extraction_provider_diagnostics(paper_summaries)
+    emitter.emit(
+        "extraction",
+        "completed",
+        item_count=len(paper_summaries),
+        diagnostics=extraction_diagnostics,
+    )
 
     emitter.emit("synthesis", "started")
     try:
-        synthesis_outcome = _call_synthesis(paper_summaries, request, client)
+        synthesis_outcome = _call_synthesis(paper_summaries, request, client_context)
     except Exception:
         emitter.emit("synthesis", "failed")
         raise
-    emitter.emit("synthesis", "completed", item_count=1)
+    synthesis_diagnostics = _synthesis_provider_diagnostics(synthesis_outcome)
+    emitter.emit(
+        "synthesis",
+        "completed",
+        item_count=1,
+        diagnostics=synthesis_diagnostics,
+    )
 
-    return _build_sprint2_result(
+    result = _build_sprint2_result(
         request,
         retrieval_snapshot,
         paper_summaries,
         synthesis_outcome,
     )
+    result["client_policy_id"] = client_policy_id
+    result["usage"] = _usage_from_provider_diagnostics(
+        extraction_diagnostics,
+        synthesis_diagnostics,
+    )
+    return result
 
 
 def run_dimension(
@@ -292,6 +383,9 @@ def run_dimension(
     search_k: int = DEFAULT_SEARCH_K,
     client: Any = _CLIENT_UNSET,
     progress_callback: ProgressCallback | None = None,
+    client_policy: ClientPolicy = INTERACTIVE_CLIENT_POLICY,
+    api_key: str | None = None,
+    client_factory: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
     """Run the shared Sprint 2 pipeline without constructing persistent identity.
 
@@ -310,11 +404,19 @@ def run_dimension(
         dimension=dimension,
         logical_run_key=None,
     )
+    client_context = resolve_client(
+        client_policy,
+        client=client,
+        api_key=api_key,
+        client_factory=client_factory,
+    )
+    client_context = _preflight_client_context(client_context)
     return _execute_pipeline(
         request,
         index_dir=index_dir,
         chunks_path=chunks_path,
-        client=client,
+        client_context=client_context,
+        client_policy_id=client_policy.policy_id,
         emitter=emitter,
     )
 
@@ -328,11 +430,78 @@ def _run_id(logical_run_key: str, started_at: str) -> str:
     return f"{logical_run_key[:12]}-{timestamp}-{secrets.token_hex(4)}"
 
 
+def _policy_for_id(policy_id: str) -> ClientPolicy | None:
+    for policy in (EVALUATION_CLIENT_POLICY, INTERACTIVE_CLIENT_POLICY):
+        if policy.policy_id == policy_id:
+            return policy
+    return None
+
+
+def _preflight_client_context(context: ClientContext) -> ClientContext:
+    """Reject safe configuration failures before retrieval or reservation."""
+    if context.error is not None:
+        if context.error.category != "configuration":
+            return context
+        raise ProviderCallError(
+            context.error,
+            dict(context.error_diagnostic or {}),
+            source_type=context.source_type or "ClientConfigurationError",
+        )
+
+    try:
+        validate_client_configuration(context.client, context.policy)
+    except ClientConfigurationError as exc:
+        failed_context = client_error_context(context.policy, exc, latency_ms=0)
+        raise ProviderCallError(
+            failed_context.error,
+            dict(failed_context.error_diagnostic or {}),
+            source_type=failed_context.source_type or type(exc).__name__,
+        ) from None
+    return context
+
+
+def _analysis_client_context(
+    workspace: AnalysisWorkspace,
+    *,
+    client: Any,
+    client_policy: ClientPolicy | None,
+    api_key: str | None,
+    client_factory: Callable[..., Any] | None,
+) -> ClientContext:
+    if isinstance(client, ClientContext):
+        if client.policy.policy_id != workspace.client_policy_id:
+            raise ValueError("client context policy does not match workspace client_policy_id")
+        if client_policy is not None and client_policy.policy_id != client.policy.policy_id:
+            raise ValueError("client context does not match client_policy")
+        return _preflight_client_context(client)
+
+    policy = client_policy
+    if policy is None:
+        policy = _policy_for_id(workspace.client_policy_id)
+    if policy is None:
+        raise ValueError("workspace client_policy_id is not a supported client policy")
+    if workspace.client_policy_id != policy.policy_id:
+        raise ValueError("workspace client_policy_id does not match client_policy")
+    context = resolve_client(
+        policy,
+        client=client,
+        api_key=api_key,
+        client_factory=client_factory,
+    )
+    if context.policy.policy_id != workspace.client_policy_id:
+        raise ValueError("resolved client policy does not match workspace client_policy_id")
+    return _preflight_client_context(context)
+
+
 def analyze(
     request: AnalysisRequest,
     workspace: AnalysisWorkspace,
-    client: Any,
+    client: Any = _CLIENT_UNSET,
     progress_callback: ProgressCallback | None = None,
+    *,
+    client_policy: ClientPolicy | None = None,
+    api_key: str | None = None,
+    client_factory: Callable[..., Any] | None = None,
 ) -> AnalysisRun:
     """Run and independently persist one dimension as an :class:`AnalysisRun`."""
 
@@ -345,13 +514,21 @@ def analyze(
     if request.index_id != workspace.index_id:
         raise ValueError("request index_id does not match workspace")
 
+    client_context = _analysis_client_context(
+        workspace,
+        client=client,
+        client_policy=client_policy,
+        api_key=api_key,
+        client_factory=client_factory,
+    )
+    resolved_client_policy_id = client_context.policy.policy_id
     logical_run_key = AnalysisRun.compute_logical_run_key(
         request_id=request.request_id,
         software_commit=workspace.software_commit,
         haiku_model=workspace.haiku_model,
         sonnet_model=workspace.sonnet_model,
         prompt_hashes=workspace.prompt_hashes,
-        client_policy_id=workspace.client_policy_id,
+        client_policy_id=resolved_client_policy_id,
     )
     started_at = _utc_now()
     run_id = _run_id(logical_run_key, started_at)
@@ -368,7 +545,8 @@ def analyze(
             request,
             index_dir=workspace.index_dir,
             chunks_path=workspace.chunks_path,
-            client=client,
+            client_context=client_context,
+            client_policy_id=resolved_client_policy_id,
             emitter=emitter,
         )
         completed_at = _utc_now()
@@ -386,11 +564,16 @@ def analyze(
                 haiku_model=workspace.haiku_model,
                 sonnet_model=workspace.sonnet_model,
                 prompt_hashes=workspace.prompt_hashes,
-                client_policy_id=workspace.client_policy_id,
+                client_policy_id=resolved_client_policy_id,
                 retrieval_policy_version=request.retrieval_policy_version,
                 extraction_policy_version=request.extraction_policy_version,
                 synthesis_policy_version=request.synthesis_policy_version,
                 search_k=request.search_k,
+                usage=(
+                    dict(sprint2_result["usage"])
+                    if isinstance(sprint2_result.get("usage"), Mapping)
+                    else {}
+                ),
                 latency_ms=latency_ms,
                 run_id=run_id,
             )
@@ -424,9 +607,12 @@ def _request_for_dimension(
 def analyze_all(
     request: AnalysisRequest,
     workspace: AnalysisWorkspace,
-    client: Any,
+    client: Any = _CLIENT_UNSET,
     progress_callback: ProgressCallback | None = None,
     *,
+    client_policy: ClientPolicy | None = None,
+    api_key: str | None = None,
+    client_factory: Callable[..., Any] | None = None,
     dimensions: Sequence[str] = CANONICAL_DIMENSIONS,
 ) -> tuple[AnalysisRun, ...]:
     """Run dimensions in order; each completed run is persisted before the next."""
@@ -435,6 +621,13 @@ def analyze_all(
     if normalized_dimensions != CANONICAL_DIMENSIONS:
         raise ValueError("dimensions must be the five canonical dimensions in order")
 
+    client_context = _analysis_client_context(
+        workspace,
+        client=client,
+        client_policy=client_policy,
+        api_key=api_key,
+        client_factory=client_factory,
+    )
     completed: list[AnalysisRun] = []
     total = len(normalized_dimensions)
     for index, dimension in enumerate(normalized_dimensions, start=1):
@@ -458,8 +651,9 @@ def analyze_all(
             analyze(
                 _request_for_dimension(request, dimension),
                 workspace,
-                client,
+                client_context,
                 progress_callback=dimension_callback,
+                client_policy=client_context.policy,
             )
         )
     return tuple(completed)

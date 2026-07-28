@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from src.application.client_policy import EVALUATION_CLIENT_POLICY
 from src.application.models import AnalysisRequest
 from src.application.orchestrator import (
     CANONICAL_DIMENSIONS,
@@ -19,7 +21,7 @@ from src.application.progress import ProgressEvent
 
 CORPUS_ID = "a" * 64
 INDEX_ID = "b" * 64
-CLIENT_POLICY_ID = "c" * 64
+CLIENT_POLICY_ID = EVALUATION_CLIENT_POLICY.policy_id
 SOFTWARE_COMMIT = "a43e1a9dcefab3f496e730df94016b059578a09a"
 PROMPT_HASHES = {
     "extraction": "d" * 64,
@@ -174,7 +176,11 @@ def _install_pipeline(
     from src.application import orchestrator
 
     calls: list[str] = []
-    injected_client = object()
+    injected_client = SimpleNamespace(
+        messages=SimpleNamespace(
+            create=lambda **_kwargs: pytest.fail("patched pipeline must not make a model request")
+        )
+    )
 
     def fake_retrieve(**kwargs: Any) -> list[dict[str, Any]]:
         dimension = str(kwargs["dimension"])
@@ -188,12 +194,14 @@ def _install_pipeline(
         *,
         dimension: str,
         retrieval_snapshot: list[dict[str, Any]],
-        client: Any,
+        client_policy: Any,
+        client_context: Any,
         status_callback: Any,
     ) -> dict[str, dict[str, Any]]:
         calls.append(f"extract:{dimension}")
         assert retrieval_snapshot
-        assert client is injected_client
+        assert client_context.client is injected_client
+        assert client_context.policy is client_policy
         assert status_callback is None
         return _paper_summaries(chunks)
 
@@ -202,11 +210,13 @@ def _install_pipeline(
         *,
         dimension: str,
         topic: str,
-        client: Any,
+        client_policy: Any,
+        client_context: Any,
     ) -> dict[str, Any]:
         calls.append(f"synthesize:{dimension}")
         assert topic == "vision transformer"
-        assert client is injected_client
+        assert client_context.client is injected_client
+        assert client_context.policy is client_policy
         return _outcome(paper_summaries, status=outcome_status)
 
     monkeypatch.setattr(orchestrator, "retrieve", fake_retrieve)
