@@ -21,12 +21,19 @@
 
 **StructLitRAG** is a specialized RAG pipeline for academic literature synthesis. Unlike open-ended Q&A tools (Elicit, Consensus, Perplexity), StructLitRAG enforces a structured analytical framework: every paper is decomposed and synthesized along **five fixed research dimensions** — *Problem · Method · Dataset · Results · Limitations*.
 
-The output is twofold:
+The target product output is twofold:
 
 1. A **Literature Matrix** — a paper × dimension table that visualizes an entire corpus at a glance.
 2. A **Related Work draft** — academic prose ready to export as Markdown, IEEE, or APA format, with BibTeX references.
 
 The system is built from scratch (no LangChain or LlamaIndex) to maintain full transparency over each pipeline stage, and runs entirely on CPU with a local FAISS index.
+
+> **Current status (2026-07-29):** ingestion, FAISS retrieval, single-dimension
+> synthesis, application contracts, and the programmatic Literature Matrix core are
+> implemented. Streamlit integration, export, and Sprint 4 evaluation are not
+> implemented yet.
+> See [docs/project_status.md](docs/project_status.md) for verification evidence
+> and remaining work.
 
 ### Why StructLitRAG?
 
@@ -88,7 +95,7 @@ ingest → chunk → index → retrieve → synthesize
 └─────────────────────────────────────────────────────────────────┘
                                               │
 ┌─────────────────────────────────────────────▼───────────────────┐
-│                         OUTPUT (Sprint 3)                       │
+│                    PLANNED OUTPUT (Sprint 3)                   │
 ├─────────────────────────────────────────────────────────────────┤
 │   Literature Matrix  ·  Related Work Draft  ·  BibTeX           │
 │                       (Streamlit UI)                            │
@@ -97,15 +104,23 @@ ingest → chunk → index → retrieve → synthesize
 
 ---
 
-## Key Features
+## Current capabilities
 
-- **Dimension-aware synthesis** — Five fixed research dimensions ensure structured, comparable output across papers.
-- **Literature Matrix** — Tabular paper × dimension overview for instant corpus visualization.
-- **Dual-model cost optimization** — Claude Haiku for extraction, Claude Sonnet for synthesis (~$0.48/run on 50 papers).
-- **Local and private** — FAISS index runs on CPU locally; user controls their own API key.
-- **Publication-ready export** — Markdown, IEEE, APA formats with auto-generated BibTeX.
-- **Ablation-ready** — Built-in support for comparing chunk size, overlap, top-K, and embedding model.
-- **Built from scratch** — No LangChain or LlamaIndex dependency; every component is transparent and modifiable.
+- **arXiv ingestion** — Search, download, parse, and chunk text-based papers.
+- **Local FAISS retrieval** — MiniLM embeddings and five dimension-aware query templates.
+- **Validated synthesis** — Claude Haiku extraction and Claude Sonnet synthesis with
+  citation/format checks, one bounded repair, and an explicit degraded fallback.
+- **Structured provenance** — Versioned corpus, request, run, and workspace contracts.
+- **Literature Matrix core** — Deterministic, JSON-safe paper-by-dimension aggregation
+  with explicit usable, unavailable, not-run, partial, and degraded states.
+- **Built from scratch** — No LangChain or LlamaIndex dependency.
+
+## Planned capabilities
+
+- Application orchestration across all five dimensions.
+- Connected Streamlit display for the Literature Matrix.
+- Markdown/IEEE Related Work and BibTeX export.
+- BERTScore/human evaluation, ablation, and hosted deployment.
 
 ---
 
@@ -118,7 +133,7 @@ ingest → chunk → index → retrieve → synthesize
 | Storage | 3 GB free | 5 GB |
 | GPU | Not required | Not required |
 | OS | Linux / macOS / Windows (WSL2) | Linux or macOS |
-| Anthropic API Key | Required (~$15 credit) | — |
+| Anthropic API Key | Required only for live Claude synthesis | — |
 
 ---
 
@@ -144,10 +159,10 @@ python src/retrieval/indexer.py --chunks data/chunks/chunks.json --output data/i
 
 # Step 3: retrieve and synthesize one research dimension
 python query.py --topic "vision transformer" --dimension Method --top-k 5
-
-# Or launch the web UI
-streamlit run app.py
 ```
+
+The CLI is the supported end-to-end interface. The Streamlit file is currently a
+non-functional Sprint 1 skeleton, not an alternative production workflow.
 
 ---
 
@@ -174,19 +189,8 @@ source .venv/bin/activate           # Linux / macOS
 pip install -r requirements.txt
 ```
 
-**`requirements.txt`**
-
-```
-arxiv>=2.1.0
-pymupdf>=1.23
-tiktoken>=0.7
-sentence-transformers>=2.7
-faiss-cpu>=1.8
-anthropic>=0.30
-bert-score>=0.3
-streamlit>=1.35
-numpy>=1.26
-```
+`requirements.txt` is the authoritative dependency list. Use
+`requirements-dev.txt` in addition when running coverage or development tooling.
 
 ### 4. Configure your API key
 
@@ -284,20 +288,23 @@ degradation warning to `stderr`, leaving the saved JSON machine-readable.
 
 > Note: `src/retrieval/retriever.py` is an internal module used by `query.py`; it is not intended to be run directly from the CLI.
 
-### Step 4 — Launch the web UI
+### Streamlit skeleton preview
 
 ```bash
-streamlit run app.py
+streamlit run app/streamlit_app.py
 ```
 
 Open your browser at `http://localhost:8501`.
 
-| Page | Function |
+This command opens the existing UI skeleton only. It does not run ingestion, retrieval,
+the Literature Matrix, or export. Those integrations belong to Sprint 3.
+
+| Page | Current behavior |
 |---|---|
-| 🔍 **Search & Ingest** | Enter keyword and paper count; pipeline runs automatically |
-| 📊 **Literature Matrix** | Browse the paper × dimension table |
-| 📄 **Export** | Download Related Work draft (Markdown / IEEE) and BibTeX |
-| ⚙️ **Settings** | Configure API key, chunk size, overlap, top-K |
+| 🔍 **Search & Ingest** | Validates the form and displays a placeholder |
+| 📊 **Literature Matrix** | Displays mock data only |
+| 📄 **Export** | Disabled placeholder |
+| ⚙️ **Settings** | Stores settings in session state only |
 
 ---
 
@@ -307,58 +314,62 @@ Open your browser at `http://localhost:8501`.
 StructLitRAG/
 ├── ingest.py                       # CLI entry point — ingestion pipeline
 ├── query.py                        # CLI entry point — retrieval and synthesis
-├── app.py                          # Streamlit web application
+├── app/
+│   └── streamlit_app.py            # Sprint 1 UI skeleton (not connected)
 ├── requirements.txt
+├── requirements-dev.txt
 ├── README.md
-├── LICENSE
 │
 ├── src/
+│   ├── application/
+│   │   └── models.py               # Versioned corpus/run/workspace contracts
 │   ├── ingestion/
 │   │   ├── arxiv_search.py         # arXiv API client
-│   │   └── pdf_downloader.py       # PDF download with local cache
-│   ├── processing/
-│   │   ├── pdf_parser.py           # PyMuPDF text extraction
+│   │   ├── pdf_downloader.py       # PDF download with local cache
+│   │   └── pdf_parser.py           # PyMuPDF text extraction
+│   ├── indexing/
 │   │   └── chunker.py              # Token-based chunker (tiktoken)
 │   ├── retrieval/
 │   │   ├── indexer.py              # FAISS index builder
 │   │   └── retriever.py            # Dimension-aware retrieval
-│   └── synthesis/
-│       └── synthesizer.py          # Claude Haiku + Sonnet integration
+│   ├── synthesis/
+│   │   └── synthesizer.py          # Claude Haiku + Sonnet integration
+│   ├── output/                      # Matrix core; exporter is a placeholder
+│   └── evaluation/                  # Sprint 4 placeholders
 │
 ├── data/                           # All generated artifacts (gitignored)
-│   ├── pdfs/                       # Downloaded PDFs
+│   ├── cache/                      # Downloaded PDFs
 │   ├── chunks/chunks.json          # Tokenized chunks with metadata
 │   ├── index/                      # FAISS index + metadata
 │   └── synthesis/                  # Synthesis output JSON
 │
-├── tests/                          # Unit and integration tests
-│   ├── test_arxiv_search.py
-│   ├── test_chunker.py
-│   └── test_retriever.py
-│
-└── eval/                           # Evaluation framework
-    ├── benchmark.json              # 20 Q&A pairs with expected answers
-    ├── eval_bertscore.py           # Automated BERTScore evaluation
-    └── human_eval_rubric.md        # Human evaluation guidelines
+├── benchmark/
+│   ├── questions.json              # Current 10-question draft
+│   └── reference_answers.json      # Empty placeholder
+├── docs/                           # Status and completed research notes
+├── notebooks/                      # Calibration plus ablation placeholder
+└── tests/                          # Unit tests and Sprint 2 integration log
 ```
 
 ---
 
 ## Data Schema
 
-Each chunk in `chunks.json` contains exactly **9 required keys**:
+Each chunk in `chunks.json` contains the original nine fields plus the implemented
+`char_offset` traceability field:
 
 ```json
 {
   "chunk_id":     "2010.11929_chunk_003",
   "paper_id":     "2010.11929",
   "title":        "An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale",
-  "authors":      "Dosovitskiy, A., Beyer, L., Kolesnikov, A., ...",
+  "authors":      ["Dosovitskiy, A.", "Beyer, L.", "Kolesnikov, A."],
   "year":         2021,
   "chunk_index":  3,
   "total_chunks": 47,
   "text":         "We split an image into fixed-size patches, linearly embed each...",
-  "token_count":  498
+  "token_count":  498,
+  "char_offset":  18432
 }
 ```
 
@@ -384,17 +395,17 @@ This dimension-aware retrieval — together with the structured synthesis output
 
 ## 🧪 Evaluation
 
-### Automated — BERTScore
+Sprint 4 evaluation is not executable yet. The repository currently contains:
 
-```bash
-python eval/eval_bertscore.py \
-    --synthesis data/synthesis/ \
-    --benchmark eval/benchmark.json
-```
+- a completed BERTScore calibration notebook and
+  [calibration note](docs/bertscore_calibration.md);
+- a 10-question benchmark draft with inline reference answers;
+- placeholder BERTScore, human-evaluation, and ablation modules.
 
-Reports BERTScore Precision, Recall, and F1 against expert-written reference answers on a 20-question benchmark. Target: **F1 ≥ 0.85**.
+The planned 20-question benchmark and automated evaluation command must not be treated
+as available functionality.
 
-### Human Evaluation Rubric
+### Planned human evaluation rubric
 
 | Criterion | Question | Scale |
 |---|---|---|
@@ -402,7 +413,7 @@ Reports BERTScore Precision, Recall, and F1 against expert-written reference ans
 | **Answer Relevancy** | Does the output address the queried dimension correctly? | 0–2 |
 | **Citation Accuracy** | Are paper citations correct in name and year? | 0–2 |
 
-### Ablation Study
+### Planned ablation study
 
 The evaluation framework supports controlled experiments across four variables:
 
@@ -417,7 +428,11 @@ The evaluation framework supports controlled experiments across four variables:
 
 ---
 
-## API Cost Estimation
+## Planning cost estimate
+
+The following is a project-planning estimate, not a measured guarantee. The recorded R3
+prompt-refinement run and its observed cost are documented separately in
+[docs/r3_prompt_refinement_pr_comment.md](docs/r3_prompt_refinement_pr_comment.md).
 
 Per full pipeline run on 50 papers with 5 synthesis queries:
 
@@ -438,17 +453,27 @@ Verify current pricing at the [Anthropic API documentation](https://docs.claude.
 - **arXiv-only scope.** Papers behind paywalls (Springer, ACM, IEEE Xplore) are not supported. This is a deliberate design decision documented in the project proposal.
 - **Scanned PDFs are skipped.** Image-based PDFs cannot be text-extracted; they are logged and excluded. OCR support is out of scope.
 - **Two-column layouts.** PyMuPDF generally handles these well, but reading order may be incorrect for unusually complex layouts.
-- **Stateless CLI queries.** Each `query.py` invocation is independent; multi-turn follow-up is only available through the Streamlit UI's session state.
+- **Stateless CLI queries.** Each `query.py` invocation is independent; multi-turn
+  follow-up is not implemented.
+- **UI and export are not connected.** The current Streamlit app is a mock skeleton.
 - **English-only.** The synthesis pipeline and BERTScore evaluation assume English-language papers.
 
 ---
 
 ## Roadmap
 
-- [x] **Sprint 1** — Data ingestion pipeline (arXiv → chunks.json)
+- [x] **Sprint 1 implementation** — Ingestion pipeline merged; committed Sprint 1
+  end-to-end acceptance evidence is still incomplete
 - [x] **Sprint 2** — RAG core (FAISS index + dimension retrieval + Claude synthesis)
-- [ ] **Sprint 3** — Streamlit UI + Literature Matrix + IEEE/BibTeX export
-- [ ] **Sprint 4** — Ablation study + BERTScore evaluation + paper draft + HuggingFace Spaces deployment
+- [ ] **Sprint 3** — Application contracts and Literature Matrix core complete;
+  orchestration, UI, and IEEE/BibTeX export remain
+- [ ] **Sprint 4** — Calibration and benchmark draft exist; executable evaluation,
+  ablation, paper, and deployment remain
+
+See [docs/project_status.md](docs/project_status.md) for the evidence-backed status and
+[docs/next_work_packages.md](docs/next_work_packages.md) for the current execution
+queue. The detailed Sprint 3 contract is maintained in the parent course workspace as
+`markdown/Sprint3.md` and is intentionally not duplicated in this repository.
 
 ---
 
