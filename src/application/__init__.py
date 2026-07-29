@@ -67,6 +67,7 @@ from .provenance import (
 
 _ORCHESTRATOR_EXPORTS = {
     "AnalysisWorkspace",
+    "CompletedRerunAuthorization",
     "DuplicateAnalysisError",
     "analyze",
     "analyze_all",
@@ -127,6 +128,7 @@ __all__ = [
     "canonical_records_digest",
     "identity_digest",
     "AnalysisWorkspace",
+    "CompletedRerunAuthorization",
     "DuplicateAnalysisError",
     "analyze",
     "analyze_all",

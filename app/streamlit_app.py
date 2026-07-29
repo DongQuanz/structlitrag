@@ -2,6 +2,8 @@
 
 import streamlit as st
 
+import app.analysis as analysis
+from app.components.analysis_controls import render_analysis_controls
 from app.components.corpus_panel import render_corpus_panel
 from app.components.index_panel import render_index_panel
 from app.components.status import render_workspace_status
@@ -15,7 +17,14 @@ from app.readiness import (
     inspect_fixed_local_readiness,
     readiness_operation_failed,
 )
-from app.runtime_cache import cache_index_handle, clear_readiness_resource_cache
+from app.runtime_cache import (
+    cache_analysis_workspace,
+    cache_index_handle,
+    clear_analysis_resource_cache,
+    clear_readiness_resource_cache,
+    get_cached_analysis_workspace,
+    get_cached_index_handle,
+)
 from src.dimensions import CANONICAL_DIMENSIONS
 
 st.set_page_config(
@@ -33,6 +42,7 @@ with st.sidebar:
     st.divider()
     if st.button("Reset workspace", type="secondary", use_container_width=True):
         clear_readiness_resource_cache()
+        clear_analysis_resource_cache()
         reset_workspace_state(st.session_state)
         st.rerun()
     load_requested = st.button(
@@ -101,3 +111,49 @@ else:
         "Analysis remains unavailable until an explicit inspection yields a compatible "
         "validated index."
     )
+
+control_intent = render_analysis_controls(workspace)
+current_pending_plan = workspace["analysis"]["pending_plan"]
+if control_intent.prepare_scope is not None:
+    with st.spinner("Preparing exact analysis identities and conservative call bounds…"):
+        try:
+            analysis.prepare_analysis_plan(
+                workspace,
+                scope=control_intent.prepare_scope,
+                topic=control_intent.topic,
+                dimension=control_intent.dimension,
+                top_k=control_intent.top_k,
+                get_index_handle=get_cached_index_handle,
+            )
+        except Exception:
+            analysis.analysis_operation_failed(workspace, "prepare")
+    st.rerun()
+elif control_intent.confirm_requested:
+    prepared_scope = (
+        current_pending_plan.get("scope")
+        if isinstance(current_pending_plan, dict)
+        else analysis.SCOPE_ONE
+    )
+    with st.spinner("Running the explicitly confirmed analysis…"):
+        try:
+            analysis.execute_prepared_plan(
+                workspace,
+                scope=prepared_scope,
+                topic=control_intent.topic,
+                dimension=control_intent.dimension,
+                top_k=control_intent.top_k,
+                get_index_handle=get_cached_index_handle,
+                get_cached_workspace=get_cached_analysis_workspace,
+                cache_workspace=cache_analysis_workspace,
+            )
+        except Exception:
+            analysis.analysis_operation_failed(workspace, "execute")
+    st.rerun()
+elif current_pending_plan is not None and not analysis.pending_plan_matches_controls(
+    workspace,
+    topic=control_intent.topic,
+    dimension=control_intent.dimension,
+    top_k=control_intent.top_k,
+):
+    analysis.invalidate_pending_plan(workspace)
+    st.rerun()

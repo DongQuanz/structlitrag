@@ -206,6 +206,11 @@ def _contains_local_path(value: str) -> bool:
     )
 
 
+def is_path_safe_text(value: str) -> bool:
+    """Return whether text contains no embedded absolute local path or file URI."""
+    return isinstance(value, str) and not _contains_local_path(value)
+
+
 def _safe_display_text(value: Any, *, limit: int = 240) -> str | None:
     if not isinstance(value, str):
         return None

@@ -9,7 +9,7 @@ from copy import deepcopy
 from typing import Any
 
 WORKSPACE_SESSION_KEY = "workspace"
-WORKSPACE_SHELL_SCHEMA_VERSION = 2
+WORKSPACE_SHELL_SCHEMA_VERSION = 3
 
 _LEGACY_SESSION_KEYS = (
     "api_key",
@@ -75,6 +75,12 @@ _INITIAL_WORKSPACE_STATE = {
         "run_ids": [],
         "message": None,
     },
+    "analysis": {
+        "pending_plan": None,
+        "active_plan": None,
+        "progress": [],
+        "runs": [],
+    },
 }
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -83,6 +89,18 @@ _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 def new_workspace_state() -> dict[str, Any]:
     """Return detached JSON-safe state containing identities, never runtime handles."""
     return deepcopy(_INITIAL_WORKSPACE_STATE)
+
+
+def validate_workspace_state(workspace: Mapping[str, Any]) -> None:
+    """Require the complete workspace to remain strict portable JSON."""
+    if not isinstance(workspace, Mapping):
+        raise TypeError("workspace state must be a mapping")
+    json.dumps(
+        dict(workspace),
+        ensure_ascii=False,
+        allow_nan=False,
+        sort_keys=True,
+    )
 
 
 def _remove_legacy_state(session_state: MutableMapping[str, Any]) -> None:
@@ -128,6 +146,11 @@ def apply_readiness_patch(
     if not all(isinstance(value, dict) for value in (corpus, index, readiness, operation)):
         raise TypeError("readiness patch records must be dictionaries")
 
+    previous_identity = (
+        workspace.get("corpus_id"),
+        workspace.get("index_id"),
+        workspace.get("index_generation"),
+    )
     corpus_id = corpus.get("corpus_id")
     index_id = index.get("index_id")
     generation = index.get("generation")
@@ -155,6 +178,13 @@ def apply_readiness_patch(
     workspace["index"] = index
     workspace["readiness"] = readiness
     workspace["operation"] = operation
+    analysis = workspace.get("analysis")
+    current_identity = (corpus_id, index_id, generation)
+    if isinstance(analysis, dict) and (current_identity != previous_identity or not eligible):
+        analysis["pending_plan"] = None
+        analysis["active_plan"] = None
+        analysis["progress"] = []
+    validate_workspace_state(workspace)
     return workspace
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import secrets
 import time
 import unicodedata
@@ -75,6 +76,34 @@ class DuplicateAnalysisError(ValueError):
         super().__init__(f"analysis run already exists: {logical_run_key}")
 
 
+_LOGICAL_RUN_KEY_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+class CompletedRerunAuthorization:
+    """One-shot runtime authorization for exact completed logical run keys."""
+
+    __slots__ = ("_lock", "_remaining_logical_run_keys")
+
+    def __init__(self, logical_run_keys: Sequence[str]) -> None:
+        keys = frozenset(logical_run_keys)
+        if not keys:
+            raise ValueError("completed rerun authorization requires at least one key")
+        if any(
+            not isinstance(key, str) or _LOGICAL_RUN_KEY_RE.fullmatch(key) is None for key in keys
+        ):
+            raise ValueError("completed rerun authorization keys must be SHA-256 identities")
+        self._remaining_logical_run_keys = set(keys)
+        self._lock = Lock()
+
+    def consume(self, logical_run_key: str) -> bool:
+        """Consume authorization for exactly one completed-key reservation."""
+        with self._lock:
+            if logical_run_key not in self._remaining_logical_run_keys:
+                return False
+            self._remaining_logical_run_keys.remove(logical_run_key)
+            return True
+
+
 @dataclass
 class AnalysisWorkspace:
     """Runtime-only workspace handles and stable run metadata.
@@ -104,6 +133,12 @@ class AnalysisWorkspace:
         repr=False,
         compare=False,
     )
+    _active_completed_rerun_keys: set[str] = field(
+        default_factory=set,
+        init=False,
+        repr=False,
+        compare=False,
+    )
     _state_lock: Any = field(
         default_factory=Lock,
         init=False,
@@ -121,22 +156,34 @@ class AnalysisWorkspace:
         with self._state_lock:
             return self._existing_run_unlocked(logical_run_key)
 
-    def reserve(self, logical_run_key: str) -> None:
+    def reserve(
+        self,
+        logical_run_key: str,
+        *,
+        completed_rerun_authorization: CompletedRerunAuthorization | None = None,
+    ) -> None:
         with self._state_lock:
-            if (
-                self._existing_run_unlocked(logical_run_key) is not None
-                or logical_run_key in self._active_logical_run_keys
+            if logical_run_key in self._active_logical_run_keys:
+                raise DuplicateAnalysisError(logical_run_key)
+            completed = self._existing_run_unlocked(logical_run_key) is not None
+            if completed and (
+                completed_rerun_authorization is None
+                or not completed_rerun_authorization.consume(logical_run_key)
             ):
                 raise DuplicateAnalysisError(logical_run_key)
             self._active_logical_run_keys.add(logical_run_key)
+            if completed:
+                self._active_completed_rerun_keys.add(logical_run_key)
 
     def release(self, logical_run_key: str) -> None:
         with self._state_lock:
             self._active_logical_run_keys.discard(logical_run_key)
+            self._active_completed_rerun_keys.discard(logical_run_key)
 
     def persist(self, run: AnalysisRun) -> None:
         with self._state_lock:
-            if self._existing_run_unlocked(run.logical_run_key) is not None:
+            completed_rerun = run.logical_run_key in self._active_completed_rerun_keys
+            if self._existing_run_unlocked(run.logical_run_key) is not None and not completed_rerun:
                 raise DuplicateAnalysisError(run.logical_run_key)
 
         persist_callback = self.persist_callback
@@ -144,7 +191,7 @@ class AnalysisWorkspace:
             persist_callback(run)
 
         with self._state_lock:
-            if self._existing_run_unlocked(run.logical_run_key) is not None:
+            if self._existing_run_unlocked(run.logical_run_key) is not None and not completed_rerun:
                 raise DuplicateAnalysisError(run.logical_run_key)
             self.analysis_runs.append(run)
 
@@ -502,6 +549,7 @@ def analyze(
     client_policy: ClientPolicy | None = None,
     api_key: str | None = None,
     client_factory: Callable[..., Any] | None = None,
+    completed_rerun_authorization: CompletedRerunAuthorization | None = None,
 ) -> AnalysisRun:
     """Run and independently persist one dimension as an :class:`AnalysisRun`."""
 
@@ -532,7 +580,10 @@ def analyze(
     )
     started_at = _utc_now()
     run_id = _run_id(logical_run_key, started_at)
-    workspace.reserve(logical_run_key)
+    workspace.reserve(
+        logical_run_key,
+        completed_rerun_authorization=completed_rerun_authorization,
+    )
     emitter = _ProgressEmitter(
         progress_callback,
         dimension=request.dimension,
@@ -614,6 +665,7 @@ def analyze_all(
     api_key: str | None = None,
     client_factory: Callable[..., Any] | None = None,
     dimensions: Sequence[str] = CANONICAL_DIMENSIONS,
+    completed_rerun_authorization: CompletedRerunAuthorization | None = None,
 ) -> tuple[AnalysisRun, ...]:
     """Run dimensions in order; each completed run is persisted before the next."""
 
@@ -654,6 +706,7 @@ def analyze_all(
                 client_context,
                 progress_callback=dimension_callback,
                 client_policy=client_context.policy,
+                completed_rerun_authorization=completed_rerun_authorization,
             )
         )
     return tuple(completed)
@@ -662,6 +715,7 @@ def analyze_all(
 __all__ = [
     "AnalysisWorkspace",
     "CANONICAL_DIMENSIONS",
+    "CompletedRerunAuthorization",
     "DEFAULT_HAIKU_MODEL",
     "DEFAULT_PROMPT_HASHES",
     "DEFAULT_SONNET_MODEL",
