@@ -25,6 +25,15 @@ _JSON_EXPORT_NAMES = frozenset(
         "write_workspace_export_atomic",
     }
 )
+_MARKDOWN_EXPORT_NAMES = frozenset(
+    {
+        "MARKDOWN_FORMAT_VERSION",
+        "WorkspaceMarkdownError",
+        "render_workspace_markdown",
+        "render_workspace_markdown_from_json",
+        "workspace_markdown_bytes",
+    }
+)
 _MATRIX_NAMES = frozenset(
     {
         "MATRIX_SCHEMA_VERSION",
@@ -35,7 +44,7 @@ _MATRIX_NAMES = frozenset(
     }
 )
 
-__all__ = sorted(_EXPORTER_NAMES | _JSON_EXPORT_NAMES | _MATRIX_NAMES)
+__all__ = sorted(_EXPORTER_NAMES | _JSON_EXPORT_NAMES | _MARKDOWN_EXPORT_NAMES | _MATRIX_NAMES)
 
 
 def __getattr__(name: str) -> Any:
@@ -44,6 +53,8 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module("src.output.exporter"), name)
     if name in _JSON_EXPORT_NAMES:
         return getattr(import_module("src.output.json_export"), name)
+    if name in _MARKDOWN_EXPORT_NAMES:
+        return getattr(import_module("src.output.markdown_export"), name)
     if name in _MATRIX_NAMES:
         return getattr(import_module("src.output.matrix_builder"), name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

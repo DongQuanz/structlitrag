@@ -24,7 +24,7 @@
 The output is twofold:
 
 1. A **Literature Matrix** — a paper × dimension table that visualizes an entire corpus at a glance.
-2. A **Related Work draft** — academic prose ready to export as Markdown, IEEE, or APA format, with BibTeX references.
+2. A **deterministic Markdown report** — a human-readable view derived from the canonical JSON workspace export.
 
 The system is built from scratch (no LangChain or LlamaIndex) to maintain full transparency over each pipeline stage, and runs entirely on CPU with a local FAISS index.
 
@@ -35,7 +35,7 @@ The system is built from scratch (no LangChain or LlamaIndex) to maintain full t
 | Elicit.org | Cloud-only; no custom PDF upload | Local corpus, offline-capable indexing |
 | Consensus.app | Free-form Q&A only; no structured output | Dimension-aware Literature Matrix |
 | Perplexity Academic | No custom corpus support | User-specified paper set via arXiv |
-| **StructLitRAG** | — | Local FAISS, IEEE export, ablation-ready |
+| **StructLitRAG** | — | Local FAISS, canonical JSON and derived Markdown, ablation-ready |
 
 ---
 
@@ -90,8 +90,8 @@ ingest → chunk → index → retrieve → synthesize
 ┌─────────────────────────────────────────────▼───────────────────┐
 │                         OUTPUT (Sprint 3)                       │
 ├─────────────────────────────────────────────────────────────────┤
-│   Literature Matrix  ·  Related Work Draft  ·  BibTeX           │
-│                       (Streamlit UI)                            │
+│   Literature Matrix  ·  Canonical JSON  ·  Derived Markdown     │
+│               (source/output APIs; matrix UI)                  │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -103,7 +103,7 @@ ingest → chunk → index → retrieve → synthesize
 - **Literature Matrix** — Tabular paper × dimension overview for instant corpus visualization.
 - **Dual-model cost optimization** — Claude Haiku for extraction, Claude Sonnet for synthesis (~$0.48/run on 50 papers).
 - **Local and private** — FAISS index runs on CPU locally; user controls their own API key.
-- **Publication-ready export** — Markdown, IEEE, APA formats with auto-generated BibTeX.
+- **Deterministic export** — Canonical JSON plus a human-readable Markdown report with explicit evidence and outcome states.
 - **Ablation-ready** — Built-in support for comparing chunk size, overlap, top-K, and embedding model.
 - **Built from scratch** — No LangChain or LlamaIndex dependency; every component is transparent and modifiable.
 
@@ -133,8 +133,7 @@ cd StructLitRAG
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
-# Configure API key
-export ANTHROPIC_API_KEY="sk-ant-..."
+# Configure ANTHROPIC_API_KEY through your shell's secure environment mechanism
 
 # Step 1: ingest papers and create data/chunks/chunks.json
 python ingest.py --query "vision transformer" --n 20
@@ -191,10 +190,10 @@ numpy>=1.26
 ### 4. Configure your API key
 
 ```bash
-export ANTHROPIC_API_KEY="sk-ant-..."
+# Set ANTHROPIC_API_KEY through your shell's secure environment mechanism
 ```
 
-For persistent configuration, add this line to your shell profile (`~/.bashrc`, `~/.zshrc`) or use a `.env` file with `python-dotenv`.
+Do not commit the credential to the repository.
 
 ---
 
@@ -296,8 +295,10 @@ Open your browser at `http://localhost:8501`.
 |---|---|
 | 🔍 **Search & Ingest** | Enter keyword and paper count; pipeline runs automatically |
 | 📊 **Literature Matrix** | Browse the paper × dimension table |
-| 📄 **Export** | Download Related Work draft (Markdown / IEEE) and BibTeX |
 | ⚙️ **Settings** | Configure API key, chunk size, overlap, top-K |
+
+Canonical JSON and deterministic Markdown are available through the `src.output` APIs.
+Streamlit download controls are not implemented.
 
 ---
 
@@ -447,7 +448,7 @@ Verify current pricing at the [Anthropic API documentation](https://docs.claude.
 
 - [x] **Sprint 1** — Data ingestion pipeline (arXiv → chunks.json)
 - [x] **Sprint 2** — RAG core (FAISS index + dimension retrieval + Claude synthesis)
-- [ ] **Sprint 3** — Streamlit UI + Literature Matrix + IEEE/BibTeX export
+- [ ] **Sprint 3** — Streamlit UI + Literature Matrix + canonical JSON and deterministic Markdown export
 - [ ] **Sprint 4** — Ablation study + BERTScore evaluation + paper draft + HuggingFace Spaces deployment
 
 ---
