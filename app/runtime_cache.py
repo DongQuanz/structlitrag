@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import streamlit as st
+
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 @st.cache_resource(show_spinner=False)
@@ -16,6 +19,12 @@ def _index_handle_registry() -> dict[tuple[str, str, str], Any]:
 @st.cache_resource(show_spinner=False)
 def _analysis_workspace_registry() -> dict[tuple[str, ...], Any]:
     """Return the T03-owned runtime registry; never place it in session state."""
+    return {}
+
+
+@st.cache_resource(show_spinner=False)
+def _source_lookup_registry() -> dict[str, Any]:
+    """Return the T04-owned exact source lookup registry."""
     return {}
 
 
@@ -65,3 +74,24 @@ def cache_analysis_workspace(key: tuple[str, ...], workspace: Any) -> None:
 def clear_analysis_resource_cache() -> None:
     """Clear only runtime analysis workspaces owned by the T03 UI."""
     _analysis_workspace_registry.clear()
+
+
+def cache_source_lookup(lookup: Any) -> str:
+    """Cache one immutable source lookup by its validated portable corpus identity."""
+    corpus_id = getattr(lookup, "corpus_id", None)
+    if not isinstance(corpus_id, str) or _SHA256_RE.fullmatch(corpus_id) is None:
+        raise ValueError("source lookup cache key must be a portable corpus identity")
+    _source_lookup_registry()[corpus_id] = lookup
+    return corpus_id
+
+
+def get_cached_source_lookup(corpus_id: str) -> Any | None:
+    """Resolve exact source text without reading the filesystem."""
+    if not isinstance(corpus_id, str) or _SHA256_RE.fullmatch(corpus_id) is None:
+        return None
+    return _source_lookup_registry().get(corpus_id)
+
+
+def clear_source_resource_cache() -> None:
+    """Clear only runtime source lookups owned by the T04 presentation."""
+    _source_lookup_registry.clear()

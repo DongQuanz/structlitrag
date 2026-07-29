@@ -31,15 +31,6 @@ from .index_manifest import (
     persist_index_manifest,
     validate_corpus_manifest,
 )
-from .index_service import (
-    DEFAULT_INDEX_CONFIG,
-    IndexHandle,
-    IndexInspection,
-    IndexLifecycleState,
-    IndexLifecycleStatus,
-    build_or_load_index,
-    inspect_index,
-)
 from .models import (
     ANALYSIS_RUN_SCHEMA_VERSION,
     CORPUS_MANIFEST_SCHEMA_VERSION,
@@ -73,9 +64,22 @@ _ORCHESTRATOR_EXPORTS = {
     "analyze_all",
     "run_dimension",
 }
+_INDEX_SERVICE_EXPORTS = {
+    "DEFAULT_INDEX_CONFIG",
+    "IndexHandle",
+    "IndexInspection",
+    "IndexLifecycleState",
+    "IndexLifecycleStatus",
+    "build_or_load_index",
+    "inspect_index",
+}
 
 
 def __getattr__(name: str):
+    if name in _INDEX_SERVICE_EXPORTS:
+        from . import index_service
+
+        return getattr(index_service, name)
     if name in _ORCHESTRATOR_EXPORTS:
         from . import orchestrator
 

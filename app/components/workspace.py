@@ -81,9 +81,21 @@ _INITIAL_WORKSPACE_STATE = {
         "progress": [],
         "runs": [],
     },
+    "presentation": {
+        "selected_run_id": None,
+        "source_lookup_status": "not_loaded",
+        "source_lookup_code": "source_lookup_not_loaded",
+        "source_lookup_corpus_id": None,
+    },
 }
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_PRESENTATION_FIELDS = {
+    "selected_run_id",
+    "source_lookup_status",
+    "source_lookup_code",
+    "source_lookup_corpus_id",
+}
 
 
 def new_workspace_state() -> dict[str, Any]:
@@ -126,6 +138,10 @@ def initialize_workspace_state(
     if workspace.get("schema_version") != WORKSPACE_SHELL_SCHEMA_VERSION:
         workspace = new_workspace_state()
         session_state[WORKSPACE_SESSION_KEY] = workspace
+    presentation = workspace.get("presentation")
+    if not isinstance(presentation, dict) or set(presentation) != _PRESENTATION_FIELDS:
+        workspace["presentation"] = deepcopy(_INITIAL_WORKSPACE_STATE["presentation"])
+    validate_workspace_state(workspace)
     return workspace
 
 
