@@ -32,8 +32,6 @@ The system is built from scratch (no LangChain or LlamaIndex) to maintain full t
 > synthesis, application contracts, and the programmatic Literature Matrix core are
 > implemented. Streamlit integration, export, and Sprint 4 evaluation are not
 > implemented yet.
-> See [docs/project_status.md](docs/project_status.md) for verification evidence
-> and remaining work.
 
 ### Why StructLitRAG?
 
@@ -430,9 +428,7 @@ The evaluation framework supports controlled experiments across four variables:
 
 ## Planning cost estimate
 
-The following is a project-planning estimate, not a measured guarantee. The recorded R3
-prompt-refinement run and its observed cost are documented separately in
-[docs/r3_prompt_refinement_pr_comment.md](docs/r3_prompt_refinement_pr_comment.md).
+The following is a project-planning estimate, not a measured guarantee.
 
 Per full pipeline run on 50 papers with 5 synthesis queries:
 
@@ -469,11 +465,6 @@ Verify current pricing at the [Anthropic API documentation](https://docs.claude.
   orchestration, UI, and IEEE/BibTeX export remain
 - [ ] **Sprint 4** — Calibration and benchmark draft exist; executable evaluation,
   ablation, paper, and deployment remain
-
-See [docs/project_status.md](docs/project_status.md) for the evidence-backed status and
-[docs/next_work_packages.md](docs/next_work_packages.md) for the current execution
-queue. The repository-contained planning contracts are indexed in
-[docs/planning/README.md](docs/planning/README.md).
 
 ---
 

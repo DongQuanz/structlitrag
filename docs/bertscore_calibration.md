@@ -2,8 +2,7 @@
 
 > **Scope:** This document records the small calibration experiment and provisional
 > interpretation thresholds. It does not claim that the Sprint 4 evaluation pipeline,
-> 20-question benchmark, or ablation study is implemented. See
-> [project_status.md](project_status.md) for current status.
+> 20-question benchmark, or ablation study is implemented.
 
 ## What BERTScore is
 

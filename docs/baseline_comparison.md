@@ -2,8 +2,7 @@
 
 > **Scope:** This research note compares observed output characteristics of Elicit,
 > Consensus, and Perplexity Academic for project positioning. It is not an
-> implementation audit, benchmark result, or current project status report. See
-> [project_status.md](project_status.md) for current status.
+> implementation audit, benchmark result, or current project status report.
 
 ## Topic
 Vision Transformer for Image Classification
