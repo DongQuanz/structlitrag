@@ -472,8 +472,8 @@ Verify current pricing at the [Anthropic API documentation](https://docs.claude.
 
 See [docs/project_status.md](docs/project_status.md) for the evidence-backed status and
 [docs/next_work_packages.md](docs/next_work_packages.md) for the current execution
-queue. The detailed Sprint 3 contract is maintained in the parent course workspace as
-`markdown/Sprint3.md` and is intentionally not duplicated in this repository.
+queue. The repository-contained planning contracts are indexed in
+[docs/planning/README.md](docs/planning/README.md).
 
 ---
 

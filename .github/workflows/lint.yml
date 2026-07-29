@@ -22,3 +22,6 @@ jobs:
         with:
           args: "format --check ."
           version: "0.15.12"
+
+      - name: Check local Markdown links
+        run: node .github/scripts/check_markdown_links.mjs
