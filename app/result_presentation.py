@@ -298,6 +298,11 @@ def _safe_text(value: Any, *, limit: int | None = None) -> str | None:
     return value
 
 
+def is_safe_presentation_text(value: Any) -> bool:
+    """Return whether one complete string passes the central fail-closed boundary."""
+    return _safe_text(value) is not None
+
+
 def _safe_code(value: Any) -> str | None:
     return value if isinstance(value, str) and _SAFE_CODE_RE.fullmatch(value) else None
 

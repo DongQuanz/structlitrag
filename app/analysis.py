@@ -17,7 +17,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.components.workspace import validate_workspace_state
-from app.readiness import DEFAULT_FIXED_LOCAL_INPUTS, FixedLocalInputs, is_path_safe_text
+from app.readiness import DEFAULT_FIXED_LOCAL_INPUTS, FixedLocalInputs
+from app.result_presentation import is_safe_presentation_text
 from src.dimensions import CANONICAL_DIMENSIONS
 
 ANALYSIS_PLAN_SCHEMA_VERSION = 1
@@ -33,13 +34,19 @@ SYNTHESIS_POLICY_VERSION = "sonnet-synthesis-v1"
 
 _COMMIT_RE = re.compile(r"^[0-9a-f]{7,64}$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-_SECRET_PATTERNS = (
-    re.compile(r"\bsk-ant-[A-Za-z0-9_-]{8,}\b"),
-    re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b"),
-    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
-    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),
-    re.compile(r"-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----"),
-)
+_PROVIDER_FAILURE_MESSAGES = {
+    "client_configuration_invalid": ("Configure a valid Anthropic client and API key, then retry."),
+    "provider_authentication_failed": "Check the Anthropic API key and retry.",
+    "provider_permission_denied": "Use credentials authorized for the requested model.",
+    "provider_rate_limited": "Wait for provider capacity or quota, then retry.",
+    "provider_timeout": "Retry when the provider connection is stable.",
+    "provider_overloaded": "Wait for provider capacity, then retry.",
+    "provider_server_error": "Retry after the provider service recovers.",
+    "transport_unavailable": "Check network connectivity and retry.",
+    "provider_response_invalid": ("Preserve the diagnostic and review SDK/provider compatibility."),
+    "provider_request_rejected": ("Review the model request configuration before retrying."),
+    "provider_unknown_error": "Preserve the diagnostic and review the provider failure.",
+}
 _CLIENT_NOT_SUPPLIED = object()
 _PLAN_FIELDS = frozenset(
     {
@@ -254,12 +261,7 @@ def _strings(value: Any):
 
 def _portable_state_is_safe(value: Any) -> bool:
     for text in _strings(value):
-        lowered = text.casefold()
-        if not is_path_safe_text(text):
-            return False
-        if "traceback (most recent call last)" in lowered:
-            return False
-        if any(pattern.search(text) is not None for pattern in _SECRET_PATTERNS):
+        if not is_safe_presentation_text(text):
             return False
     return True
 
@@ -841,11 +843,7 @@ def _runtime_workspace(
         cache_workspace(key, runtime)
         return runtime
 
-    existing_ids = {run.run_id for run in runtime.analysis_runs}
-    for run in matching_runs:
-        if run.run_id not in existing_ids:
-            runtime.analysis_runs.append(run)
-            existing_ids.add(run.run_id)
+    runtime.analysis_runs[:] = matching_runs
     return runtime
 
 
@@ -862,24 +860,55 @@ def _progress_record(event: Any) -> dict[str, Any]:
     }
 
 
-def _sync_portable_runs(workspace: dict[str, Any], runtime: Any) -> list[dict[str, Any]]:
-    portable = list(_analysis_state(workspace)["runs"])
-    positions = {record["run_id"]: index for index, record in enumerate(portable)}
-    for run in runtime.analysis_runs:
+def _portable_runs_with_record(
+    workspace: dict[str, Any],
+    run: Any,
+) -> list[dict[str, Any]]:
+    try:
         record = run.to_dict()
-        position = positions.get(record["run_id"])
-        if position is None:
-            positions[record["run_id"]] = len(portable)
-            portable.append(record)
-        else:
-            portable[position] = record
-    if not _portable_state_is_safe(portable):
+        candidate_workspace = json.loads(json.dumps(workspace, ensure_ascii=False, allow_nan=False))
+    except Exception:
         raise _SafeAnalysisFailure(
             "persistence_failed",
             "Completed analysis data did not pass portable-state safety validation.",
-        )
+        ) from None
+
+    candidate_analysis = _analysis_state(candidate_workspace)
+    portable = list(candidate_analysis["runs"])
+    positions = {record["run_id"]: index for index, record in enumerate(portable)}
+    position = positions.get(record["run_id"])
+    if position is None:
+        portable.append(record)
+    else:
+        portable[position] = record
+    candidate_analysis["runs"] = portable
+    try:
+        _validate_transition(candidate_workspace)
+    except Exception:
+        raise _SafeAnalysisFailure(
+            "persistence_failed",
+            "Completed analysis data did not pass portable-state safety validation.",
+        ) from None
+    return portable
+
+
+def _persist_portable_run(
+    workspace: dict[str, Any],
+    run: Any,
+    *,
+    prior_callback: Callable[[Any], None] | None = None,
+) -> None:
+    portable = _portable_runs_with_record(workspace, run)
+    if prior_callback is not None:
+        prior_callback(run)
     _analysis_state(workspace)["runs"] = portable
     _validate_transition(workspace)
+
+
+def _sync_portable_runs(workspace: dict[str, Any], runtime: Any) -> list[dict[str, Any]]:
+    for run in runtime.analysis_runs:
+        _persist_portable_run(workspace, run)
+    portable = list(_analysis_state(workspace)["runs"])
     return portable
 
 
@@ -905,9 +934,19 @@ def _execution_failure_code(exc: Exception, services: ExecutionServices) -> str:
         return "duplicate_run_blocked"
     if isinstance(exc, services.provider_error_type):
         record = getattr(exc, "record", None)
-        if getattr(record, "category", None) == "configuration":
-            return "client_configuration_unavailable"
+        code = getattr(record, "code", None)
+        if code in _PROVIDER_FAILURE_MESSAGES:
+            return str(code)
     return "analysis_failed"
+
+
+def _execution_failure_message(code: str) -> str:
+    if code == "duplicate_run_blocked":
+        return "An identical run was blocked before retrieval or provider calls."
+    return _PROVIDER_FAILURE_MESSAGES.get(
+        code,
+        "The confirmed analysis failed safely without exposing runtime details.",
+    )
 
 
 def execute_prepared_plan(
@@ -991,6 +1030,16 @@ def execute_prepared_plan(
     authorization = services.authorization_factory(duplicate_keys) if duplicate_keys else None
     requests = [services.restore_request(record) for record in validated_plan["requests"]]
     execution_error: Exception | None = None
+    prior_persist_callback = runtime.persist_callback
+
+    def persist_callback(run: Any) -> None:
+        _persist_portable_run(
+            workspace,
+            run,
+            prior_callback=prior_persist_callback,
+        )
+
+    runtime.persist_callback = persist_callback
     try:
         common_kwargs = {
             "progress_callback": progress_callback,
@@ -1009,6 +1058,8 @@ def execute_prepared_plan(
                 services.analyze_all(requests[0], runtime, client, **common_kwargs)
     except Exception as exc:
         execution_error = exc
+    finally:
+        runtime.persist_callback = prior_persist_callback
 
     try:
         portable_runs = _sync_portable_runs(workspace, runtime)
@@ -1055,18 +1106,7 @@ def execute_prepared_plan(
                 message = execution_error.message
             else:
                 code = _execution_failure_code(execution_error, services)
-                messages = {
-                    "duplicate_run_blocked": (
-                        "An identical run was blocked before retrieval or provider calls."
-                    ),
-                    "client_configuration_unavailable": (
-                        "Interactive client configuration is unavailable; no analysis ran."
-                    ),
-                }
-                message = messages.get(
-                    code,
-                    "The confirmed analysis failed safely without exposing runtime details.",
-                )
+                message = _execution_failure_message(code)
         _operation(
             workspace,
             state="failed",

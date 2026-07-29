@@ -1211,6 +1211,238 @@ def test_first_dimension_failure_is_failed_without_invented_run(
     assert workspace["operation"]["code"] == "analysis_failed"
 
 
+def test_rejected_portable_run_does_not_poison_runtime_duplicate_recovery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.application import orchestrator
+
+    unsafe_result = [True]
+    calls: list[str] = []
+
+    def pipeline(request: Any, *, emitter: Any, **_kwargs: Any) -> dict[str, Any]:
+        calls.append(request.dimension)
+        emitter.emit("retrieval", "started")
+        emitter.emit("retrieval", "completed", item_count=request.top_k)
+        emitter.emit("extraction", "started")
+        emitter.emit("extraction", "completed", item_count=request.top_k)
+        emitter.emit("synthesis", "started")
+        emitter.emit("synthesis", "completed", item_count=1)
+        result = _result(request)
+        if unsafe_result[0]:
+            result["warnings"] = ['provider_payload={"messages":[{"content":"PRIVATE PROMPT"}]}']
+        return result
+
+    monkeypatch.setattr(orchestrator, "_execute_pipeline", pipeline)
+    workspace = _ready_workspace()
+    runtime_cache, cache_get, cache_set = _runtime_cache()
+    assert _prepare(workspace, topic="recover exact identity") is not None
+
+    rejected = _execute(
+        workspace,
+        scope=SCOPE_ONE,
+        topic="recover exact identity",
+        dimension="Method",
+        top_k=5,
+        cache_get=cache_get,
+        cache_set=cache_set,
+    )
+
+    runtime = next(iter(runtime_cache.values()))
+    assert rejected == []
+    assert workspace["operation"]["code"] == "persistence_failed"
+    assert workspace["analysis"]["runs"] == []
+    assert runtime.analysis_runs == []
+    assert runtime.persist_callback is None
+
+    unsafe_result[0] = False
+    retry_plan = _prepare(workspace, topic="recover exact identity")
+    assert retry_plan is not None
+    assert retry_plan["duplicate_logical_run_keys"] == []
+    recovered = _execute(
+        workspace,
+        scope=SCOPE_ONE,
+        topic="recover exact identity",
+        dimension="Method",
+        top_k=5,
+        cache_get=cache_get,
+        cache_set=cache_set,
+    )
+
+    assert calls == ["Method", "Method"]
+    assert len(recovered) == 1
+    assert workspace["analysis"]["runs"] == recovered
+    assert runtime.analysis_runs[0].run_id == recovered[0]["run_id"]
+    assert runtime.persist_callback is None
+
+
+def test_per_run_persistence_preserves_prior_runs_callback_and_idempotent_sync(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.application import orchestrator
+
+    unsafe_dimensions: set[str] = set()
+    calls: list[str] = []
+
+    def pipeline(request: Any, *, emitter: Any, **_kwargs: Any) -> dict[str, Any]:
+        calls.append(request.dimension)
+        emitter.emit("retrieval", "started")
+        emitter.emit("retrieval", "completed", item_count=request.top_k)
+        emitter.emit("extraction", "started")
+        emitter.emit("extraction", "completed", item_count=request.top_k)
+        emitter.emit("synthesis", "started")
+        emitter.emit("synthesis", "completed", item_count=1)
+        result = _result(request)
+        if request.dimension in unsafe_dimensions:
+            result["warnings"] = ["raw_prompt=PRIVATE DATASET PROMPT"]
+        return result
+
+    monkeypatch.setattr(orchestrator, "_execute_pipeline", pipeline)
+    workspace = _ready_workspace()
+    runtime_cache, cache_get, cache_set = _runtime_cache()
+    unrelated_key = ("unrelated-runtime-entry",)
+    unrelated_value = object()
+    runtime_cache[unrelated_key] = unrelated_value
+
+    assert _prepare(workspace, topic="preserve prior", dimension="Method") is not None
+    prior = _execute(
+        workspace,
+        scope=SCOPE_ONE,
+        topic="preserve prior",
+        dimension="Method",
+        top_k=5,
+        cache_get=cache_get,
+        cache_set=cache_set,
+    )[0]
+    runtime = next(value for key, value in runtime_cache.items() if key != unrelated_key)
+    prior_callback_calls: list[str] = []
+
+    def prior_callback(run: Any) -> None:
+        prior_callback_calls.append(run.run_id)
+
+    runtime.persist_callback = prior_callback
+    unsafe_dimensions.add("Dataset")
+    assert _prepare(workspace, topic="preserve prior", dimension="Dataset") is not None
+    rejected = _execute(
+        workspace,
+        scope=SCOPE_ONE,
+        topic="preserve prior",
+        dimension="Dataset",
+        top_k=5,
+        cache_get=cache_get,
+        cache_set=cache_set,
+    )
+
+    assert rejected == []
+    assert workspace["operation"]["code"] == "persistence_failed"
+    assert [record["run_id"] for record in workspace["analysis"]["runs"]] == [prior["run_id"]]
+    assert [run.run_id for run in runtime.analysis_runs] == [prior["run_id"]]
+    assert runtime.persist_callback is prior_callback
+    assert prior_callback_calls == []
+    assert runtime_cache[unrelated_key] is unrelated_value
+
+    unsafe_dimensions.clear()
+    retry_plan = _prepare(workspace, topic="preserve prior", dimension="Dataset")
+    assert retry_plan is not None
+    assert retry_plan["duplicate_logical_run_keys"] == []
+    recovered = _execute(
+        workspace,
+        scope=SCOPE_ONE,
+        topic="preserve prior",
+        dimension="Dataset",
+        top_k=5,
+        cache_get=cache_get,
+        cache_set=cache_set,
+    )
+
+    assert calls == ["Method", "Dataset", "Dataset"]
+    assert len(recovered) == 1
+    assert [record["run_id"] for record in workspace["analysis"]["runs"]] == [
+        prior["run_id"],
+        recovered[0]["run_id"],
+    ]
+    assert [run.run_id for run in runtime.analysis_runs] == [
+        prior["run_id"],
+        recovered[0]["run_id"],
+    ]
+    assert prior_callback_calls == [recovered[0]["run_id"]]
+    assert runtime.persist_callback is prior_callback
+    assert runtime_cache[unrelated_key] is unrelated_value
+
+    analysis_adapter._sync_portable_runs(workspace, runtime)
+    analysis_adapter._sync_portable_runs(workspace, runtime)
+    assert [record["run_id"] for record in workspace["analysis"]["runs"]] == [
+        prior["run_id"],
+        recovered[0]["run_id"],
+    ]
+
+
+def test_all_dimension_persistence_commits_each_safe_run_before_next_dimension(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.application import orchestrator
+
+    workspace = _ready_workspace()
+    observed_prefixes: list[tuple[str, list[str]]] = []
+
+    def pipeline(request: Any, *, emitter: Any, **_kwargs: Any) -> dict[str, Any]:
+        observed_prefixes.append(
+            (
+                request.dimension,
+                [record["request"]["dimension"] for record in workspace["analysis"]["runs"]],
+            )
+        )
+        emitter.emit("retrieval", "started")
+        emitter.emit("retrieval", "completed", item_count=request.top_k)
+        emitter.emit("extraction", "started")
+        emitter.emit("extraction", "completed", item_count=request.top_k)
+        emitter.emit("synthesis", "started")
+        emitter.emit("synthesis", "completed", item_count=1)
+        result = _result(request)
+        if request.dimension == "Dataset":
+            result["warnings"] = ["raw_prompt=PRIVATE DATASET PROMPT"]
+        return result
+
+    monkeypatch.setattr(orchestrator, "_execute_pipeline", pipeline)
+    runtime_cache, cache_get, cache_set = _runtime_cache()
+    assert (
+        _prepare(
+            workspace,
+            scope=SCOPE_ALL,
+            topic="per-run prefix timing",
+            dimension="Problem",
+        )
+        is not None
+    )
+
+    completed = _execute(
+        workspace,
+        scope=SCOPE_ALL,
+        topic="per-run prefix timing",
+        dimension="Problem",
+        top_k=5,
+        cache_get=cache_get,
+        cache_set=cache_set,
+    )
+
+    runtime = next(iter(runtime_cache.values()))
+    assert observed_prefixes == [
+        ("Problem", []),
+        ("Method", ["Problem"]),
+        ("Dataset", ["Problem", "Method"]),
+    ]
+    assert [record["request"]["dimension"] for record in completed] == [
+        "Problem",
+        "Method",
+    ]
+    assert [run.request.dimension for run in runtime.analysis_runs] == [
+        "Problem",
+        "Method",
+    ]
+    assert runtime.persist_callback is None
+    assert workspace["outcome"]["state"] == "partial"
+    assert workspace["operation"]["code"] == "partial_all_dimension_run"
+
+
 def test_session_state_contains_only_portable_analysis_values(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
