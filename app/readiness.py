@@ -237,6 +237,12 @@ def _short_id(value: Any) -> str | None:
 
 
 def _corpus_view(manifest: Any, chunks: list[dict[str, Any]]) -> dict[str, Any]:
+    from app.matrix_presentation import build_safe_paper_registry
+
+    try:
+        paper_registry = list(build_safe_paper_registry(manifest))
+    except (TypeError, ValueError):
+        paper_registry = []
     extensions = manifest.extensions
     warnings = _safe_display_values(extensions.get("warnings"))
     rights_statuses = sorted(
@@ -265,6 +271,7 @@ def _corpus_view(manifest: Any, chunks: list[dict[str, Any]]) -> dict[str, Any]:
         "rights_statuses": rights_statuses,
         "licenses": licenses,
         "policy_warnings": warnings,
+        "paper_registry": paper_registry,
     }
 
 

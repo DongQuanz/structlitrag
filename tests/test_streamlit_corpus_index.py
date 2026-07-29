@@ -367,6 +367,20 @@ def test_explicit_valid_load_uses_exact_manifest_chunks_and_real_short_id(
         "rights_statuses": ["review-required", "reviewed-local-use"],
         "licenses": ["CC-BY-4.0"],
         "policy_warnings": ["Source records remain local-only."],
+        "paper_registry": [
+            {
+                "paper_id": "paper-alpha",
+                "title": "Alpha methods",
+                "authors": ["Ada Author"],
+                "year": 2024,
+            },
+            {
+                "paper_id": "paper-beta",
+                "title": "Beta methods",
+                "authors": ["Ben Author"],
+                "year": 2025,
+            },
+        ],
     }
     assert result.readiness["state"] == "ready"
     assert result.readiness["analysis_eligible"] is True

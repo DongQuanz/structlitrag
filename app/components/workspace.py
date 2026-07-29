@@ -40,6 +40,7 @@ _INITIAL_WORKSPACE_STATE = {
         "rights_statuses": [],
         "licenses": [],
         "policy_warnings": [],
+        "paper_registry": [],
     },
     "index": {
         "index_id": None,

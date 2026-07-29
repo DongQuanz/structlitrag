@@ -11,6 +11,7 @@ from app.components.evidence import (
     render_evidence_panel,
 )
 from app.components.index_panel import render_index_panel
+from app.components.matrix import MATRIX_WIDGET_KEYS, render_matrix, render_matrix_controls
 from app.components.status import render_workspace_status
 from app.components.synthesis import render_synthesis_panel
 from app.components.workspace import (
@@ -19,6 +20,7 @@ from app.components.workspace import (
     reset_workspace_state,
     validate_workspace_state,
 )
+from app.matrix_presentation import build_matrix_view, restore_completed_matrix_runs
 from app.readiness import (
     build_fixed_local_index,
     inspect_fixed_local_readiness,
@@ -41,6 +43,7 @@ from app.runtime_cache import (
     get_cached_source_lookup,
 )
 from src.dimensions import CANONICAL_DIMENSIONS
+from src.output.matrix_builder import build_literature_matrix
 
 st.set_page_config(
     page_title="StructLitRAG",
@@ -61,6 +64,8 @@ with st.sidebar:
         clear_source_resource_cache()
         reset_workspace_state(st.session_state)
         st.session_state.pop(COMPLETED_RUN_WIDGET_KEY, None)
+        for widget_key in MATRIX_WIDGET_KEYS:
+            st.session_state.pop(widget_key, None)
         st.rerun()
     load_requested = st.button(
         "Load and inspect fixed/local corpus",
@@ -225,4 +230,35 @@ if selected_run is not None:
         )
         validate_workspace_state(workspace)
         st.rerun()
+
+matrix_runs = restore_completed_matrix_runs(workspace["analysis"]["runs"])
+paper_registry_value = workspace["corpus"].get("paper_registry")
+paper_registry = paper_registry_value if isinstance(paper_registry_value, list) else []
+matrix_intent = render_matrix_controls(
+    matrix_runs,
+    current_corpus_id=current_corpus_id,
+    paper_ids=tuple(
+        str(record["paper_id"])
+        for record in paper_registry
+        if isinstance(record, dict) and isinstance(record.get("paper_id"), str)
+    ),
+)
+if isinstance(current_corpus_id, str) and paper_registry:
+    try:
+        matrix = build_literature_matrix(
+            corpus_id=current_corpus_id,
+            paper_registry=paper_registry,
+            completed_runs=matrix_runs.runs,
+            selected_run_ids=dict(matrix_intent.selected_run_ids),
+            topic=matrix_intent.topic,
+        )
+        matrix_view = build_matrix_view(matrix, catalog)
+        render_matrix(matrix_view, matrix_intent)
+    except Exception:
+        st.warning("The literature matrix is unavailable because its records failed validation.")
+else:
+    st.info(
+        "The literature matrix becomes available after explicit corpus inspection "
+        "provides a safe paper registry."
+    )
 validate_workspace_state(workspace)
