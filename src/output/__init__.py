@@ -1,0 +1,53 @@
+"""Lazy public output contracts that preserve passive-shell import boundaries."""
+
+from __future__ import annotations
+
+from importlib import import_module
+from typing import Any
+
+_EXPORTER_NAMES = frozenset(
+    {
+        "WORKSPACE_EXPORT_FIELDS",
+        "WORKSPACE_EXPORT_KIND",
+        "WORKSPACE_EXPORT_SCHEMA_VERSION",
+        "WorkspaceExport",
+        "WorkspaceExportValidationError",
+        "build_workspace_export",
+        "validate_workspace_export",
+        "workspace_export_to_dict",
+    }
+)
+_JSON_EXPORT_NAMES = frozenset(
+    {
+        "WorkspaceExportWriteError",
+        "canonical_workspace_json_bytes",
+        "load_workspace_export",
+        "write_workspace_export_atomic",
+    }
+)
+_MATRIX_NAMES = frozenset(
+    {
+        "MATRIX_SCHEMA_VERSION",
+        "LiteratureMatrix",
+        "MatrixCell",
+        "MatrixPaper",
+        "build_literature_matrix",
+    }
+)
+
+__all__ = sorted(_EXPORTER_NAMES | _JSON_EXPORT_NAMES | _MATRIX_NAMES)
+
+
+def __getattr__(name: str) -> Any:
+    """Load only the requested output surface."""
+    if name in _EXPORTER_NAMES:
+        return getattr(import_module("src.output.exporter"), name)
+    if name in _JSON_EXPORT_NAMES:
+        return getattr(import_module("src.output.json_export"), name)
+    if name in _MATRIX_NAMES:
+        return getattr(import_module("src.output.matrix_builder"), name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))
