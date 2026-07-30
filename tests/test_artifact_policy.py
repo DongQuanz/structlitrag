@@ -41,6 +41,19 @@ def test_safe_sanitized_artifact_passes(tmp_path: Path) -> None:
     assert scan_paths([artifact]).findings == ()
 
 
+def test_safe_sanitized_bibtex_artifact_passes(tmp_path: Path) -> None:
+    artifact = tmp_path / "workspace.bib"
+    artifact.write_text(
+        "@misc{bib-smith-2018-study,\n"
+        "  title = {Synthetic Study},\n"
+        "  note = {Canonical paper ID: paper-1}\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    assert scan_paths([artifact]).findings == ()
+
+
 @pytest.mark.parametrize(
     ("relative_path", "content", "expected_rule"),
     [
@@ -121,11 +134,11 @@ def test_cli_scans_only_approved_roots(tmp_path: Path, capsys: pytest.CaptureFix
     assert "path outside approved roots" in capsys.readouterr().out
 
 
-def test_default_cli_scans_current_export_fixtures(
+def test_default_cli_scans_current_tracked_artifact_fixtures(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     assert main([]) == 0
-    assert "Artifact policy check passed: 6 file(s) scanned." in capsys.readouterr().out
+    assert "Artifact policy check passed: 10 file(s) scanned." in capsys.readouterr().out
 
 
 def test_ci_workflow_is_valid_yaml_and_runs_required_gates() -> None:

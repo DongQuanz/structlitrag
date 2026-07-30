@@ -34,6 +34,19 @@ _MARKDOWN_EXPORT_NAMES = frozenset(
         "workspace_markdown_bytes",
     }
 )
+_CITATION_EXPORT_NAMES = frozenset(
+    {
+        "CITATION_EXPORT_FORMAT_VERSION",
+        "CitationExportRecord",
+        "WorkspaceCitationError",
+        "build_workspace_citation_records",
+        "render_workspace_bibtex",
+        "render_workspace_bibtex_from_json",
+        "render_workspace_citations",
+        "render_workspace_citations_from_json",
+        "workspace_bibtex_bytes",
+    }
+)
 _MATRIX_NAMES = frozenset(
     {
         "MATRIX_SCHEMA_VERSION",
@@ -44,7 +57,13 @@ _MATRIX_NAMES = frozenset(
     }
 )
 
-__all__ = sorted(_EXPORTER_NAMES | _JSON_EXPORT_NAMES | _MARKDOWN_EXPORT_NAMES | _MATRIX_NAMES)
+__all__ = sorted(
+    _CITATION_EXPORT_NAMES
+    | _EXPORTER_NAMES
+    | _JSON_EXPORT_NAMES
+    | _MARKDOWN_EXPORT_NAMES
+    | _MATRIX_NAMES
+)
 
 
 def __getattr__(name: str) -> Any:
@@ -55,6 +74,8 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module("src.output.json_export"), name)
     if name in _MARKDOWN_EXPORT_NAMES:
         return getattr(import_module("src.output.markdown_export"), name)
+    if name in _CITATION_EXPORT_NAMES:
+        return getattr(import_module("src.output.citation_export"), name)
     if name in _MATRIX_NAMES:
         return getattr(import_module("src.output.matrix_builder"), name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

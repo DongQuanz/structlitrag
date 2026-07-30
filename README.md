@@ -297,8 +297,8 @@ Open your browser at `http://localhost:8501`.
 | 📊 **Literature Matrix** | Browse the paper × dimension table |
 | ⚙️ **Settings** | Configure API key, chunk size, overlap, top-K |
 
-Canonical JSON and deterministic Markdown are available through the `src.output` APIs.
-Streamlit download controls are not implemented.
+Canonical JSON, deterministic Markdown, and bounded citation/BibTeX rendering are
+available through the `src.output` APIs. Streamlit download controls are not implemented.
 
 ---
 

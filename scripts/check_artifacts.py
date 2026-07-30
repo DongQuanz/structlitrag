@@ -14,8 +14,10 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 APPROVED_ARTIFACT_ROOTS = (
     REPOSITORY_ROOT / "artifacts",
     REPOSITORY_ROOT / "tests" / "fixtures" / "application",
+    REPOSITORY_ROOT / "tests" / "fixtures" / "exports",
 )
 ALLOWED_SUFFIXES = {
+    ".bib",
     ".csv",
     ".json",
     ".jsonl",
