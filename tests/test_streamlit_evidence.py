@@ -987,6 +987,7 @@ def test_workspace_presentation_state_is_strict_json_without_runtime_sources() -
 def test_passive_rerun_and_exact_selection_do_no_backend_or_source_work() -> None:
     first = _run_record(_provenance_result(), suffix="passive1")
     second = _run_record(_provenance_result(), suffix="passive2")
+    second_run_id = second["run_id"]
     _run_app_test(
         [first, second],
         f"""
@@ -1006,10 +1007,8 @@ assert calls == []
 
 app.run()
 assert calls == []
-select_run(app, {second["run_id"]!r})
-assert app.session_state[WORKSPACE_SESSION_KEY]["presentation"]["selected_run_id"] == {
-            second["run_id"]!r
-        }
+select_run(app, {second_run_id!r})
+assert app.session_state[WORKSPACE_SESSION_KEY]["presentation"]["selected_run_id"] == {second_run_id!r}
 assert calls == []
 assert not app.exception, [item.value for item in app.exception]
 loaded_forbidden = sorted(name for name in sys.modules if is_forbidden(name))

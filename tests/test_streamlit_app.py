@@ -762,6 +762,9 @@ def test_all_five_failure_preserves_only_completed_prefix(
     expected_completed: list[str],
     expected_outcome: str,
 ) -> None:
+    expected_operation_code = (
+        "partial_all_dimension_run" if expected_completed else "analysis_failed"
+    )
     _run_app_test(
         f"""
 pipeline_failure_dimension[0] = {failure_dimension!r}
@@ -771,17 +774,13 @@ prepare_all(app)
 confirm(app)
 workspace = app.session_state[WORKSPACE_SESSION_KEY]
 assert calls["pipeline"] == list(CANONICAL_DIMENSIONS[: {len(expected_completed) + 1}])
-assert [run["request"]["dimension"] for run in workspace["analysis"]["runs"]] == {
-            expected_completed!r
-        }
+assert [run["request"]["dimension"] for run in workspace["analysis"]["runs"]] == {expected_completed!r}
 assert workspace["outcome"]["state"] == {expected_outcome!r}
 assert workspace["outcome"]["run_ids"] == [
     run["run_id"] for run in workspace["analysis"]["runs"]
 ]
 assert workspace["analysis"]["active_plan"] is None
-assert workspace["operation"]["code"] == {
-            "partial_all_dimension_run" if expected_completed else "analysis_failed"!r
-        }
+assert workspace["operation"]["code"] == {expected_operation_code!r}
 portable = json.dumps(workspace, sort_keys=True)
 assert "/home/reviewer/private" not in portable
 assert "Traceback" not in portable
