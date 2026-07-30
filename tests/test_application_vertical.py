@@ -37,7 +37,7 @@ from src.retrieval import retriever
 from src.synthesis.synthesizer import HAIKU_MODEL, SONNET_MODEL
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "application" / "vertical_workflow.json"
-ACCEPTED_T03_COMMIT = "0c5388b588b7a1f331fbf3d0cd1085d64b708be6"
+ACCEPTED_T03_COMMIT = "4a833623f03e33f0a7b41066bd2480eb522c6476"
 
 
 @dataclass(frozen=True)

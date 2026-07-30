@@ -1,68 +1,89 @@
 # Artifact and security policy
 
 StructLitRAG tracks only small, sanitized, reproducible evidence. Generated corpora,
-downloaded papers, indexes, caches, raw model output, secrets, and private runtime
-diagnostics stay outside Git.
+downloaded papers, indexes, caches, full source text, raw provider/model output, secrets,
+and private runtime diagnostics stay outside Git.
 
 ## CI gate
 
-Pull requests run Ruff, the complete pytest suite, and:
+Pull requests run pytest, Ruff, and:
 
 ```text
 python scripts/check_artifacts.py
 ```
 
-The scanner uses only the Python standard library. It scans the approved roots that
-currently exist and fails closed when an explicitly requested path is outside them.
+The scanner uses the Python standard library. With no arguments it scans every approved
+root that currently exists. An explicitly requested path outside those roots fails
+closed.
 
-## Allowlist
+## Approved roots
 
-The approved tracked artifact roots are:
+The exact tracked artifact roots are:
 
-- `artifacts/` for future sanitized evidence and manifests;
-- `tests/fixtures/application/` for versioned application/export fixtures.
+- `artifacts/` for small sanitized evidence when present;
+- `tests/fixtures/application/` for versioned application fixtures;
+- `tests/fixtures/exports/` for canonical JSON and derived Markdown, citation, and BibTeX
+  goldens.
+
+Internal handoff and execution evidence is retained outside the public product repository.
+It is not an approved public artifact root and is not required by product CI.
 
 Only UTF-8 text files with these suffixes are allowed:
 
 ```text
-.csv .json .jsonl .md .toml .tsv .txt .yaml .yml
+.bib .csv .json .jsonl .md .toml .tsv .txt .yaml .yml
 ```
 
-Each tracked artifact is limited to 1,000,000 bytes. Symbolic links and unrecognized or
-binary file types are rejected.
+Each artifact is limited to 1,000,000 bytes. Symbolic links, unknown suffixes, binary
+content, and invalid JSON are rejected.
 
-The PDFs under `tests/fixtures/` are existing ingestion parser fixtures, not application
-exports or release artifacts. They are deliberately outside the scanner's default roots.
-No generated or downloaded PDF is approved for artifact tracking.
+The PDFs under `tests/fixtures/` are existing ingestion parser fixtures and lie outside
+the approved artifact roots. No generated or downloaded PDF is approved for artifact
+tracking.
 
-## Denylist
+## Rejected content
 
 The scanner rejects:
 
 - credential-shaped fields and values, including API keys, passwords, tokens, private
   keys, and common provider token formats;
-- absolute user-home paths on Linux, macOS, or Windows;
+- absolute user-home paths on Linux, macOS, and Windows;
 - raw exception fields, stack traces, and traceback text;
-- PDFs, including renamed files detected by their content header;
-- FAISS/index, model-weight, NumPy, pickle, and other binary artifact formats;
+- PDFs, including renamed files detected from their header;
+- FAISS/index, model-weight, NumPy, pickle, and other binary formats;
 - cache and index directories;
-- oversized, invalid JSON, non-UTF-8, or unreadable files.
+- oversized, invalid JSON, non-UTF-8, unreadable, or symbolic-link artifacts.
 
 Serialized failures may retain stable fields such as `error_type`, `error_code`,
-`fallback_reason`, and bounded warnings. They must not contain raw `error`, `exception`,
+`fallback_reason`, and bounded warnings. They must not retain raw `error`, `exception`,
 `traceback`, `stack`, or `error_message` values.
 
-The scanner reports only the path, rule, and a sanitized explanation. It never echoes the
-matched credential, local path, or raw error.
+The scanner reports only the path, rule, and a sanitized explanation. It never echoes a
+matched credential, local path, provider payload, source passage, or raw error.
+
+## Export fixtures
+
+The version-1 export fixtures have distinct authority:
+
+- canonical JSON is the canonical workspace artifact;
+- Markdown is deterministically derived from canonical JSON;
+- citation text is a bounded identity view of the same workspace;
+- BibTeX is a truthful `@misc` view of the same canonical papers.
+
+Fixtures may contain sanitized synthetic metadata and evidence summaries. They must not
+contain PDF/full-text content, prompts, provider request/response payloads, cache/index
+artifacts, credentials, user-home paths, or raw errors.
 
 ## Local and release boundaries
 
-Ordinary PR tests mock arXiv, embedding/model, and Anthropic boundaries. They require no
-API key, make no paid calls, and must not download model assets or build a production
-index. Dependency installation is the documented
-`python -m pip install -r requirements-dev.txt` setup step.
+Ordinary tests mock arXiv, embedding/model, retrieval-network, and provider boundaries.
+They require no provider credential or live provider call and must not download
+model/tokenizer assets, PDFs, or metadata.
 
-A clean-cache smoke test is separate release work for Sprint 4. It must validate
-acquisition and rebuild instructions from an empty approved cache, with explicit rights,
-network, model-asset, and spend authorization. A green PR suite does not claim that
-clean-cache or release guarantee.
+Downloaded PDFs, generated chunks, index generations, local tokenizer/model caches, and
+synthesis outputs remain ignored runtime data. The artifact scanner does not make ignored
+runtime data safe to commit.
+
+A clean-cache network smoke, benchmark, deployment, publication, release, or tag requires
+separate internal authorization and review. A green offline suite does not claim any of
+those outcomes.

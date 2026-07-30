@@ -33,7 +33,7 @@ FIXTURE_PATH = Path(__file__).parent / "fixtures" / "application" / "success.jso
 CORPUS_ID = "a" * 64
 INDEX_ID = "b" * 64
 GENERATION = "compatible-generation"
-SOFTWARE_COMMIT = "1c8aee24f264e349d2201319c33a1afabf55cd2e"
+SOFTWARE_COMMIT = "47e752a5882c2b9c5c6262e9171b0ba8d353b2c7"
 
 
 def _handle(
@@ -138,7 +138,7 @@ def _install_fake_pipeline(
         calls.append(request.dimension)
         emitter.emit("retrieval", "started")
         if request.dimension == fail_dimension:
-            raise RuntimeError("failure at /home/endipi/private Traceback (most recent call last)")
+            raise RuntimeError("failure at /home/example/private Traceback (most recent call last)")
         emitter.emit("retrieval", "completed", item_count=request.top_k)
         emitter.emit("extraction", "started")
         emitter.emit("extraction", "completed", item_count=request.top_k)
@@ -490,7 +490,7 @@ def test_readiness_and_exact_cached_handle_gate(
         assert workspace["readiness"]["analysis_eligible"] is False
 
 
-@pytest.mark.parametrize("topic", ["", "   ", "path=/home/endipi/private"])
+@pytest.mark.parametrize("topic", ["", "   ", "path=/home/example/private"])
 def test_invalid_topics_fail_before_provider_or_runtime_work(topic: str) -> None:
     workspace = _ready_workspace()
     plan = _prepare(workspace, topic=topic)
@@ -969,7 +969,7 @@ def test_identity_drift_invalidates_confirmation_before_shared_service(
     changed_contracts: AnalysisContracts = contracts
     changed_commit = SOFTWARE_COMMIT
     if identity_change == "software_commit":
-        changed_commit = "0c5388b588b7a1f331fbf3d0cd1085d64b708be6"
+        changed_commit = "4a833623f03e33f0a7b41066bd2480eb522c6476"
     elif identity_change == "haiku_model":
         changed_contracts = replace(
             contracts,
@@ -1177,7 +1177,7 @@ def test_all_dimension_failure_preserves_completed_prefix_and_stops_later_work(
     assert workspace["outcome"]["state"] == "partial"
     assert workspace["operation"]["code"] == "partial_all_dimension_run"
     portable = "\n".join(_string_values(workspace))
-    assert "/home/endipi/private" not in portable
+    assert "/home/example/private" not in portable
     assert "Traceback" not in portable
 
 
@@ -1600,7 +1600,7 @@ button(app, "Prepare one dimension").click().run()
 def fail_execute(*args, **kwargs):
     del args, kwargs
     raise RuntimeError(
-        "provider failed at /home/endipi/private Traceback (most recent call last)"
+        "provider failed at /home/example/private Traceback (most recent call last)"
     )
 
 analysis_adapter.execute_prepared_plan = fail_execute
@@ -1613,7 +1613,7 @@ workspace_text = json.dumps(
     sort_keys=True,
 )
 rendered = rendered_text(app)
-for unsafe in ("/home/endipi/private", "Traceback", "provider failed"):
+for unsafe in ("/home/example/private", "Traceback", "provider failed"):
     assert unsafe not in workspace_text
     assert unsafe not in rendered
 assert app.session_state[WORKSPACE_SESSION_KEY]["operation"]["code"] == "analysis_failed"

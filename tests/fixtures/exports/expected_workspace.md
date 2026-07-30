@@ -14,7 +14,7 @@
 
 **Outcome: PARTIAL**
 
-- Associated run IDs: d7e17af3e496-20260729T100000Z-problem1; 341e6b9b10de-20260729T100001Z-repair01; 341e6b9b10de-20260729T100001Z-dupe002; b8331cc01718-20260729T100002Z-dataset1; faa6acaa4dd3-20260729T100003Z-result01; 3992b5295122-20260729T100004Z-failed01
+- Associated run IDs: be40597b4fa5-20260729T100000Z-problem1; bc5dd305e8f2-20260729T100001Z-repair01; bc5dd305e8f2-20260729T100001Z-dupe002; 19d7ed63ba0b-20260729T100002Z-dataset1; ac164fd0bd59-20260729T100003Z-result01; b4591daae71f-20260729T100004Z-failed01
 - Outcome message: Four selected dimensions completed; one dimension remains insufficient.
 
 ## 3. Corpus and Index Manifests
@@ -87,10 +87,10 @@
 
 | Dimension | Selected run ID |
 | --- | --- |
-| Problem | d7e17af3e496-20260729T100000Z-problem1 |
-| Method | 341e6b9b10de-20260729T100001Z-repair01 |
-| Dataset | b8331cc01718-20260729T100002Z-dataset1 |
-| Results | faa6acaa4dd3-20260729T100003Z-result01 |
+| Problem | be40597b4fa5-20260729T100000Z-problem1 |
+| Method | bc5dd305e8f2-20260729T100001Z-repair01 |
+| Dataset | 19d7ed63ba0b-20260729T100002Z-dataset1 |
+| Results | ac164fd0bd59-20260729T100003Z-result01 |
 | Limitations | **NOT RUN** |
 
 ## 6. Per-Dimension Synthesis
@@ -99,7 +99,7 @@
 
 **State: SUCCESS**
 
-- Selected run ID: d7e17af3e496-20260729T100000Z-problem1
+- Selected run ID: be40597b4fa5-20260729T100000Z-problem1
 - Generation mode: CLAUDE SONNET
 - Contract compliant: Yes
 - Fallback reason: Unavailable
@@ -126,7 +126,7 @@ Synthesis: Both synthetic records report explicit attention mechanisms \[Smith20
 
 **State: SUCCESS**
 
-- Selected run ID: 341e6b9b10de-20260729T100001Z-repair01
+- Selected run ID: bc5dd305e8f2-20260729T100001Z-repair01
 - Generation mode: CLAUDE SONNET
 - Contract compliant: Yes
 - Fallback reason: Unavailable
@@ -155,7 +155,7 @@ Synthesis: Both synthetic records report explicit attention mechanisms \[Smith20
 
 **State: PARTIAL**
 
-- Selected run ID: b8331cc01718-20260729T100002Z-dataset1
+- Selected run ID: 19d7ed63ba0b-20260729T100002Z-dataset1
 - Generation mode: CLAUDE SONNET
 - Contract compliant: Yes
 - Fallback reason: Unavailable
@@ -182,7 +182,7 @@ Synthesis: Both synthetic records report explicit attention mechanisms \[Smith20
 
 **State: DEGRADED**
 
-- Selected run ID: faa6acaa4dd3-20260729T100003Z-result01
+- Selected run ID: ac164fd0bd59-20260729T100003Z-result01
 - Generation mode: LOCAL FALLBACK
 - Contract compliant: No
 - Fallback reason: synthesis\_api\_error
@@ -218,10 +218,10 @@ Synthesis: Local fallback retains the two evidence records \[Smith2018\] \[Lee20
 
 | Dimension | State and fallback | Run identity | Provenance | Extraction summary |
 | --- | --- | --- | --- | --- |
-| Problem | EVIDENCE; Run: SUCCESS; USABLE EVIDENCE; MODEL SUCCESS; CLAUDE HAIKU; Model: claude-haiku-test | d7e17af3e496-20260729T100000Z-problem1; Logical key: d7e17af3e496c093ffc9788e50533dfa833249b7884b224d40554dfb313655f7; Topic: deterministic attention | PROVENANCE AVAILABLE; Grounding key: Smith2018; Render number: 1; 1809.04281v3:0001 ↔ retrieval:0001:1809.04281v3:0001 | The paper applies self-attention to sequence modeling. |
-| Method | EVIDENCE; Run: SUCCESS; USABLE EVIDENCE; MODEL SUCCESS; CLAUDE HAIKU; Model: claude-haiku-test | 341e6b9b10de-20260729T100001Z-repair01; Logical key: 341e6b9b10def48a93432129c32494d0319a3c06c1f8b241438071fc9a6329df; Topic: deterministic attention | PROVENANCE AVAILABLE; Grounding key: Smith2018; Render number: 1; 1809.04281v3:0001 ↔ retrieval:0001:1809.04281v3:0001 | The paper applies self-attention to sequence modeling. |
-| Dataset | EVIDENCE; Run: PARTIAL; USABLE EVIDENCE; DEGRADED EXTRACTION; LOCAL FALLBACK; Fallback: extraction\_failure | b8331cc01718-20260729T100002Z-dataset1; Logical key: b8331cc01718918b6101ea33066bf633ea7bbdf9b111aa73ca448a17ea665b7c; Topic: deterministic attention | PROVENANCE AVAILABLE; Grounding key: Smith2018; Render number: 1; 1809.04281v3:0001 ↔ retrieval:0001:1809.04281v3:0001 | Retrieved context records a self-attention mechanism. |
-| Results | EVIDENCE; Run: DEGRADED; USABLE EVIDENCE | faa6acaa4dd3-20260729T100003Z-result01; Logical key: faa6acaa4dd35f202952632a85684dbf44e25e29657a459da8a403fa4523afe5; Topic: deterministic attention | PROVENANCE AVAILABLE; Grounding key: Smith2018; Render number: 1; 1809.04281v3:0001 ↔ retrieval:0001:1809.04281v3:0001 | The paper applies self-attention to sequence modeling. |
+| Problem | EVIDENCE; Run: SUCCESS; USABLE EVIDENCE; MODEL SUCCESS; CLAUDE HAIKU; Model: claude-haiku-test | be40597b4fa5-20260729T100000Z-problem1; Logical key: be40597b4fa5105388cbd94bdfdd8c456e1c7f5d93298ec28a173c0e686c7334; Topic: deterministic attention | PROVENANCE AVAILABLE; Grounding key: Smith2018; Render number: 1; 1809.04281v3:0001 ↔ retrieval:0001:1809.04281v3:0001 | The paper applies self-attention to sequence modeling. |
+| Method | EVIDENCE; Run: SUCCESS; USABLE EVIDENCE; MODEL SUCCESS; CLAUDE HAIKU; Model: claude-haiku-test | bc5dd305e8f2-20260729T100001Z-repair01; Logical key: bc5dd305e8f262cedd663cdcc9f68744494c2c543133f491361a9d67b6e7f25c; Topic: deterministic attention | PROVENANCE AVAILABLE; Grounding key: Smith2018; Render number: 1; 1809.04281v3:0001 ↔ retrieval:0001:1809.04281v3:0001 | The paper applies self-attention to sequence modeling. |
+| Dataset | EVIDENCE; Run: PARTIAL; USABLE EVIDENCE; DEGRADED EXTRACTION; LOCAL FALLBACK; Fallback: extraction\_failure | 19d7ed63ba0b-20260729T100002Z-dataset1; Logical key: 19d7ed63ba0bab0d33335b2cc36bd89853c41a328569094c99e7988e8a312401; Topic: deterministic attention | PROVENANCE AVAILABLE; Grounding key: Smith2018; Render number: 1; 1809.04281v3:0001 ↔ retrieval:0001:1809.04281v3:0001 | Retrieved context records a self-attention mechanism. |
+| Results | EVIDENCE; Run: DEGRADED; USABLE EVIDENCE | ac164fd0bd59-20260729T100003Z-result01; Logical key: ac164fd0bd5905f1764e1cf1026ac1a85b1122d516410da7d139356a27a8a1ee; Topic: deterministic attention | PROVENANCE AVAILABLE; Grounding key: Smith2018; Render number: 1; 1809.04281v3:0001 ↔ retrieval:0001:1809.04281v3:0001 | The paper applies self-attention to sequence modeling. |
 | Limitations | NOT RUN | Unavailable | PROVENANCE UNAVAILABLE | Unavailable |
 
 ### Matrix Paper 2
@@ -231,18 +231,18 @@ Synthesis: Local fallback retains the two evidence records \[Smith2018\] \[Lee20
 
 | Dimension | State and fallback | Run identity | Provenance | Extraction summary |
 | --- | --- | --- | --- | --- |
-| Problem | EVIDENCE; Run: SUCCESS; USABLE EVIDENCE; MODEL SUCCESS; CLAUDE HAIKU; Model: claude-haiku-test | d7e17af3e496-20260729T100000Z-problem1; Logical key: d7e17af3e496c093ffc9788e50533dfa833249b7884b224d40554dfb313655f7; Topic: deterministic attention | PROVENANCE AVAILABLE; Grounding key: Lee2020; Render number: 2; 2002.00741v1:0001 ↔ retrieval:0002:2002.00741v1:0001 | The paper introduces a contextual temporal attention module. |
-| Method | EVIDENCE; Run: SUCCESS; USABLE EVIDENCE; MODEL SUCCESS; CLAUDE HAIKU; Model: claude-haiku-test | 341e6b9b10de-20260729T100001Z-repair01; Logical key: 341e6b9b10def48a93432129c32494d0319a3c06c1f8b241438071fc9a6329df; Topic: deterministic attention | PROVENANCE AVAILABLE; Grounding key: Lee2020; Render number: 2; 2002.00741v1:0001 ↔ retrieval:0002:2002.00741v1:0001 | The paper introduces a contextual temporal attention module. |
-| Dataset | EVIDENCE; Run: PARTIAL; USABLE EVIDENCE; MODEL SUCCESS; CLAUDE HAIKU; Model: claude-haiku-test | b8331cc01718-20260729T100002Z-dataset1; Logical key: b8331cc01718918b6101ea33066bf633ea7bbdf9b111aa73ca448a17ea665b7c; Topic: deterministic attention | PROVENANCE AVAILABLE; Grounding key: Lee2020; Render number: 2; 2002.00741v1:0001 ↔ retrieval:0002:2002.00741v1:0001 | The paper introduces a contextual temporal attention module. |
-| Results | EVIDENCE UNAVAILABLE; Run: DEGRADED; EVIDENCE UNAVAILABLE | faa6acaa4dd3-20260729T100003Z-result01; Logical key: faa6acaa4dd35f202952632a85684dbf44e25e29657a459da8a403fa4523afe5; Topic: deterministic attention | PROVENANCE AVAILABLE; Grounding key: Lee2020; Render number: 2; 2002.00741v1:0001 ↔ retrieval:0002:2002.00741v1:0001 | Unavailable |
+| Problem | EVIDENCE; Run: SUCCESS; USABLE EVIDENCE; MODEL SUCCESS; CLAUDE HAIKU; Model: claude-haiku-test | be40597b4fa5-20260729T100000Z-problem1; Logical key: be40597b4fa5105388cbd94bdfdd8c456e1c7f5d93298ec28a173c0e686c7334; Topic: deterministic attention | PROVENANCE AVAILABLE; Grounding key: Lee2020; Render number: 2; 2002.00741v1:0001 ↔ retrieval:0002:2002.00741v1:0001 | The paper introduces a contextual temporal attention module. |
+| Method | EVIDENCE; Run: SUCCESS; USABLE EVIDENCE; MODEL SUCCESS; CLAUDE HAIKU; Model: claude-haiku-test | bc5dd305e8f2-20260729T100001Z-repair01; Logical key: bc5dd305e8f262cedd663cdcc9f68744494c2c543133f491361a9d67b6e7f25c; Topic: deterministic attention | PROVENANCE AVAILABLE; Grounding key: Lee2020; Render number: 2; 2002.00741v1:0001 ↔ retrieval:0002:2002.00741v1:0001 | The paper introduces a contextual temporal attention module. |
+| Dataset | EVIDENCE; Run: PARTIAL; USABLE EVIDENCE; MODEL SUCCESS; CLAUDE HAIKU; Model: claude-haiku-test | 19d7ed63ba0b-20260729T100002Z-dataset1; Logical key: 19d7ed63ba0bab0d33335b2cc36bd89853c41a328569094c99e7988e8a312401; Topic: deterministic attention | PROVENANCE AVAILABLE; Grounding key: Lee2020; Render number: 2; 2002.00741v1:0001 ↔ retrieval:0002:2002.00741v1:0001 | The paper introduces a contextual temporal attention module. |
+| Results | EVIDENCE UNAVAILABLE; Run: DEGRADED; EVIDENCE UNAVAILABLE | ac164fd0bd59-20260729T100003Z-result01; Logical key: ac164fd0bd5905f1764e1cf1026ac1a85b1122d516410da7d139356a27a8a1ee; Topic: deterministic attention | PROVENANCE AVAILABLE; Grounding key: Lee2020; Render number: 2; 2002.00741v1:0001 ↔ retrieval:0002:2002.00741v1:0001 | Unavailable |
 | Limitations | NOT RUN | Unavailable | PROVENANCE UNAVAILABLE | Unavailable |
 
 ## 8. Evidence and Provenance Details
 
 ### Analysis Run 1
 
-- Run ID: d7e17af3e496-20260729T100000Z-problem1
-- Logical run key: d7e17af3e496c093ffc9788e50533dfa833249b7884b224d40554dfb313655f7
+- Run ID: be40597b4fa5-20260729T100000Z-problem1
+- Logical run key: be40597b4fa5105388cbd94bdfdd8c456e1c7f5d93298ec28a173c0e686c7334
 - Matrix role: SELECTED
 - Corpus ID: 9e0a6894ecd5b66d4f75ea213af39dac8a4d83749e3961f341d1cf016466b107
 - Index ID: e71fe989cc991c41171f01e89c55248d3616f50815b2b5f1921673aa6c339555
@@ -255,7 +255,7 @@ Synthesis: Local fallback retains the two evidence records \[Smith2018\] \[Lee20
 - Retrieval policy version: dimension-retrieval-v1
 - Extraction policy version: haiku-extraction-v1
 - Synthesis policy version: sonnet-synthesis-v1
-- Software commit: 34e0db307787f07ab9954478b6f4d5efd8c1963c
+- Software commit: 7647691a5bc5dbeded1488fba89edd15f238e8d1
 - Haiku model: claude-haiku-test
 - Haiku revision: 2026-01-01
 - Sonnet model: claude-sonnet-test
@@ -354,8 +354,8 @@ Synthesis: Local fallback retains the two evidence records \[Smith2018\] \[Lee20
 
 ### Analysis Run 2
 
-- Run ID: 341e6b9b10de-20260729T100001Z-dupe002
-- Logical run key: 341e6b9b10def48a93432129c32494d0319a3c06c1f8b241438071fc9a6329df
+- Run ID: bc5dd305e8f2-20260729T100001Z-dupe002
+- Logical run key: bc5dd305e8f262cedd663cdcc9f68744494c2c543133f491361a9d67b6e7f25c
 - Matrix role: ALTERNATIVE
 - Corpus ID: 9e0a6894ecd5b66d4f75ea213af39dac8a4d83749e3961f341d1cf016466b107
 - Index ID: e71fe989cc991c41171f01e89c55248d3616f50815b2b5f1921673aa6c339555
@@ -368,7 +368,7 @@ Synthesis: Local fallback retains the two evidence records \[Smith2018\] \[Lee20
 - Retrieval policy version: dimension-retrieval-v1
 - Extraction policy version: haiku-extraction-v1
 - Synthesis policy version: sonnet-synthesis-v1
-- Software commit: 34e0db307787f07ab9954478b6f4d5efd8c1963c
+- Software commit: 7647691a5bc5dbeded1488fba89edd15f238e8d1
 - Haiku model: claude-haiku-test
 - Haiku revision: 2026-01-01
 - Sonnet model: claude-sonnet-test
@@ -467,8 +467,8 @@ Synthesis: Local fallback retains the two evidence records \[Smith2018\] \[Lee20
 
 ### Analysis Run 3
 
-- Run ID: 341e6b9b10de-20260729T100001Z-repair01
-- Logical run key: 341e6b9b10def48a93432129c32494d0319a3c06c1f8b241438071fc9a6329df
+- Run ID: bc5dd305e8f2-20260729T100001Z-repair01
+- Logical run key: bc5dd305e8f262cedd663cdcc9f68744494c2c543133f491361a9d67b6e7f25c
 - Matrix role: SELECTED
 - Corpus ID: 9e0a6894ecd5b66d4f75ea213af39dac8a4d83749e3961f341d1cf016466b107
 - Index ID: e71fe989cc991c41171f01e89c55248d3616f50815b2b5f1921673aa6c339555
@@ -481,7 +481,7 @@ Synthesis: Local fallback retains the two evidence records \[Smith2018\] \[Lee20
 - Retrieval policy version: dimension-retrieval-v1
 - Extraction policy version: haiku-extraction-v1
 - Synthesis policy version: sonnet-synthesis-v1
-- Software commit: 34e0db307787f07ab9954478b6f4d5efd8c1963c
+- Software commit: 7647691a5bc5dbeded1488fba89edd15f238e8d1
 - Haiku model: claude-haiku-test
 - Haiku revision: 2026-01-01
 - Sonnet model: claude-sonnet-test
@@ -582,8 +582,8 @@ Synthesis: Local fallback retains the two evidence records \[Smith2018\] \[Lee20
 
 ### Analysis Run 4
 
-- Run ID: b8331cc01718-20260729T100002Z-dataset1
-- Logical run key: b8331cc01718918b6101ea33066bf633ea7bbdf9b111aa73ca448a17ea665b7c
+- Run ID: 19d7ed63ba0b-20260729T100002Z-dataset1
+- Logical run key: 19d7ed63ba0bab0d33335b2cc36bd89853c41a328569094c99e7988e8a312401
 - Matrix role: SELECTED
 - Corpus ID: 9e0a6894ecd5b66d4f75ea213af39dac8a4d83749e3961f341d1cf016466b107
 - Index ID: e71fe989cc991c41171f01e89c55248d3616f50815b2b5f1921673aa6c339555
@@ -596,7 +596,7 @@ Synthesis: Local fallback retains the two evidence records \[Smith2018\] \[Lee20
 - Retrieval policy version: dimension-retrieval-v1
 - Extraction policy version: haiku-extraction-v1
 - Synthesis policy version: sonnet-synthesis-v1
-- Software commit: 34e0db307787f07ab9954478b6f4d5efd8c1963c
+- Software commit: 7647691a5bc5dbeded1488fba89edd15f238e8d1
 - Haiku model: claude-haiku-test
 - Haiku revision: 2026-01-01
 - Sonnet model: claude-sonnet-test
@@ -695,8 +695,8 @@ Synthesis: Local fallback retains the two evidence records \[Smith2018\] \[Lee20
 
 ### Analysis Run 5
 
-- Run ID: faa6acaa4dd3-20260729T100003Z-result01
-- Logical run key: faa6acaa4dd35f202952632a85684dbf44e25e29657a459da8a403fa4523afe5
+- Run ID: ac164fd0bd59-20260729T100003Z-result01
+- Logical run key: ac164fd0bd5905f1764e1cf1026ac1a85b1122d516410da7d139356a27a8a1ee
 - Matrix role: SELECTED
 - Corpus ID: 9e0a6894ecd5b66d4f75ea213af39dac8a4d83749e3961f341d1cf016466b107
 - Index ID: e71fe989cc991c41171f01e89c55248d3616f50815b2b5f1921673aa6c339555
@@ -709,7 +709,7 @@ Synthesis: Local fallback retains the two evidence records \[Smith2018\] \[Lee20
 - Retrieval policy version: dimension-retrieval-v1
 - Extraction policy version: haiku-extraction-v1
 - Synthesis policy version: sonnet-synthesis-v1
-- Software commit: 34e0db307787f07ab9954478b6f4d5efd8c1963c
+- Software commit: 7647691a5bc5dbeded1488fba89edd15f238e8d1
 - Haiku model: claude-haiku-test
 - Haiku revision: 2026-01-01
 - Sonnet model: claude-sonnet-test
@@ -806,8 +806,8 @@ Synthesis: Local fallback retains the two evidence records \[Smith2018\] \[Lee20
 
 ### Analysis Run 6
 
-- Run ID: 3992b5295122-20260729T100004Z-failed01
-- Logical run key: 3992b529512200f3ac1116be461f6009d70366695b728493d6296b205439f876
+- Run ID: b4591daae71f-20260729T100004Z-failed01
+- Logical run key: b4591daae71f8f6afe80bdf990bb211a79baad16065449dedf5e025ee230b7b2
 - Matrix role: ALTERNATIVE
 - Corpus ID: 9e0a6894ecd5b66d4f75ea213af39dac8a4d83749e3961f341d1cf016466b107
 - Index ID: e71fe989cc991c41171f01e89c55248d3616f50815b2b5f1921673aa6c339555
@@ -820,7 +820,7 @@ Synthesis: Local fallback retains the two evidence records \[Smith2018\] \[Lee20
 - Retrieval policy version: dimension-retrieval-v1
 - Extraction policy version: haiku-extraction-v1
 - Synthesis policy version: sonnet-synthesis-v1
-- Software commit: 34e0db307787f07ab9954478b6f4d5efd8c1963c
+- Software commit: 7647691a5bc5dbeded1488fba89edd15f238e8d1
 - Haiku model: claude-haiku-test
 - Haiku revision: 2026-01-01
 - Sonnet model: claude-sonnet-test
@@ -876,12 +876,12 @@ No extraction records.
 
 | Run ID | Logical run key | Topic | Dimension | State | Matrix role |
 | --- | --- | --- | --- | --- | --- |
-| d7e17af3e496-20260729T100000Z-problem1 | d7e17af3e496c093ffc9788e50533dfa833249b7884b224d40554dfb313655f7 | deterministic attention | Problem | SUCCESS | SELECTED |
-| 341e6b9b10de-20260729T100001Z-dupe002 | 341e6b9b10def48a93432129c32494d0319a3c06c1f8b241438071fc9a6329df | deterministic attention | Method | SUCCESS | ALTERNATIVE |
-| 341e6b9b10de-20260729T100001Z-repair01 | 341e6b9b10def48a93432129c32494d0319a3c06c1f8b241438071fc9a6329df | deterministic attention | Method | SUCCESS | SELECTED |
-| b8331cc01718-20260729T100002Z-dataset1 | b8331cc01718918b6101ea33066bf633ea7bbdf9b111aa73ca448a17ea665b7c | deterministic attention | Dataset | PARTIAL | SELECTED |
-| faa6acaa4dd3-20260729T100003Z-result01 | faa6acaa4dd35f202952632a85684dbf44e25e29657a459da8a403fa4523afe5 | deterministic attention | Results | DEGRADED | SELECTED |
-| 3992b5295122-20260729T100004Z-failed01 | 3992b529512200f3ac1116be461f6009d70366695b728493d6296b205439f876 | deterministic attention | Limitations | FAILED | ALTERNATIVE |
+| be40597b4fa5-20260729T100000Z-problem1 | be40597b4fa5105388cbd94bdfdd8c456e1c7f5d93298ec28a173c0e686c7334 | deterministic attention | Problem | SUCCESS | SELECTED |
+| bc5dd305e8f2-20260729T100001Z-dupe002 | bc5dd305e8f262cedd663cdcc9f68744494c2c543133f491361a9d67b6e7f25c | deterministic attention | Method | SUCCESS | ALTERNATIVE |
+| bc5dd305e8f2-20260729T100001Z-repair01 | bc5dd305e8f262cedd663cdcc9f68744494c2c543133f491361a9d67b6e7f25c | deterministic attention | Method | SUCCESS | SELECTED |
+| 19d7ed63ba0b-20260729T100002Z-dataset1 | 19d7ed63ba0bab0d33335b2cc36bd89853c41a328569094c99e7988e8a312401 | deterministic attention | Dataset | PARTIAL | SELECTED |
+| ac164fd0bd59-20260729T100003Z-result01 | ac164fd0bd5905f1764e1cf1026ac1a85b1122d516410da7d139356a27a8a1ee | deterministic attention | Results | DEGRADED | SELECTED |
+| b4591daae71f-20260729T100004Z-failed01 | b4591daae71f8f6afe80bdf990bb211a79baad16065449dedf5e025ee230b7b2 | deterministic attention | Limitations | FAILED | ALTERNATIVE |
 
 ## 10. Report Limitations
 

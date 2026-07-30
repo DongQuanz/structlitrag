@@ -2,501 +2,298 @@
 
 # StructLitRAG
 
-**Dimension-Aware Retrieval-Augmented Generation for Academic Literature Synthesis**
+**Dimension-Aware Retrieval-Augmented Generation for Traceable Academic Literature
+Synthesis**
 
-[![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
-[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
-[![Streamlit](https://img.shields.io/badge/streamlit-1.35%2B-FF4B4B.svg)](https://streamlit.io/)
-[![FAISS](https://img.shields.io/badge/FAISS-CPU-orange.svg)](https://github.com/facebookresearch/faiss)
-[![Claude](https://img.shields.io/badge/Anthropic-Claude-D4A27F.svg)](https://www.anthropic.com/)
-
-[**Quickstart**](#-quickstart) · [**Architecture Overview**](#architecture-overview) · [**Usage**](#-usage) · [**Evaluation**](#-evaluation) · [**Citation**](#-citation)
+[Overview](#project-overview) · [Why StructLitRAG?](#why-structlitrag) ·
+[Quickstart](#quickstart) · [Architecture](#architecture-overview) ·
+[Documentation](#documentation)
 
 </div>
 
 ---
 
-## Overview
+## Project overview
 
-**StructLitRAG** is a specialized RAG pipeline for academic literature synthesis. Unlike open-ended Q&A tools (Elicit, Consensus, Perplexity), StructLitRAG enforces a structured analytical framework: every paper is decomposed and synthesized along **five fixed research dimensions** — *Problem · Method · Dataset · Results · Limitations*.
+StructLitRAG is a local-first research workspace for comparing an academic corpus across
+five research dimensions:
 
-The output is twofold:
+`Problem` · `Method` · `Dataset` · `Results` · `Limitations`
 
-1. A **Literature Matrix** — a paper × dimension table that visualizes an entire corpus at a glance.
-2. A **deterministic Markdown report** — a human-readable view derived from the canonical JSON workspace export.
+Literature comparison is difficult when papers describe their questions, methods,
+datasets, findings, and caveats in different places and at different levels of detail.
+StructLitRAG organizes analysis around the same five dimensions for every paper, making
+cross-paper comparison a first-class output rather than an afterthought.
 
-The system is built from scratch (no LangChain or LlamaIndex) to maintain full transparency over each pipeline stage, and runs entirely on CPU with a local FAISS index.
+The system combines dimension-aware retrieval, per-paper evidence extraction, cross-paper
+synthesis, an evidence-derived literature matrix, and portable outputs while retaining
+exact evidence references and explicit failure states.
 
-### Why StructLitRAG?
+The current application operates on an inspected fixed/local corpus. It is a local
+research application, not a public hosted service or production deployment.
 
-| Tool | Limitation | StructLitRAG Advantage |
-|---|---|---|
-| Elicit.org | Cloud-only; no custom PDF upload | Local corpus, offline-capable indexing |
-| Consensus.app | Free-form Q&A only; no structured output | Dimension-aware Literature Matrix |
-| Perplexity Academic | No custom corpus support | User-specified paper set via arXiv |
-| **StructLitRAG** | — | Local FAISS, canonical JSON and derived Markdown, ablation-ready |
+## Why StructLitRAG?
 
----
+StructLitRAG is designed for structured, traceable comparison:
 
-## Architecture Overview
+| Capability | What it provides |
+| --- | --- |
+| Five-dimension analysis | A consistent view of each paper's problem, method, dataset, results, and limitations |
+| Shared analysis service | The same application path for one selected dimension or all five |
+| Evidence traceability | Paper, retrieval, and source-chunk references retained with each result |
+| Matrix/synthesis separation | Per-paper extraction in matrix cells; cross-paper synthesis in its own view |
+| Truthful outcomes | Partial, degraded, failed, unavailable, and not-run states remain visible |
+| Portable outputs | Canonical JSON plus derived Markdown, citation text, and BibTeX |
+| Passive reruns | No implicit analysis execution during ordinary application reruns |
 
-StructLitRAG follows a Sprint 2-ready data flow: `ingest.py` searches arXiv, downloads PDFs, parses text, and chunks papers into `data/chunks/chunks.json`; `src/retrieval/indexer.py` embeds those chunks with `all-MiniLM-L6-v2` and saves a FAISS index; `query.py` then retrieves dimension-relevant chunks, extracts per-paper summaries with Claude Haiku (`claude-haiku-4-5-20251001`), and synthesizes a cross-paper paragraph with Claude Sonnet (`claude-sonnet-4-6`). In short:
+## Core outputs
 
-```text
-ingest → chunk → index → retrieve → synthesize
-```
+### 1. Literature Matrix
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                      INGESTION (Sprint 1)                       │
-├─────────────────────────────────────────────────────────────────┤
-│  arXiv API  ──►  PDF Downloader  ──►  PyMuPDF Parser            │
-│   (search)        (local cache)        (header/footer filter)   │
-│                                              │                  │
-│                                              ▼                  │
-│                                   tiktoken Chunker              │
-│                                   (512 tok, overlap 64)         │
-│                                              │                  │
-│                                              ▼                  │
-│                                       chunks.json               │
-└─────────────────────────────────────────────────────────────────┘
-                                              │
-┌─────────────────────────────────────────────▼───────────────────┐
-│                      RETRIEVAL (Sprint 2)                       │
-├─────────────────────────────────────────────────────────────────┤
-│  Sentence-Transformers  ──►  FAISS IndexFlatIP                  │
-│  (all-MiniLM-L6-v2)          (L2-normalized, cosine search)     │
-│                                              │                  │
-│                                              ▼                  │
-│             Dimension-Aware Query Templates × 5                 │
-│            (Problem / Method / Dataset / Results / Limitations) │
-│                                              │                  │
-│                                              ▼                  │
-│             Top-K Retrieval + Per-Paper Deduplication           │
-└─────────────────────────────────────────────────────────────────┘
-                                              │
-┌─────────────────────────────────────────────▼───────────────────┐
-│                     SYNTHESIS (Sprint 2-3)                      │
-├─────────────────────────────────────────────────────────────────┤
-│  Claude Haiku     ──►   Per-paper extraction                    │
-│  claude-haiku-4-5-20251001 (cost-optimized)                     │
-│                                              │                  │
-│                                              ▼                  │
-│  Claude Sonnet    ──►   Cross-paper synthesis per dimension     │
-│  claude-sonnet-4-6 (quality-tier)                               │
-└─────────────────────────────────────────────────────────────────┘
-                                              │
-┌─────────────────────────────────────────────▼───────────────────┐
-│                         OUTPUT (Sprint 3)                       │
-├─────────────────────────────────────────────────────────────────┤
-│   Literature Matrix  ·  Canonical JSON  ·  Derived Markdown     │
-│               (source/output APIs; matrix UI)                  │
-└─────────────────────────────────────────────────────────────────┘
-```
+The Literature Matrix is a paper × dimension view with one cell for every paper and
+research dimension. Each cell is built only from that paper's extraction record for the
+selected run.
 
----
+### 2. Dimension-Level Synthesis
 
-## Key Features
+Each analyzed dimension can include a cross-paper synthesis. It is displayed separately
+from the matrix, so a corpus-level conclusion cannot be mistaken for per-paper evidence.
 
-- **Dimension-aware synthesis** — Five fixed research dimensions ensure structured, comparable output across papers.
-- **Literature Matrix** — Tabular paper × dimension overview for instant corpus visualization.
-- **Dual-model cost optimization** — Claude Haiku for extraction, Claude Sonnet for synthesis (~$0.48/run on 50 papers).
-- **Local and private** — FAISS index runs on CPU locally; user controls their own API key.
-- **Deterministic export** — Canonical JSON plus a human-readable Markdown report with explicit evidence and outcome states.
-- **Ablation-ready** — Built-in support for comparing chunk size, overlap, top-K, and embedding model.
-- **Built from scratch** — No LangChain or LlamaIndex dependency; every component is transparent and modifiable.
+### 3. Evidence and Provenance
 
----
+Retrieved evidence retains the paper ID, retrieval reference, source chunk ID, retrieval
+score, and stored character offset when available. Source excerpts are loaded only
+through a separate inspection action.
 
-## Requirements
+The retrieval score is not confidence or claim support. Traceability is chunk-level; it
+does not establish sentence-level entailment or a PDF page number.
 
-| Component | Minimum | Recommended |
-|---|---|---|
-| Python | 3.10 | 3.11 |
-| RAM | 8 GB | 16 GB |
-| Storage | 3 GB free | 5 GB |
-| GPU | Not required | Not required |
-| OS | Linux / macOS / Windows (WSL2) | Linux or macOS |
-| Anthropic API Key | Required (~$15 credit) | — |
+### 4. Portable Outputs
 
----
+The output layer provides:
 
-## 🚀 Quickstart
+- canonical JSON workspace data;
+- derived Markdown generated from that JSON;
+- bounded citation rendering for the same papers;
+- truthful `@misc` BibTeX with one key per paper.
 
-```bash
-# Clone and enter the repository
-git clone https://github.com/DongQuanz/StructLitRAG.git
-cd StructLitRAG
+These renderers preserve supplied metadata. They do not infer DOI, venue, pages, or
+publication status.
 
-# Set up environment
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+## Quickstart
 
-# Configure ANTHROPIC_API_KEY through your shell's secure environment mechanism
-
-# Step 1: ingest papers and create data/chunks/chunks.json
-python ingest.py --query "vision transformer" --n 20
-
-# Step 2: build the FAISS index from chunks
-python src/retrieval/indexer.py --chunks data/chunks/chunks.json --output data/index
-
-# Step 3: retrieve and synthesize one research dimension
-python query.py --topic "vision transformer" --dimension Method --top-k 5
-
-# Or launch the web UI
-streamlit run app.py
-```
-
----
-
-## Installation
-
-### 1. Clone the repository
-
-```bash
-git clone https://github.com/DongQuanz/StructLitRAG.git
-cd StructLitRAG
-```
-
-### 2. Create a virtual environment
+Create a virtual environment and install the development requirements:
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate           # Linux / macOS
-# .venv\Scripts\activate            # Windows PowerShell
+source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
 ```
 
-### 3. Install dependencies
+Start the application:
 
 ```bash
-pip install -r requirements.txt
+streamlit run app/streamlit_app.py
 ```
 
-**`requirements.txt`**
+Startup is passive. It does not inspect a corpus, build an index, retrieve evidence, load
+source excerpts, or execute provider calls. No provider credential is required to start
+the app or inspect readiness.
 
-```
-arxiv>=2.1.0
-pymupdf>=1.23
-tiktoken>=0.7
-sentence-transformers>=2.7
-faiss-cpu>=1.8
-anthropic>=0.30
-bert-score>=0.3
-streamlit>=1.35
-numpy>=1.26
-```
+The fixed/local workflow uses these default inputs:
 
-### 4. Configure your API key
+- corpus manifest: `data/corpus_manifest.json`
+- chunks: `data/chunks/chunks.json`
+- index root: `data/index`
 
-```bash
-# Set ANTHROPIC_API_KEY through your shell's secure environment mechanism
-```
+Generated corpora, PDFs, chunks, indexes, caches, and synthesis output are local runtime
+data and must not be committed.
 
-Do not commit the credential to the repository.
+## Application workflow
 
----
+1. Choose **Load and inspect fixed/local corpus**.
+2. Review the corpus and index compatibility result.
+3. Reuse a compatible index, or choose the available build/rebuild action when required.
+4. Enter the research topic.
+5. Choose one dimension or all five.
+6. Prepare the exact analysis plan.
+7. Separately confirm execution.
+8. Inspect outcomes, evidence, provenance, synthesis, and the Literature Matrix.
+9. Load source excerpts explicitly when deeper inspection is required.
 
-## 📖 Usage
+Preparation shows the exact planned work without executing provider calls. Execution
+requires a separate confirmation.
 
-### Step 1 — Ingest papers from arXiv
+A compatible index is reused without rebuilding. Missing, stale, and corrupt index states
+remain visible and require a deliberate build or rebuild action. Earlier completed
+dimensions remain available if a later dimension fails.
 
-Search arXiv, download PDFs, extract text, and chunk into 512-token segments.
+For result-state details and recovery behavior, see
+[Application usage](docs/application-usage.md).
 
-```bash
-python ingest.py --query "vision transformer" --n 20
-```
+## Architecture overview
 
-**Output:** `data/chunks/chunks.json` containing 150–400 chunks with full metadata.
+The application follows one UI-neutral analysis path from inspected local data to
+traceable outputs:
 
-```
-[1/4] Searching arXiv: "vision transformer" → 20 papers found
-[2/4] Downloading PDFs → data/pdfs/  (skipped: 2 scanned)
-[3/4] Parsing and filtering header/footer noise...
-[4/4] Chunking with tiktoken (512 tok, 64 overlap)...
-✓ Generated 312 chunks → data/chunks/chunks.json
-```
-
-**Options**
-
-| Flag | Description | Default |
-|---|---|---|
-| `--query` | arXiv search keyword (required) | — |
-| `--n` | Number of papers to fetch | 20 |
-| `--output` | Output directory | `data/chunks` |
-
-### Step 2 — Build the FAISS index
-
-Embed all chunks with `all-MiniLM-L6-v2` and build a local FAISS index. Run this **once after each ingest**.
-
-```bash
-python src/retrieval/indexer.py --chunks data/chunks/chunks.json --output data/index
-```
-
-**Output:** `data/index/index.faiss` and `data/index/metadata.json`.
-
-**Expected output**
-
-```
-[Indexer] Loaded 150-400 chunks
-Batches: 100%|██████████| ...
-[Indexer] Saved 150-400 vectors → data/index/
+```text
+fixed/local corpus
+        ↓
+explicit corpus and index inspection
+        ↓
+compatible index reuse or explicit rebuild
+        ↓
+prepare exact one-dimension or all-five plan
+        ↓
+separate execution confirmation
+        ↓
+dimension-aware retrieval
+        ↓
+per-paper evidence extraction
+        ↓
+cross-paper synthesis
+        ↓
+literature matrix + canonical JSON
+        ↓
+derived Markdown + citations + BibTeX
 ```
 
-### Step 3 — Query by dimension
+Layer ownership stays deliberately clear:
 
-Retrieve relevant chunks and synthesize a Related Work paragraph for a chosen dimension.
+| Layer | Responsibility |
+| --- | --- |
+| Streamlit presentation | Readiness, analysis controls, state-aware results, evidence inspection, and matrix views |
+| Application services | Corpus/index lifecycle, requests, run persistence, progress, duplicate guards, and provenance |
+| Retrieval and synthesis | Dimension-aware retrieval, per-paper extraction, and cross-paper synthesis boundaries |
+| Output | Matrix assembly, JSON validation/persistence, Markdown, citation text, and BibTeX |
 
-```bash
-python query.py --topic "vision transformer" --dimension Method --top-k 5
-```
+Streamlit does not parse command-line output and does not call provider SDKs or FAISS
+directly. Source modules under `src/` do not depend on `app/`. Output renderers consume
+validated, detached workspace records.
 
-**Available dimensions:** `Problem` · `Method` · `Dataset` · `Results` · `Limitations`
+See [Architecture](docs/architecture.md) for the detailed dependency and trust
+boundaries.
 
-**Expected output**
+## Project structure
 
-```
-[1/3] Retrieving top-5 chunks for dimension 'Method'...
-Retrieved 5 chunks from 4 papers.
+The maintained repository is organized around the application, service, and output
+layers:
 
-[2/3] Extracting per-paper summaries (Claude Haiku)...
-[Haiku] Extracted 'Method' for: Attention Is All You Need...
-
-[3/3] Synthesizing cross-paper paragraph (Claude Sonnet)...
-============================================================
-SYNTHESIS — METHOD | Topic: vision transformer
-============================================================
-<paragraph 150–200 words with citations [AuthorYear]>
-============================================================
-✅ Saved → data/synthesis/vision_transformer_Method.json
-```
-
-The saved JSON preserves the legacy fields `topic`, `dimension`, `top_k`, `n_papers`,
-`paper_summaries`, and `synthesis`. It also includes `status`, `generation_mode`,
-`contract_compliant`, `fallback_reason`, `warnings`, `citations_validated`, and `model_stages`.
-A normal Claude synthesis is marked `generation_mode: "claude_sonnet"` and
-`contract_compliant: true` only after the 150–200-word, format, and citation checks pass.
-If Claude is unavailable or its response fails validation, the pipeline saves the local
-context-only text for resilience but marks it `status: "degraded"`,
-`generation_mode: "local_fallback"`, and `contract_compliant: false`. The CLI writes the
-degradation warning to `stderr`, leaving the saved JSON machine-readable.
-
-> Note: `src/retrieval/retriever.py` is an internal module used by `query.py`; it is not intended to be run directly from the CLI.
-
-### Step 4 — Launch the web UI
-
-```bash
-streamlit run app.py
-```
-
-Open your browser at `http://localhost:8501`.
-
-| Page | Function |
-|---|---|
-| 🔍 **Search & Ingest** | Enter keyword and paper count; pipeline runs automatically |
-| 📊 **Literature Matrix** | Browse the paper × dimension table |
-| ⚙️ **Settings** | Configure API key, chunk size, overlap, top-K |
-
-Canonical JSON, deterministic Markdown, and bounded citation/BibTeX rendering are
-available through the `src.output` APIs. Streamlit download controls are not implemented.
-
----
-
-## Project Structure
-
-```
+```text
 StructLitRAG/
-├── ingest.py                       # CLI entry point — ingestion pipeline
-├── query.py                        # CLI entry point — retrieval and synthesis
-├── app.py                          # Streamlit web application
-├── requirements.txt
-├── README.md
-├── LICENSE
-│
+├── app/
+│   ├── streamlit_app.py
+│   ├── analysis.py
+│   ├── readiness.py
+│   └── components/
 ├── src/
+│   ├── application/
 │   ├── ingestion/
-│   │   ├── arxiv_search.py         # arXiv API client
-│   │   └── pdf_downloader.py       # PDF download with local cache
-│   ├── processing/
-│   │   ├── pdf_parser.py           # PyMuPDF text extraction
-│   │   └── chunker.py              # Token-based chunker (tiktoken)
+│   ├── indexing/
 │   ├── retrieval/
-│   │   ├── indexer.py              # FAISS index builder
-│   │   └── retriever.py            # Dimension-aware retrieval
-│   └── synthesis/
-│       └── synthesizer.py          # Claude Haiku + Sonnet integration
-│
-├── data/                           # All generated artifacts (gitignored)
-│   ├── pdfs/                       # Downloaded PDFs
-│   ├── chunks/chunks.json          # Tokenized chunks with metadata
-│   ├── index/                      # FAISS index + metadata
-│   └── synthesis/                  # Synthesis output JSON
-│
-├── tests/                          # Unit and integration tests
-│   ├── test_arxiv_search.py
-│   ├── test_chunker.py
-│   └── test_retriever.py
-│
-└── eval/                           # Evaluation framework
-    ├── benchmark.json              # 20 Q&A pairs with expected answers
-    ├── eval_bertscore.py           # Automated BERTScore evaluation
-    └── human_eval_rubric.md        # Human evaluation guidelines
+│   ├── synthesis/
+│   └── output/
+├── docs/
+├── tests/
+└── scripts/
+    └── check_artifacts.py
 ```
 
----
+Network-facing ingestion utilities are separate from the local Streamlit workflow; the
+application does not automatically search for or download papers.
 
-## Data Schema
+## Export and traceability guarantees
 
-Each chunk in `chunks.json` contains exactly **9 required keys**:
+JSON is the canonical portable workspace. Markdown, citation text, and BibTeX are derived
+views of validated JSON workspace records.
 
-```json
-{
-  "chunk_id":     "2010.11929_chunk_003",
-  "paper_id":     "2010.11929",
-  "title":        "An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale",
-  "authors":      "Dosovitskiy, A., Beyer, L., Kolesnikov, A., ...",
-  "year":         2021,
-  "chunk_index":  3,
-  "total_chunks": 47,
-  "text":         "We split an image into fixed-size patches, linearly embed each...",
-  "token_count":  498
-}
-```
+The output rules are intentionally simple:
 
----
+- matrix cells contain per-paper extraction summaries only;
+- final cross-paper synthesis remains separate from matrix cells;
+- one BibTeX key maps to one paper;
+- missing publication metadata is omitted rather than invented;
+- unavailable evidence remains unavailable instead of appearing successful.
 
-## Dimension Query Templates
+Current public format versions are:
 
-Each of the five research dimensions is associated with a fixed query template that biases retrieval toward the relevant content:
+| Format | Version |
+| --- | ---: |
+| Corpus manifest | 1 |
+| Index manifest | 1 |
+| Workspace JSON | 1 |
+| Literature Matrix | 1 |
+| Markdown | 1 |
+| Citation export | 1 |
 
-```python
-DIMENSION_QUERIES = {
-    "Problem":     "{topic}: research problem, challenge, motivation, gap in literature",
-    "Method":      "{topic}: proposed method, model architecture, algorithm, approach",
-    "Dataset":     "{topic}: dataset, benchmark, evaluation data, corpus, experiments",
-    "Results":     "{topic}: results, performance, accuracy, SOTA, comparison, metrics",
-    "Limitations": "{topic}: limitations, future work, weaknesses, drawbacks, scope",
-}
-```
+Detailed output behavior is documented in
+[Application usage](docs/application-usage.md) and
+[Architecture](docs/architecture.md).
 
-This dimension-aware retrieval — together with the structured synthesis output — constitutes the **primary technical contribution** of StructLitRAG.
+## Development and validation
 
----
-
-## 🧪 Evaluation
-
-### Automated — BERTScore
+Run the repository validation commands:
 
 ```bash
-python eval/eval_bertscore.py \
-    --synthesis data/synthesis/ \
-    --benchmark eval/benchmark.json
+pytest -q
+ruff check .
+ruff format --check .
+python scripts/check_artifacts.py
 ```
 
-Reports BERTScore Precision, Recall, and F1 against expert-written reference answers on a 20-question benchmark. Target: **F1 ≥ 0.85**.
+Authoritative tests run offline using existing local assets and mocked external
+boundaries. They must not download tokenizers, embeddings, models, PDFs, or metadata.
+Continuous integration runs pytest, Ruff lint, Ruff formatting, and the artifact scan.
 
-### Human Evaluation Rubric
+## Security and artifact policy
 
-| Criterion | Question | Scale |
-|---|---|---|
-| **Faithfulness** | Does the output contain information not present in the source? | 0–2 |
-| **Answer Relevancy** | Does the output address the queried dimension correctly? | 0–2 |
-| **Citation Accuracy** | Are paper citations correct in name and year? | 0–2 |
+Provider credentials are supplied through the configured process environment. Credential
+values must never enter source, portable workspace state, exports, logs, or tracked
+artifacts.
 
-### Ablation Study
+Generated PDFs, full source text, model or provider payloads, caches, index binaries, raw
+errors, prompts, and user-home paths are not tracked. Passive startup, readiness
+inspection, and plan preparation do not execute provider calls.
 
-The evaluation framework supports controlled experiments across four variables:
+See [Artifact and security policy](docs/artifact-policy.md) for approved artifact roots,
+content restrictions, and scanner behavior.
 
-| Variable | Values Tested | Primary Metric |
-|---|---|---|
-| Chunk size | 256 / **512** / 1024 tokens | BERTScore F1 |
-| Overlap | 0 / **64** / 128 tokens | BERTScore F1 + Faithfulness |
-| Top-K retrieval | 3 / **5** / 10 chunks | BERTScore F1 + token cost |
-| Embedding model | **MiniLM-L6** vs mpnet-base | BERTScore F1 + latency |
+## Current limitations
 
-*Baseline configuration shown in **bold**.*
+- The Streamlit workflow operates on a fixed/local corpus; it does not provide arbitrary
+  public upload or automatic public ingestion.
+- Analysis preparation and confirmation are less discoverable when the sidebar is
+  collapsed.
+- Source traceability is chunk-level, not sentence- or page-level verification.
+- Scanned or low-text PDFs do not have an OCR fallback.
+- DOI and venue enrichment are not implemented.
+- IEEE, APA, MLA, CSV, and LaTeX output are not implemented.
+- Authentication, public deployment, and production concurrency are not provided, and no
+  production-readiness claim is made.
+- No benchmark execution or formal evaluation result is presented.
 
----
+## Documentation
 
-## API Cost Estimation
+- [Application usage](docs/application-usage.md) — local workflow, state meanings,
+  evidence inspection, and recovery.
+- [Architecture](docs/architecture.md) — layer ownership, analysis flow, and trust
+  boundaries.
+- [Artifact and security policy](docs/artifact-policy.md) — tracked-artifact allowlists
+  and privacy rules.
 
-Per full pipeline run on 50 papers with 5 synthesis queries:
+## Ingestion utilities
 
-| Stage | Model | Estimated Cost |
-|---|---|---|
-| Per-paper extraction | Claude Haiku | ~$0.12 |
-| Cross-paper synthesis (5 dimensions) | Claude Sonnet (input) | ~$0.24 |
-| Synthesis output tokens | Claude Sonnet (output) | ~$0.12 |
-| **Total per run** | | **~$0.48** |
-| **Full development cycle (~30 runs)** | | **~$10–15** |
+The repository includes separate command-line utilities for arXiv search and PDF
+download:
 
-Verify current pricing at the [Anthropic API documentation](https://docs.claude.com).
-
----
-
-## Known Limitations
-
-- **arXiv-only scope.** Papers behind paywalls (Springer, ACM, IEEE Xplore) are not supported. This is a deliberate design decision documented in the project proposal.
-- **Scanned PDFs are skipped.** Image-based PDFs cannot be text-extracted; they are logged and excluded. OCR support is out of scope.
-- **Two-column layouts.** PyMuPDF generally handles these well, but reading order may be incorrect for unusually complex layouts.
-- **Stateless CLI queries.** Each `query.py` invocation is independent; multi-turn follow-up is only available through the Streamlit UI's session state.
-- **English-only.** The synthesis pipeline and BERTScore evaluation assume English-language papers.
-
----
-
-## Roadmap
-
-- [x] **Sprint 1** — Data ingestion pipeline (arXiv → chunks.json)
-- [x] **Sprint 2** — RAG core (FAISS index + dimension retrieval + Claude synthesis)
-- [ ] **Sprint 3** — Streamlit UI + Literature Matrix + canonical JSON and deterministic Markdown export
-- [ ] **Sprint 4** — Ablation study + BERTScore evaluation + paper draft + HuggingFace Spaces deployment
-
----
-
-## Contributing
-
-This is an academic course project (Computational Thinking, 2025–2026). External contributions are not currently accepted, but feel free to fork and adapt the pipeline for your own research workflows.
-
-For bug reports or feature suggestions, please open an issue on the repository.
-
----
-
-## 📚 Citation
-
-If you use StructLitRAG in your research, please cite:
-
-```bibtex
-@misc{structlitrag2026,
-  title        = {StructLitRAG: Dimension-Aware Retrieval-Augmented Generation
-                  for Academic Literature Synthesis},
-  author       = {Danh-Phuong Nguyen, Dong-Quan Ngo-Nguyen, Ngoc-Phuc Nguyen, Minh-Anh Nguyen},
-  year         = {2026},
-  howpublished = {\url{https://github.com/DongQuanz/StructLitRAG}},
-  note         = {Computational Thinking Course Project, 2025--2026}
-}
+```bash
+python src/ingestion/arxiv_search.py --query "vision transformer" --n 5 --output papers.json
+python src/ingestion/pdf_downloader.py --input papers.json --cache-dir data/cache
 ```
-\* *All authors made equal contributions; the order is random.*
 
----
-
-## Acknowledgments
-
-- **arXiv** for open access to scientific papers.
-- **Sentence-Transformers** ([Reimers and Gurevych, 2019](https://arxiv.org/abs/1908.10084)) for the MiniLM embedding model.
-- **FAISS** ([Johnson et al., 2017](https://arxiv.org/abs/1702.08734)) for efficient similarity search.
-- **BERTScore** ([Zhang et al., 2020](https://arxiv.org/abs/1904.09675)) for the semantic evaluation metric.
-- **Anthropic Claude** for the language models powering extraction and synthesis.
-
----
+These utilities may contact external services when explicitly run. They are not invoked
+by passive application startup or the fixed/local readiness workflow.
 
 ## License
 
-Distributed under the MIT License. See [`LICENSE`](LICENSE) for details.
-
----
-
-<div align="center">
-
-**StructLitRAG** · Computational Thinking 2025–2026 · v2.0
-
-</div>
+Licensing terms are not currently provided in a tracked repository file.

@@ -33,7 +33,7 @@ from src.output import (
 APPLICATION_FIXTURES = Path(__file__).parent / "fixtures" / "application"
 GOLDEN = Path(__file__).parent / "fixtures" / "exports" / "workspace-v1.json"
 
-SOFTWARE_COMMIT = "34e0db307787f07ab9954478b6f4d5efd8c1963c"
+SOFTWARE_COMMIT = "7647691a5bc5dbeded1488fba89edd15f238e8d1"
 CLIENT_POLICY_ID = "c" * 64
 PROMPT_HASHES = {
     "extraction": "d" * 64,

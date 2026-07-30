@@ -22,7 +22,7 @@ from src.application.progress import ProgressEvent
 CORPUS_ID = "a" * 64
 INDEX_ID = "b" * 64
 CLIENT_POLICY_ID = EVALUATION_CLIENT_POLICY.policy_id
-SOFTWARE_COMMIT = "a43e1a9dcefab3f496e730df94016b059578a09a"
+SOFTWARE_COMMIT = "344c29bff9254246dd50385a856d1d3e6cc728df"
 PROMPT_HASHES = {
     "extraction": "d" * 64,
     "synthesis": "e" * 64,

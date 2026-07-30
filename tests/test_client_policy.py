@@ -231,7 +231,7 @@ def _workspace(policy: ClientPolicy) -> AnalysisWorkspace:
         index_id=INDEX_ID,
         index_dir="unused-index",
         chunks_path="unused-chunks.json",
-        software_commit="59caa07f85dede8178b36701095ba766e02878ff",
+        software_commit="94a19071740e092ad3ebbcf1db0701fbdd579282",
         client_policy_id=policy.policy_id,
     )
 

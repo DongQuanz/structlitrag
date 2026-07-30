@@ -21,7 +21,7 @@ FIXTURE_DIR = Path(__file__).parent / "fixtures" / "application"
 CORPUS_ID = "a" * 64
 OTHER_CORPUS_ID = "9" * 64
 INDEX_ID = "b" * 64
-SOFTWARE_COMMIT = "4968b4571efdbda00585d9e54419d973eb8879d1"
+SOFTWARE_COMMIT = "05a704b79282b97c4e0b084566671c481255dc22"
 CLIENT_POLICY_ID = "c" * 64
 PROMPT_HASHES = {
     "extraction": "d" * 64,

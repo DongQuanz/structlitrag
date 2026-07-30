@@ -32,8 +32,8 @@ from src.output import (
 REPOSITORY_ROOT = Path(__file__).parents[1]
 GOLDEN_JSON = REPOSITORY_ROOT / "tests" / "fixtures" / "exports" / "workspace-v1.json"
 GOLDEN_MARKDOWN = REPOSITORY_ROOT / "tests" / "fixtures" / "exports" / "expected_workspace.md"
-METHOD_RUN_ID = "341e6b9b10de-20260729T100001Z-repair01"
-METHOD_ALTERNATIVE_RUN_ID = "341e6b9b10de-20260729T100001Z-dupe002"
+METHOD_RUN_ID = "bc5dd305e8f2-20260729T100001Z-repair01"
+METHOD_ALTERNATIVE_RUN_ID = "bc5dd305e8f2-20260729T100001Z-dupe002"
 PAPER_ID = "1809.04281v3"
 
 
@@ -374,7 +374,7 @@ def test_valid_export_edge_states_are_labelled_without_fabrication(
     expected: str,
 ) -> None:
     def mutate(payload: dict[str, Any]) -> None:
-        record = _run_record(payload, "d7e17af3e496-20260729T100000Z-problem1")
+        record = _run_record(payload, "be40597b4fa5-20260729T100000Z-problem1")
         summary = record["sprint2_result"]["paper_summaries"][PAPER_ID]
         if state == "provenance_unavailable":
             summary["provenance_status"] = "unavailable"

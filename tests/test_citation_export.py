@@ -40,7 +40,7 @@ GOLDEN_CITATIONS = (
     REPOSITORY_ROOT / "tests" / "fixtures" / "exports" / "expected_workspace.citations.txt"
 )
 GOLDEN_BIBTEX = REPOSITORY_ROOT / "tests" / "fixtures" / "exports" / "expected_workspace.bib"
-ALTERNATIVE_RUN_ID = "341e6b9b10de-20260729T100001Z-dupe002"
+ALTERNATIVE_RUN_ID = "bc5dd305e8f2-20260729T100001Z-dupe002"
 PAPER_ID = "1809.04281v3"
 
 

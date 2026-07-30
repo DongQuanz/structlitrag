@@ -24,7 +24,7 @@ from src.application.orchestrator import (
 
 CORPUS_ID = "a" * 64
 INDEX_ID = "b" * 64
-SOFTWARE_COMMIT = "1c8aee24f264e349d2201319c33a1afabf55cd2e"
+SOFTWARE_COMMIT = "47e752a5882c2b9c5c6262e9171b0ba8d353b2c7"
 HAIKU_MODEL = {"id": "claude-haiku-test", "revision": "revision-1"}
 SONNET_MODEL = {"id": "claude-sonnet-test", "revision": "revision-1"}
 PROMPT_HASHES = {
@@ -131,7 +131,7 @@ def test_all_five_keys_are_computed_distinctly_in_canonical_order() -> None:
             prompt_hashes={**PROMPT_HASHES, "synthesis": "0" * 64},
         ),
         _key(_request(), policy_id="2" * 64),
-        _key(_request(), software_commit="0c5388b588b7a1f331fbf3d0cd1085d64b708be6"),
+        _key(_request(), software_commit="4a833623f03e33f0a7b41066bd2480eb522c6476"),
     ],
 )
 def test_every_identity_bearing_change_changes_the_logical_key(changed_key: str) -> None:

@@ -136,7 +136,7 @@ FIXTURES = json.loads({json.dumps(FIXTURES)!r})
 CORPUS_ID = {"a" * 64!r}
 INDEX_ID = {"b" * 64!r}
 GENERATION = "integrated-generation"
-SOFTWARE_COMMIT = {"0e8b9a2a7d25650d1710be83cb490534cc9d075b"!r}
+SOFTWARE_COMMIT = {"f67e0bbd4d000af0eae3bea0fc076d43fc341837"!r}
 
 calls = {{
     "inspect": 0,

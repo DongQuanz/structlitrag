@@ -429,18 +429,18 @@ def test_manifest_and_index_display_values_omit_embedded_paths_from_portable_sta
     fixed_inputs: _FixtureInputs,
 ) -> None:
     papers = [dict(paper) for paper in fixed_inputs.manifest.papers]
-    papers[0]["rights_status"] = r"path=C:\Users\Endipi\private"
+    papers[0]["rights_status"] = r"path=C:\Users\Example\private"
     papers[1]["license_when_known"] = 'file="\\\\server\\share\\private"'
     unsafe_multiline_warning = (
         "Review before release.\nartifact=/mnt/data/index.faiss\nDo not expose this location."
     )
     manifest = replace(
         fixed_inputs.manifest,
-        name="Corpus (path=/home/endipi/private)",
+        name="Corpus (path=/home/example/private)",
         papers=tuple(papers),
         extensions={
             **fixed_inputs.manifest.extensions,
-            "redistribution_policy": "source: file:///home/endipi/private",
+            "redistribution_policy": "source: file:///home/example/private",
             "warnings": [
                 "https://arxiv.org/abs/example",
                 "Ordinary prose, with punctuation (retained).",
@@ -503,10 +503,10 @@ def test_manifest_and_index_display_values_omit_embedded_paths_from_portable_sta
     portable = "\n".join(string_values(result.state_patch()))
 
     unsafe_values = (
-        "path=/home/endipi/private",
+        "path=/home/example/private",
         "artifact=/mnt/data/index.faiss",
-        "file:///home/endipi/private",
-        r"path=C:\Users\Endipi\private",
+        "file:///home/example/private",
+        r"path=C:\Users\Example\private",
         r"\\server\share\private",
         unsafe_multiline_warning,
         "/opt/private/corpus.json",
@@ -934,10 +934,10 @@ def test_apptest_omits_embedded_manifest_paths_and_keeps_safe_display_values() -
 import tempfile
 from pathlib import Path
 
-posix_label = "path=/home/endipi/private"
+posix_label = "path=/home/example/private"
 artifact_label = "artifact=/mnt/data/index.faiss"
-file_uri = "file:///home/endipi/private"
-windows_label = r"path=C:\\Users\\Endipi\\private"
+file_uri = "file:///home/example/private"
+windows_label = r"path=C:\\Users\\Example\\private"
 unc_label = r'file="\\\\server\\share\\private"'
 unc_fragment = r"\\\\server\\share\\private"
 unsafe_multiline_warning = (
