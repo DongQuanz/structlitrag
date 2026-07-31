@@ -56,6 +56,14 @@ _MATRIX_NAMES = frozenset(
         "build_literature_matrix",
     }
 )
+_REVIEW_NAMES = frozenset(
+    {
+        "LITERATURE_REVIEW_FORMAT_VERSION",
+        "literature_review_bytes",
+        "render_literature_review",
+        "render_literature_review_from_json",
+    }
+)
 
 __all__ = sorted(
     _CITATION_EXPORT_NAMES
@@ -63,6 +71,7 @@ __all__ = sorted(
     | _JSON_EXPORT_NAMES
     | _MARKDOWN_EXPORT_NAMES
     | _MATRIX_NAMES
+    | _REVIEW_NAMES
 )
 
 
@@ -78,6 +87,8 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module("src.output.citation_export"), name)
     if name in _MATRIX_NAMES:
         return getattr(import_module("src.output.matrix_builder"), name)
+    if name in _REVIEW_NAMES:
+        return getattr(import_module("src.output.literature_review"), name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 

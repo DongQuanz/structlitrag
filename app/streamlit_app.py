@@ -13,6 +13,7 @@ from app.components.evidence import (
 )
 from app.components.index_panel import render_index_panel
 from app.components.matrix import MATRIX_WIDGET_KEYS, render_matrix, render_matrix_controls
+from app.components.review_export import render_review_export
 from app.components.status import render_workspace_status
 from app.components.synthesis import render_synthesis_panel
 from app.components.topic_workflow import render_topic_workflow
@@ -312,6 +313,7 @@ matrix_intent = render_matrix_controls(
         if isinstance(record, dict) and isinstance(record.get("paper_id"), str)
     ),
 )
+active_matrix = None
 if isinstance(current_corpus_id, str) and paper_registry:
     try:
         matrix = build_literature_matrix(
@@ -323,6 +325,7 @@ if isinstance(current_corpus_id, str) and paper_registry:
         )
         matrix_view = build_matrix_view(matrix, catalog)
         render_matrix(matrix_view, matrix_intent)
+        active_matrix = matrix
     except Exception:
         st.warning("The literature matrix is unavailable because its records failed validation.")
 else:
@@ -330,4 +333,10 @@ else:
         "The literature matrix becomes available after explicit corpus inspection "
         "provides a safe paper registry."
     )
+render_review_export(
+    workspace,
+    active_matrix,
+    inputs=runtime_inputs,
+    get_index_handle=get_cached_index_handle,
+)
 validate_workspace_state(workspace)

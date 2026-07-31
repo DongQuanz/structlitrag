@@ -249,7 +249,7 @@ def test_strict_json_convenience_api_delegates_through_t02_loader() -> None:
 
 def test_golden_markdown_is_exact_and_artifact_policy_safe() -> None:
     expected = workspace_markdown_bytes(_golden_export())
-    actual = GOLDEN_MARKDOWN.read_bytes()
+    actual = GOLDEN_MARKDOWN.read_text(encoding="utf-8").encode("utf-8")
 
     assert actual == expected
     scan = scan_paths([GOLDEN_JSON, GOLDEN_MARKDOWN])

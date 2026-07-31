@@ -278,7 +278,7 @@ app.session_state[WORKSPACE_SESSION_KEY] = workspace
 app.session_state["unrelated_widget"] = "preserved"
 
 app.run()
-app.button[0].click().run()
+next(item for item in app.button if item.label == "Reset workspace").click().run()
 
 assert not app.exception, [item.value for item in app.exception]
 assert app.session_state[WORKSPACE_SESSION_KEY] == new_workspace_state()

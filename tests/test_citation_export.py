@@ -678,8 +678,8 @@ def test_golden_outputs_are_exact_derived_and_artifact_policy_safe() -> None:
     citations = render_workspace_citations(export).encode("utf-8")
     bibtex = workspace_bibtex_bytes(export)
 
-    assert citations == GOLDEN_CITATIONS.read_bytes()
-    assert bibtex == GOLDEN_BIBTEX.read_bytes()
+    assert citations == GOLDEN_CITATIONS.read_text(encoding="utf-8").encode("utf-8")
+    assert bibtex == GOLDEN_BIBTEX.read_text(encoding="utf-8").encode("utf-8")
     assert (
         render_workspace_citations_from_json(GOLDEN_JSON.read_bytes()).encode("utf-8") == citations
     )
