@@ -13,7 +13,7 @@ import re
 import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, ClassVar, Mapping
 
 from src.chunk_schema import validate_chunks
@@ -124,7 +124,11 @@ def _json_text(value: Mapping[str, Any]) -> str:
 
 def _reject_absolute_paths(value: Any, location: str = "$") -> None:
     if isinstance(value, str):
-        if Path(value).is_absolute():
+        if (
+            Path(value).is_absolute()
+            or PurePosixPath(value).is_absolute()
+            or PureWindowsPath(value).is_absolute()
+        ):
             raise ValueError(f"absolute paths are forbidden in index manifests at {location}")
         return
     if isinstance(value, dict):

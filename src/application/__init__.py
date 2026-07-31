@@ -75,6 +75,24 @@ _ORCHESTRATOR_EXPORTS = {
     "analyze_all",
     "run_dimension",
 }
+_CORPUS_PREPARATION_EXPORTS = {
+    "CORPUS_PLAN_SCHEMA_VERSION",
+    "WORKSPACE_POLICY",
+    "CorpusPreparationConfig",
+    "CorpusPreparationPlan",
+    "CorpusPreparationResult",
+    "CorpusPreparationStatus",
+    "DownloadArtifact",
+    "ExpectedAcquisitionAction",
+    "PaperPreparationRecord",
+    "PaperPreparationState",
+    "PreparedCorpus",
+    "PreparedIndexResult",
+    "build_prepared_corpus_index",
+    "corpus_plan_matches",
+    "execute_corpus_plan",
+    "prepare_corpus_plan",
+}
 _INDEX_SERVICE_EXPORTS = {
     "DEFAULT_INDEX_CONFIG",
     "IndexHandle",
@@ -87,6 +105,10 @@ _INDEX_SERVICE_EXPORTS = {
 
 
 def __getattr__(name: str):
+    if name in _CORPUS_PREPARATION_EXPORTS:
+        from . import corpus_preparation
+
+        return getattr(corpus_preparation, name)
     if name in _INDEX_SERVICE_EXPORTS:
         from . import index_service
 
@@ -110,6 +132,22 @@ __all__ = [
     "client_error_context",
     "resolve_client",
     "validate_client_configuration",
+    "CORPUS_PLAN_SCHEMA_VERSION",
+    "WORKSPACE_POLICY",
+    "CorpusPreparationConfig",
+    "CorpusPreparationPlan",
+    "CorpusPreparationResult",
+    "CorpusPreparationStatus",
+    "DownloadArtifact",
+    "ExpectedAcquisitionAction",
+    "PaperPreparationRecord",
+    "PaperPreparationState",
+    "PreparedCorpus",
+    "PreparedIndexResult",
+    "build_prepared_corpus_index",
+    "corpus_plan_matches",
+    "execute_corpus_plan",
+    "prepare_corpus_plan",
     "ApplicationErrorRecord",
     "ClientConfigurationError",
     "ProviderCallError",

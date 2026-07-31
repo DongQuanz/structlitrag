@@ -1,0 +1,448 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from src.application.corpus_preparation import (
+    CorpusPreparationConfig,
+    CorpusPreparationStatus,
+    DownloadArtifact,
+    ExpectedAcquisitionAction,
+    PaperPreparationState,
+    build_prepared_corpus_index,
+    corpus_plan_matches,
+    execute_corpus_plan,
+    prepare_corpus_plan,
+)
+from src.application.discovery import LiteratureSearchRequest, search_literature
+from src.application.index_manifest import IndexBuildConfig
+
+
+def _metadata(paper_id: str, year: int) -> dict[str, object]:
+    return {
+        "id": paper_id,
+        "title": f"Study {paper_id}",
+        "authors": [f"Author {paper_id}"],
+        "year": year,
+        "abstract": "Deterministic metadata for offline preparation.",
+        "categories": ["cs.IR"],
+        "pdf_url": f"https://arxiv.org/pdf/{paper_id}",
+    }
+
+
+def _search_result(ids: tuple[str, ...] = ("2501.00001v1", "2501.00002v2", "2501.00003v1")):
+    request = LiteratureSearchRequest.create(topic="evidence retrieval", result_limit=10)
+    return search_literature(
+        request,
+        search_backend=lambda *_: [
+            _metadata(paper_id, 2025 - index) for index, paper_id in enumerate(ids)
+        ],
+    )
+
+
+def _write_pdf(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"%PDF-1.7\n" + b"x" * (10 * 1024))
+    return path
+
+
+def _downloader(
+    paper,
+    cache_dir: Path,
+    action: ExpectedAcquisitionAction,
+) -> DownloadArtifact:
+    state = (
+        PaperPreparationState.CACHED
+        if action is ExpectedAcquisitionAction.CACHE_REUSE
+        else PaperPreparationState.DOWNLOADED
+    )
+    return DownloadArtifact(_write_pdf(cache_dir / f"{paper.paper_id}.pdf"), state)
+
+
+def _parser(path: str):
+    return {
+        "paper_id": Path(path).stem,
+        "full_text": "A sufficiently useful deterministic paper body.",
+        "page_count": 1,
+        "is_scanned": False,
+        "char_count": 47,
+    }
+
+
+def _chunker(parsed, metadata, chunk_size, overlap):
+    del chunk_size, overlap
+    return [
+        {
+            "chunk_id": f"{metadata['paper_id']}:0000",
+            "paper_id": metadata["paper_id"],
+            "title": metadata["title"],
+            "authors": metadata["authors"],
+            "year": metadata["year"],
+            "chunk_index": 0,
+            "total_chunks": 1,
+            "text": parsed["full_text"],
+            "token_count": 8,
+            "char_offset": 0,
+        }
+    ]
+
+
+def _plan(ids: tuple[str, ...] = ("2501.00001v1", "2501.00002v2"), **kwargs):
+    result = _search_result()
+    return prepare_corpus_plan(result, ids, CorpusPreparationConfig(), **kwargs)
+
+
+def test_exact_plan_freezes_order_metadata_config_actions_and_active_readiness() -> None:
+    result = _search_result()
+    config = CorpusPreparationConfig(chunk_size=256, overlap=32)
+    plan = prepare_corpus_plan(
+        result,
+        ("2501.00002v2", "2501.00001v1"),
+        config,
+        cache_available={"2501.00002v2": True},
+        active_corpus_id="a" * 64,
+        active_index_id="b" * 64,
+    )
+
+    assert plan.selected_paper_ids == ("2501.00002v2", "2501.00001v1")
+    assert plan.expected_actions == (
+        ("2501.00002v2", ExpectedAcquisitionAction.CACHE_REUSE),
+        ("2501.00001v1", ExpectedAcquisitionAction.DOWNLOAD),
+    )
+    assert corpus_plan_matches(
+        plan,
+        result,
+        plan.selected_paper_ids,
+        config,
+        cache_available={"2501.00002v2": True},
+        active_corpus_id="a" * 64,
+        active_index_id="b" * 64,
+    )
+    assert not corpus_plan_matches(
+        plan,
+        result,
+        tuple(reversed(plan.selected_paper_ids)),
+        config,
+        cache_available={"2501.00002v2": True},
+        active_corpus_id="a" * 64,
+        active_index_id="b" * 64,
+    )
+    assert not corpus_plan_matches(
+        plan,
+        result,
+        plan.selected_paper_ids,
+        CorpusPreparationConfig(chunk_size=257, overlap=32),
+        cache_available={"2501.00002v2": True},
+        active_corpus_id="a" * 64,
+        active_index_id="b" * 64,
+    )
+    assert not corpus_plan_matches(
+        plan,
+        result,
+        plan.selected_paper_ids,
+        config,
+        cache_available={"2501.00002v2": True},
+        active_corpus_id="c" * 64,
+        active_index_id="b" * 64,
+    )
+
+
+def test_empty_unknown_and_duplicate_selection_are_rejected() -> None:
+    result = _search_result()
+    config = CorpusPreparationConfig()
+    with pytest.raises(ValueError):
+        prepare_corpus_plan(result, (), config)
+    with pytest.raises(ValueError):
+        prepare_corpus_plan(result, ("2501.99999v1",), config)
+    with pytest.raises(ValueError):
+        prepare_corpus_plan(
+            result,
+            ("2501.00001v1", "2501.00001v1"),
+            config,
+        )
+    with pytest.raises(ValueError):
+        CorpusPreparationConfig(parser_config={"local_path": r"C:\private\paper.pdf"})
+    with pytest.raises(ValueError):
+        CorpusPreparationConfig(parser_config={"threshold": 0.5})
+
+
+def test_exact_confirmation_is_required_before_any_acquisition(tmp_path: Path) -> None:
+    calls = 0
+
+    def downloader(*args):
+        nonlocal calls
+        calls += 1
+        return _downloader(*args)
+
+    with pytest.raises(ValueError):
+        execute_corpus_plan(
+            _plan(),
+            confirmed_plan_id="0" * 64,
+            workspace_root=tmp_path,
+            downloader=downloader,
+            parser=_parser,
+            chunker=_chunker,
+        )
+    assert calls == 0
+
+
+def test_partial_download_failure_continues_and_finalizes_two_usable_papers(
+    tmp_path: Path,
+) -> None:
+    plan = _plan(("2501.00001v1", "2501.00002v2", "2501.00003v1"))
+    progress: list[tuple[str, PaperPreparationState]] = []
+
+    def downloader(paper, cache_dir, action):
+        if paper.paper_id == "2501.00002v2":
+            return None
+        return _downloader(paper, cache_dir, action)
+
+    result = execute_corpus_plan(
+        plan,
+        confirmed_plan_id=plan.plan_id,
+        workspace_root=tmp_path,
+        downloader=downloader,
+        parser=_parser,
+        chunker=_chunker,
+        progress_callback=lambda paper_id, state: progress.append((paper_id, state)),
+        created_at="2026-07-31T01:00:00Z",
+    )
+
+    assert result.status is CorpusPreparationStatus.READY
+    assert result.prepared_corpus is not None
+    assert len(result.prepared_corpus.manifest.papers) == 2
+    assert [record.final_state for record in result.paper_records] == [
+        PaperPreparationState.CHUNKED,
+        PaperPreparationState.DOWNLOAD_FAILED,
+        PaperPreparationState.CHUNKED,
+    ]
+    assert not any((tmp_path / "staging").iterdir())
+    serialized = json.dumps(result.to_dict())
+    assert str(tmp_path) not in serialized
+    assert "pdf-cache" not in serialized
+    assert progress[-1] == ("2501.00003v1", PaperPreparationState.CHUNKED)
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected"),
+    [
+        ("invalid", PaperPreparationState.INVALID_PDF),
+        ("scanned", PaperPreparationState.SCANNED_UNSUPPORTED),
+        ("parse", PaperPreparationState.PARSE_FAILED),
+        ("empty", PaperPreparationState.PARSE_FAILED),
+        ("chunk", PaperPreparationState.CHUNK_FAILED),
+    ],
+)
+def test_per_paper_failure_states_and_minimum_gate(
+    tmp_path: Path,
+    failure: str,
+    expected: PaperPreparationState,
+) -> None:
+    plan = _plan()
+
+    def downloader(paper, cache_dir, action):
+        artifact = _downloader(paper, cache_dir, action)
+        if failure == "invalid" and paper.paper_id == "2501.00002v2":
+            artifact.path.write_bytes(b"not a pdf")
+        return artifact
+
+    def parser(path):
+        if path.endswith("2501.00002v2.pdf"):
+            if failure == "parse":
+                return None
+            if failure == "scanned":
+                return {"paper_id": "x", "full_text": "", "is_scanned": True}
+            if failure == "empty":
+                return {"paper_id": "x", "full_text": "", "is_scanned": False}
+        return _parser(path)
+
+    def chunker(parsed, metadata, chunk_size, overlap):
+        if failure == "chunk" and metadata["paper_id"] == "2501.00002v2":
+            return []
+        return _chunker(parsed, metadata, chunk_size, overlap)
+
+    result = execute_corpus_plan(
+        plan,
+        confirmed_plan_id=plan.plan_id,
+        workspace_root=tmp_path,
+        downloader=downloader,
+        parser=parser,
+        chunker=chunker,
+    )
+
+    assert result.status is CorpusPreparationStatus.INSUFFICIENT
+    assert result.error_code == "fewer_than_two_usable_papers"
+    assert result.paper_records[1].final_state is expected
+    assert result.prepared_corpus is None
+    assert not any((tmp_path / "corpora").iterdir())
+    assert not any((tmp_path / "staging").iterdir())
+
+
+def test_validation_failure_cannot_replace_prior_working_corpus(tmp_path: Path) -> None:
+    active_marker = tmp_path / "active-corpus.json"
+    active_marker.write_text('{"corpus_id":"existing"}\n', encoding="utf-8")
+    plan = _plan()
+
+    def invalid_chunker(parsed, metadata, chunk_size, overlap):
+        chunks = _chunker(parsed, metadata, chunk_size, overlap)
+        chunks[0]["title"] = "mismatched title"
+        return chunks
+
+    result = execute_corpus_plan(
+        plan,
+        confirmed_plan_id=plan.plan_id,
+        workspace_root=tmp_path,
+        downloader=_downloader,
+        parser=_parser,
+        chunker=invalid_chunker,
+    )
+
+    assert result.status is CorpusPreparationStatus.FAILED
+    assert active_marker.read_text(encoding="utf-8") == '{"corpus_id":"existing"}\n'
+    assert not any((tmp_path / "corpora").iterdir())
+    assert not any((tmp_path / "staging").iterdir())
+
+
+def test_exact_finalized_corpus_is_reused_without_repeating_pipeline(tmp_path: Path) -> None:
+    plan = _plan()
+    first = execute_corpus_plan(
+        plan,
+        confirmed_plan_id=plan.plan_id,
+        workspace_root=tmp_path,
+        downloader=_downloader,
+        parser=_parser,
+        chunker=_chunker,
+        created_at="2026-07-31T01:00:00Z",
+    )
+    assert first.status is CorpusPreparationStatus.READY
+
+    def forbidden(*_):
+        raise AssertionError("pipeline must not run for exact finalized reuse")
+
+    second = execute_corpus_plan(
+        plan,
+        confirmed_plan_id=plan.plan_id,
+        workspace_root=tmp_path,
+        downloader=forbidden,
+        parser=forbidden,
+        chunker=forbidden,
+        created_at="2026-07-31T02:00:00Z",
+    )
+
+    assert second.status is CorpusPreparationStatus.REUSED
+    assert second.prepared_corpus is not None
+    assert first.prepared_corpus is not None
+    assert second.prepared_corpus.manifest.corpus_id == first.prepared_corpus.manifest.corpus_id
+
+
+def test_changed_selection_changes_plan_and_corpus_identity(tmp_path: Path) -> None:
+    first_plan = _plan(("2501.00001v1", "2501.00002v2"))
+    second_plan = _plan(("2501.00001v1", "2501.00003v1"))
+    assert first_plan.plan_id != second_plan.plan_id
+
+    results = [
+        execute_corpus_plan(
+            plan,
+            confirmed_plan_id=plan.plan_id,
+            workspace_root=tmp_path,
+            downloader=_downloader,
+            parser=_parser,
+            chunker=_chunker,
+            created_at="2026-07-31T01:00:00Z",
+        )
+        for plan in (first_plan, second_plan)
+    ]
+    assert all(result.prepared_corpus is not None for result in results)
+    assert (
+        results[0].prepared_corpus.manifest.corpus_id
+        != results[1].prepared_corpus.manifest.corpus_id
+    )
+
+
+def test_missing_index_builds_then_compatible_index_reuses_and_changed_config_rebuilds(
+    tmp_path: Path,
+) -> None:
+    plan = _plan()
+    result = execute_corpus_plan(
+        plan,
+        confirmed_plan_id=plan.plan_id,
+        workspace_root=tmp_path / "workspace",
+        downloader=_downloader,
+        parser=_parser,
+        chunker=_chunker,
+        created_at="2026-07-31T01:00:00Z",
+    )
+    assert result.prepared_corpus is not None
+    config = IndexBuildConfig(
+        provider="local",
+        model="fixture",
+        revision="v1",
+        dimension=2,
+        normalized=True,
+        index_type="IndexFlatIP",
+        metadata_schema_version=1,
+    )
+    calls = 0
+
+    def embedder(chunks):
+        nonlocal calls
+        calls += 1
+        values = np.zeros((len(chunks), 2), dtype=np.float32)
+        values[:, 0] = 1.0
+        return values
+
+    first = build_prepared_corpus_index(
+        result.prepared_corpus,
+        index_root=tmp_path / "index",
+        config=config,
+        embedder=embedder,
+        created_at="2026-07-31T01:01:00Z",
+    )
+    second = build_prepared_corpus_index(
+        result.prepared_corpus,
+        index_root=tmp_path / "index",
+        config=config,
+        embedder=embedder,
+        created_at="2026-07-31T01:02:00Z",
+    )
+    changed = IndexBuildConfig(
+        provider="local",
+        model="fixture-changed",
+        revision="v1",
+        dimension=2,
+        normalized=True,
+        index_type="IndexFlatIP",
+        metadata_schema_version=1,
+    )
+    third = build_prepared_corpus_index(
+        result.prepared_corpus,
+        index_root=tmp_path / "index",
+        config=changed,
+        embedder=embedder,
+        created_at="2026-07-31T01:03:00Z",
+    )
+
+    assert (first.action, first.prior_state) == ("rebuilt", "missing")
+    assert (second.action, second.prior_state) == ("reused", "compatible")
+    assert (third.action, third.prior_state) == ("rebuilt", "stale")
+    assert calls == 2
+    assert first.handle.manifest.index_id != third.handle.manifest.index_id
+
+
+def test_plan_and_result_portable_forms_contain_no_runtime_paths(tmp_path: Path) -> None:
+    plan = _plan(cache_available={"2501.00001v1": True})
+    result = execute_corpus_plan(
+        plan,
+        confirmed_plan_id=plan.plan_id,
+        workspace_root=tmp_path,
+        downloader=_downloader,
+        parser=_parser,
+        chunker=_chunker,
+    )
+    portable = json.dumps({"plan": plan.to_dict(), "result": result.to_dict()})
+    assert str(tmp_path) not in portable
+    assert "local_pdf_path" not in portable
+    assert "workspace_dir" not in portable
