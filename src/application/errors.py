@@ -208,7 +208,14 @@ def translate_provider_error(
                 transport_attempts=transport_attempts,
                 max_transport_retries=max_transport_retries,
             )
-        if isinstance(exc, anthropic.OverloadedError):
+        overloaded_error = getattr(anthropic, "OverloadedError", None)
+        status_code, _ = _provider_details(exc)
+        if (
+            overloaded_error is not None
+            and isinstance(exc, overloaded_error)
+            or isinstance(exc, anthropic.APIStatusError)
+            and status_code == 529
+        ):
             return _record(
                 stage=stage,
                 category="provider_server",

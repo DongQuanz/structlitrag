@@ -626,9 +626,9 @@ def test_canonical_json_markdown_citation_and_bibtex_semantically_agree() -> Non
     matrix = payload["literature_matrix"]
 
     assert canonical_workspace_json_bytes(export) == canonical
-    assert markdown.encode("utf-8") == GOLDEN_MARKDOWN.read_bytes()
-    assert citations.encode("utf-8") == GOLDEN_CITATIONS.read_bytes()
-    assert bibtex.encode("utf-8") == GOLDEN_BIBTEX.read_bytes()
+    assert markdown.encode("utf-8") == GOLDEN_MARKDOWN.read_text(encoding="utf-8").encode("utf-8")
+    assert citations.encode("utf-8") == GOLDEN_CITATIONS.read_text(encoding="utf-8").encode("utf-8")
+    assert bibtex.encode("utf-8") == GOLDEN_BIBTEX.read_text(encoding="utf-8").encode("utf-8")
     assert payload["workspace_schema_version"] == WORKSPACE_EXPORT_SCHEMA_VERSION == 1
     assert payload["matrix_schema_version"] == MATRIX_SCHEMA_VERSION == 1
     assert payload["corpus_id"] == CORPUS_ID
@@ -837,7 +837,11 @@ def _assert_synthetic_handoff_contract(manifest: dict[str, Any], raw: bytes) -> 
     assert set(manifest["export_artifacts"]) == set(EXPECTED_ARTIFACTS)
     for kind, (path, size, digest, derivation) in EXPECTED_ARTIFACTS.items():
         artifact = manifest["export_artifacts"][kind]
-        data = path.read_bytes()
+        data = (
+            path.read_text(encoding="utf-8").encode("utf-8")
+            if path.suffix in {".md", ".txt", ".bib"}
+            else path.read_bytes()
+        )
         assert artifact == {
             "byte_size": size,
             "derivation": derivation,

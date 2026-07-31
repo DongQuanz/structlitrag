@@ -80,9 +80,10 @@ Ordinary tests mock arXiv, embedding/model, retrieval-network, and provider boun
 They require no provider credential or live provider call and must not download
 model/tokenizer assets, PDFs, or metadata.
 
-Downloaded PDFs, generated chunks, index generations, local tokenizer/model caches, and
-synthesis outputs remain ignored runtime data. The artifact scanner does not make ignored
-runtime data safe to commit.
+Downloaded PDFs, topic-workspace corpora, generated chunks, index generations, local
+tokenizer/model caches, and synthesis outputs remain ignored runtime data. Reset does not
+delete these local corpora. The artifact scanner does not make ignored runtime data safe
+to commit.
 
 A clean-cache network smoke, benchmark, deployment, publication, release, or tag requires
 separate internal authorization and review. A green offline suite does not claim any of

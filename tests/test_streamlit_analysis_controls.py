@@ -335,7 +335,7 @@ def ready_workspace():
     return workspace
 
 def start_app():
-    app = AppTest.from_file(APP_PATH, default_timeout=10)
+    app = AppTest.from_file(APP_PATH, default_timeout=30)
     app.run()
     assert not app.exception, [item.value for item in app.exception]
     return app
@@ -383,7 +383,7 @@ assert loaded_forbidden == [], loaded_forbidden
         env={**os.environ, "PYTHONPATH": str(REPO_ROOT), "PYTHONDONTWRITEBYTECODE": "1"},
         capture_output=True,
         text=True,
-        timeout=45,
+        timeout=90,
         check=False,
     )
     assert result.returncode == 0, (

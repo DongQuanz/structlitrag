@@ -17,14 +17,16 @@ request an application action, but it does not:
 - persist provider clients, index handles, source loaders, secrets, or local paths in the
   portable workspace.
 
-The app is passive on import and rerun. Corpus inspection, index mutation, analysis, and
-source loading each require a deliberate action.
+The app is passive on import and rerun. Search, corpus preparation, index mutation,
+analysis, source loading, and export preparation each require a deliberate action.
 
 ### Application services
 
 `src/application/` owns the UI-neutral contracts:
 
 - `models.py` defines corpus, request, run, and portable workspace version-1 models.
+- `discovery.py` normalizes versioned arXiv metadata behind an injected search boundary.
+- `corpus_preparation.py` owns exact plans, staging, finalization, and accepted index reuse.
 - `index_manifest.py` defines deterministic index identity and compatibility inputs.
 - `index_service.py` inspects, builds, and reuses generation-scoped local indexes.
 - `orchestrator.py` runs one dimension or all five through one service path.
@@ -42,9 +44,26 @@ no dependency on `app/`.
 - `json_export.py` provides canonical JSON bytes, strict loading, and atomic persistence.
 - `markdown_export.py` derives deterministic version-1 Markdown.
 - `citation_export.py` derives bounded citation text and truthful `@misc` BibTeX.
+- `literature_review.py` derives the version-1 human-verification review draft.
 
-JSON is canonical. Markdown, citation text, and BibTeX are derived views and cannot add
-facts that are absent from the canonical workspace.
+JSON is canonical. Markdown, review, citation text, and BibTeX are derived views and
+cannot add facts that are absent from the canonical workspace.
+
+## Topic corpus authority
+
+Topic mode uses two distinct authority boundaries:
+
+1. explicit metadata search, followed by explicit paper selection;
+2. exact corpus-plan preparation, followed by separate exact-plan confirmation.
+
+Preparation freezes search identity, selected versioned paper IDs and order, safe
+metadata, parser/chunker configuration, expected cache/download actions, and current
+readiness identity. Confirmed acquisition continues across individual paper failures,
+requires at least two usable papers, validates a staged manifest/chunk set, and finalizes
+atomically. Only a finalized corpus with a compatible index can become active.
+
+Runtime paths and service handles remain outside portable workspace state. Reset forgets
+application-owned runtime selections and handles without deleting finalized corpora.
 
 ## Corpus and index lifecycle
 
@@ -151,6 +170,7 @@ The application uses these contract versions:
 | Literature matrix | 1 |
 | Markdown | 1 |
 | Citation export | 1 |
+| Literature-review draft | 1 |
 
 No version-2 contract is implemented.
 

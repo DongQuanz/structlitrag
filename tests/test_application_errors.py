@@ -79,7 +79,11 @@ def test_rate_limit_translation_is_typed_and_retry_safe() -> None:
     ("error_type", "status_code", "expected_code"),
     [
         (anthropic.InternalServerError, 503, "provider_server_error"),
-        (anthropic.OverloadedError, 529, "provider_overloaded"),
+        (
+            getattr(anthropic, "OverloadedError", anthropic.InternalServerError),
+            529,
+            "provider_overloaded",
+        ),
     ],
 )
 def test_transient_provider_server_failures_remain_distinct(

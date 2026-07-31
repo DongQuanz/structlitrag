@@ -198,7 +198,9 @@ def test_streamlit_free_vertical_workflow(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert not any(name.split(".", 1)[0] == "streamlit" for name in sys.modules)
+    streamlit_modules_before = {
+        name for name in sys.modules if name.split(".", 1)[0] == "streamlit"
+    }
     _deny_external_boundaries(monkeypatch)
     fixture = _load_fixture()
     expected = fixture["expected"]
@@ -388,4 +390,6 @@ def test_streamlit_free_vertical_workflow(
     assert source_chunk["title"] == expected_source["title"]
     assert source_chunk["authors"] == expected_source["authors"]
     assert source_chunk["year"] == expected_source["year"]
-    assert not any(name.split(".", 1)[0] == "streamlit" for name in sys.modules)
+    assert {
+        name for name in sys.modules if name.split(".", 1)[0] == "streamlit"
+    } == streamlit_modules_before

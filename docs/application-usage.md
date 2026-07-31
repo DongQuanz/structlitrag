@@ -34,6 +34,25 @@ portable identity and status information.
 Build/rebuild may load local embedding/index dependencies and mutate the local index only
 after that explicit action. It is never an automatic recovery step.
 
+## Build a topic-selected corpus
+
+Choose **Topic to review**, enter a research topic and bounded result limit, then choose
+**Search arXiv metadata**. Search normalizes metadata only; it does not download PDFs,
+parse content, build an index, retrieve evidence, or call an analysis provider.
+
+Select the desired results and choose **Prepare exact corpus plan**. The summary freezes
+the selected versioned paper IDs and order, metadata, parser/chunker configuration,
+expected cache/download actions, and active identities. Changing any of those values
+invalidates the plan.
+
+Choose **Confirm exact corpus plan** only after reviewing it. Each paper then reports a
+separate acquisition/parsing/chunking state. Individual failures are recoverable, but at
+least two usable papers are required. A failed candidate never replaces the active
+corpus. A matching finalized corpus is reused.
+
+Finally choose **Build or reuse compatible index**. Activation occurs only after the
+finalized corpus and index pass compatibility validation.
+
 ## Prepare an analysis
 
 Enter a topic, select a canonical dimension, and choose one of:
@@ -124,17 +143,22 @@ is shown separately and never appears as cell content.
 
 ## Export contracts
 
-The application currently exposes export behavior through `src.output`; it does not have
-an Export page or download controls.
+The **Review / Export** step becomes available after validated analysis runs and a
+literature matrix exist. Choose **Prepare review and exports** explicitly.
 
 - Canonical JSON is the sole source of truth.
 - The JSON loader validates exact version-1 fields and canonical bytes.
 - Markdown is a deterministic, noncanonical view derived from the JSON workspace.
 - Citation text and BibTeX derive from the same validated workspace.
+- The literature-review draft retains selected dimension syntheses, failure warnings,
+  evidence-matrix cells, and references from the same workspace.
 - BibTeX uses truthful `@misc` entries and one deterministic key per canonical paper.
 
 The renderers do not infer DOI, venue, journal/conference status, pages, or publication
 status. CSV, LaTeX, IEEE, APA, and MLA rendering are not implemented.
+
+The review is a generated draft requiring human verification. It is not a systematic
+review or publication-ready manuscript.
 
 ## Provider credential handling
 
@@ -148,9 +172,10 @@ artifact, log, prompt record, or error record.
 
 ## Reset and recovery
 
-**Reset workspace** clears application-owned portable/session selections, prepared plans,
-progress, cached source excerpts, and run presentation state. It does not delete local
-corpora, cached PDFs, chunks, indexes, or user-generated files.
+**Reset workspace** clears application-owned portable/session selections, search results,
+prepared plans, runtime handles, progress, cached source excerpts, and run presentation
+state. It does not delete local corpora, cached PDFs, chunks, indexes, or user-generated
+files.
 
 Invalid portable state is rejected and restored through bounded safe state. Passive
 recovery does not call providers, retrieval, source loading, index mutation, or network
