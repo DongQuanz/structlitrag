@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -111,6 +112,7 @@ import json
 import socket
 from dataclasses import replace
 from types import SimpleNamespace
+from streamlit.testing.v1 import AppTest
 
 def reject_network(*args, **kwargs):
     del args, kwargs
@@ -119,7 +121,6 @@ def reject_network(*args, **kwargs):
 socket.create_connection = reject_network
 socket.socket.connect = reject_network
 
-from streamlit.testing.v1 import AppTest
 import app.analysis as analysis_adapter
 import app.readiness as readiness_adapter
 import app.result_presentation as presentation_adapter
@@ -494,7 +495,7 @@ def confirm(app):
     result = subprocess.run(
         [sys.executable, "-c", setup + body],
         cwd=REPO_ROOT,
-        env={"PYTHONPATH": str(REPO_ROOT), "PYTHONDONTWRITEBYTECODE": "1"},
+        env={**os.environ, "PYTHONPATH": str(REPO_ROOT), "PYTHONDONTWRITEBYTECODE": "1"},
         capture_output=True,
         text=True,
         timeout=timeout,

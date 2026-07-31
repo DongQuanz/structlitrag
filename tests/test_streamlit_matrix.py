@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import subprocess
 import sys
 from dataclasses import asdict
@@ -317,6 +318,7 @@ def _run_app_test(body: str, *, records: list[dict[str, Any]] | None = None) -> 
 import copy
 import json
 import socket
+from streamlit.testing.v1 import AppTest
 
 def reject_network(*args, **kwargs):
     del args, kwargs
@@ -325,7 +327,6 @@ def reject_network(*args, **kwargs):
 socket.create_connection = reject_network
 socket.socket.connect = reject_network
 
-from streamlit.testing.v1 import AppTest
 import app.analysis as analysis
 import app.readiness as readiness
 import app.result_presentation as presentation
@@ -463,7 +464,7 @@ def matrix_text(app):
     result = subprocess.run(
         [sys.executable, "-c", setup + body],
         cwd=REPO_ROOT,
-        env={"PYTHONPATH": str(REPO_ROOT), "PYTHONDONTWRITEBYTECODE": "1"},
+        env={**os.environ, "PYTHONPATH": str(REPO_ROOT), "PYTHONDONTWRITEBYTECODE": "1"},
         capture_output=True,
         text=True,
         timeout=60,

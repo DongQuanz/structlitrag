@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from dataclasses import dataclass, replace
@@ -251,7 +252,7 @@ assert loaded_forbidden == [], loaded_forbidden
     result = subprocess.run(
         [sys.executable, "-c", guard + body + footer],
         cwd=REPO_ROOT,
-        env={"PYTHONPATH": str(REPO_ROOT), "PYTHONDONTWRITEBYTECODE": "1"},
+        env={**os.environ, "PYTHONPATH": str(REPO_ROOT), "PYTHONDONTWRITEBYTECODE": "1"},
         capture_output=True,
         text=True,
         timeout=30,
@@ -267,6 +268,7 @@ def _run_app_test(body: str) -> None:
 import json
 import socket
 from types import SimpleNamespace
+from streamlit.testing.v1 import AppTest
 
 def reject_network(*args, **kwargs):
     del args, kwargs
@@ -279,8 +281,6 @@ import app.readiness as readiness
 from app.components.workspace import WORKSPACE_SESSION_KEY, new_workspace_state
 from app.readiness import ReadinessResult
 from app.runtime_cache import get_cached_index_handle
-from streamlit.testing.v1 import AppTest
-
 APP_PATH = {str(APP_PATH)!r}
 
 def start_app():

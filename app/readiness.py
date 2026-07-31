@@ -236,7 +236,12 @@ def _short_id(value: Any) -> str | None:
     return value[:SHORT_ID_LENGTH]
 
 
-def _corpus_view(manifest: Any, chunks: list[dict[str, Any]]) -> dict[str, Any]:
+def _corpus_view(
+    manifest: Any,
+    chunks: list[dict[str, Any]],
+    *,
+    source_mode: str = SOURCE_MODE,
+) -> dict[str, Any]:
     from app.matrix_presentation import build_safe_paper_registry
 
     try:
@@ -261,7 +266,7 @@ def _corpus_view(manifest: Any, chunks: list[dict[str, Any]]) -> dict[str, Any]:
     )
     redistribution_policy = _safe_display_text(extensions.get("redistribution_policy"))
     return {
-        "source_mode": SOURCE_MODE,
+        "source_mode": source_mode,
         "corpus_id": manifest.corpus_id,
         "fingerprint": _short_id(manifest.corpus_id),
         "name": _safe_display_text(manifest.name),
@@ -453,6 +458,47 @@ def _inspection_result(
             stage="index_inspection",
             code=operation_code,
             message=operation_message,
+        ),
+        handle=handle,
+    )
+
+
+def prepared_topic_readiness(
+    prepared: Any,
+    prepared_index: Any,
+    *,
+    inputs: FixedLocalInputs,
+) -> ReadinessResult:
+    """Adapt one finalized topic corpus and compatible index to shared readiness."""
+    handle = prepared_index.handle
+    if handle.manifest.corpus_id != prepared.manifest.corpus_id:
+        raise ValueError("prepared topic corpus/index identity mismatch")
+    corpus = _corpus_view(
+        prepared.manifest,
+        list(prepared.chunks),
+        source_mode="topic_selected",
+    )
+    index = _compatible_index_view(
+        handle,
+        disposition=prepared_index.action,
+        reason_code="prepared_topic_index_compatible",
+    )
+    if inputs.manifest_path != prepared.workspace_dir / "manifest.json":
+        raise ValueError("topic manifest runtime input mismatch")
+    if inputs.chunks_path != prepared.workspace_dir / "chunks.json":
+        raise ValueError("topic chunk runtime input mismatch")
+    return ReadinessResult(
+        corpus=corpus,
+        index=index,
+        readiness=_readiness_record(
+            ready=True,
+            reason="The finalized topic-selected corpus has a compatible validated index.",
+        ),
+        operation=_operation_record(
+            state="idle",
+            stage="topic_index_activation",
+            code="topic_corpus_activated",
+            message="The topic-selected corpus and compatible index are active.",
         ),
         handle=handle,
     )

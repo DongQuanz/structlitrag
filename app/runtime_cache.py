@@ -28,6 +28,12 @@ def _source_lookup_registry() -> dict[str, Any]:
     return {}
 
 
+@st.cache_resource(show_spinner=False)
+def _topic_resource_registry() -> dict[tuple[str, str], Any]:
+    """Return runtime-only discovery, plan, corpus, and input resources."""
+    return {}
+
+
 def cache_index_handle(handle: Any) -> tuple[str, str, str]:
     """Cache one validated handle by portable corpus/index/generation identity."""
     status = handle.status
@@ -95,3 +101,26 @@ def get_cached_source_lookup(corpus_id: str) -> Any | None:
 def clear_source_resource_cache() -> None:
     """Clear only runtime source lookups owned by the T04 presentation."""
     _source_lookup_registry.clear()
+
+
+def cache_topic_resource(kind: str, identity: str, value: Any) -> None:
+    """Cache one topic-workflow resource behind a portable identity."""
+    if kind not in {"search", "plan", "preparation", "inputs"}:
+        raise ValueError("unsupported topic resource kind")
+    if not isinstance(identity, str) or _SHA256_RE.fullmatch(identity) is None:
+        raise ValueError("topic resource identity must be a portable SHA-256")
+    _topic_resource_registry()[(kind, identity)] = value
+
+
+def get_cached_topic_resource(kind: str, identity: str) -> Any | None:
+    """Resolve a topic resource without granting any work authority."""
+    if kind not in {"search", "plan", "preparation", "inputs"}:
+        return None
+    if not isinstance(identity, str) or _SHA256_RE.fullmatch(identity) is None:
+        return None
+    return _topic_resource_registry().get((kind, identity))
+
+
+def clear_topic_resource_cache() -> None:
+    """Forget application-owned runtime selections without deleting local corpora."""
+    _topic_resource_registry.clear()

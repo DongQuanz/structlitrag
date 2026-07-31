@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from dataclasses import asdict, replace
@@ -340,6 +341,7 @@ import json
 import socket
 import sys
 from types import SimpleNamespace
+from streamlit.testing.v1 import AppTest
 
 FORBIDDEN_PREFIXES = {{
     "src.application.orchestrator",
@@ -369,7 +371,6 @@ socket.create_connection = reject_network
 socket.socket.connect = reject_network
 sys.meta_path.insert(0, ForbiddenFinder())
 
-from streamlit.testing.v1 import AppTest
 import app.result_presentation as presentation
 from app.components.workspace import WORKSPACE_SESSION_KEY, new_workspace_state
 from app.runtime_cache import clear_source_resource_cache, get_cached_source_lookup
@@ -422,7 +423,7 @@ def rendered_text(app):
     result = subprocess.run(
         [sys.executable, "-c", setup + body],
         cwd=REPO_ROOT,
-        env={"PYTHONPATH": str(REPO_ROOT), "PYTHONDONTWRITEBYTECODE": "1"},
+        env={**os.environ, "PYTHONPATH": str(REPO_ROOT), "PYTHONDONTWRITEBYTECODE": "1"},
         capture_output=True,
         text=True,
         timeout=60,

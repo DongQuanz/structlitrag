@@ -9,7 +9,7 @@ from copy import deepcopy
 from typing import Any
 
 WORKSPACE_SESSION_KEY = "workspace"
-WORKSPACE_SHELL_SCHEMA_VERSION = 3
+WORKSPACE_SHELL_SCHEMA_VERSION = 4
 
 _LEGACY_SESSION_KEYS = (
     "api_key",
@@ -87,6 +87,14 @@ _INITIAL_WORKSPACE_STATE = {
         "source_lookup_status": "not_loaded",
         "source_lookup_code": "source_lookup_not_loaded",
         "source_lookup_corpus_id": None,
+    },
+    "topic_workflow": {
+        "query": None,
+        "result_limit": 10,
+        "search": None,
+        "selected_paper_ids": [],
+        "pending_plan": None,
+        "preparation": None,
     },
 }
 
@@ -195,6 +203,9 @@ def apply_readiness_patch(
     workspace["index"] = index
     workspace["readiness"] = readiness
     workspace["operation"] = operation
+    source_mode = corpus.get("source_mode")
+    if source_mode in {"fixed_local", "topic_selected"}:
+        workspace["source_mode"] = source_mode
     analysis = workspace.get("analysis")
     current_identity = (corpus_id, index_id, generation)
     if isinstance(analysis, dict) and (current_identity != previous_identity or not eligible):

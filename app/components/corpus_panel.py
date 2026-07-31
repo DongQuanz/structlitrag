@@ -15,7 +15,10 @@ def _display(value: Any, fallback: str = "Unavailable") -> str:
 def render_corpus_panel(corpus: Mapping[str, Any]) -> None:
     """Render only validated, portable corpus view-model fields."""
     st.subheader("Configured corpus")
-    source_mode = "Fixed/local" if corpus.get("source_mode") == "fixed_local" else "Unavailable"
+    source_mode = {
+        "fixed_local": "Fixed/local",
+        "topic_selected": "Topic-selected",
+    }.get(corpus.get("source_mode"), "Unavailable")
 
     identity_columns = st.columns(4)
     identity_columns[0].metric("Source mode", source_mode)

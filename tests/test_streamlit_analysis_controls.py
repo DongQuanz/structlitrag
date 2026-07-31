@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from collections import Counter
@@ -280,6 +281,7 @@ sys.meta_path.insert(0, ForbiddenFinder())
 import json
 import socket
 from types import SimpleNamespace
+from streamlit.testing.v1 import AppTest
 
 def reject_network(*args, **kwargs):
     del args, kwargs
@@ -288,7 +290,6 @@ def reject_network(*args, **kwargs):
 socket.create_connection = reject_network
 socket.socket.connect = reject_network
 
-from streamlit.testing.v1 import AppTest
 import app.analysis as analysis_adapter
 from app.components.workspace import WORKSPACE_SESSION_KEY, new_workspace_state
 from app.runtime_cache import (
@@ -379,7 +380,7 @@ assert loaded_forbidden == [], loaded_forbidden
     result = subprocess.run(
         [sys.executable, "-c", guard + setup + body + footer],
         cwd=REPO_ROOT,
-        env={"PYTHONPATH": str(REPO_ROOT), "PYTHONDONTWRITEBYTECODE": "1"},
+        env={**os.environ, "PYTHONPATH": str(REPO_ROOT), "PYTHONDONTWRITEBYTECODE": "1"},
         capture_output=True,
         text=True,
         timeout=45,

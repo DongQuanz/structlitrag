@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -49,6 +50,7 @@ assert loaded_forbidden == [], loaded_forbidden
         [sys.executable, "-c", guard + body + footer],
         cwd=REPO_ROOT,
         env={
+            **os.environ,
             "PYTHONPATH": str(REPO_ROOT),
             "PYTHONDONTWRITEBYTECODE": "1",
         },
@@ -66,6 +68,7 @@ def _run_app_test(body: str) -> None:
     app_test_setup = f"""
 import json
 import socket
+from streamlit.testing.v1 import AppTest
 
 def reject_network(*args, **kwargs):
     del args, kwargs
@@ -73,7 +76,6 @@ def reject_network(*args, **kwargs):
 
 socket.create_connection = reject_network
 
-from streamlit.testing.v1 import AppTest
 from app.components.workspace import WORKSPACE_SESSION_KEY, new_workspace_state
 from src.dimensions import CANONICAL_DIMENSIONS
 

@@ -1,8 +1,9 @@
-"""StructLitRAG fixed/local-corpus workspace shell."""
+"""StructLitRAG local topic-to-review and fixed/local workspace."""
 
 import streamlit as st
 
 import app.analysis as analysis
+import app.topic_workflow as topic_workflow
 from app.components.analysis_controls import render_analysis_controls
 from app.components.corpus_panel import render_corpus_panel
 from app.components.evidence import (
@@ -14,6 +15,7 @@ from app.components.index_panel import render_index_panel
 from app.components.matrix import MATRIX_WIDGET_KEYS, render_matrix, render_matrix_controls
 from app.components.status import render_workspace_status
 from app.components.synthesis import render_synthesis_panel
+from app.components.topic_workflow import render_topic_workflow
 from app.components.workspace import (
     apply_readiness_patch,
     initialize_workspace_state,
@@ -22,6 +24,7 @@ from app.components.workspace import (
 )
 from app.matrix_presentation import build_matrix_view, restore_completed_matrix_runs
 from app.readiness import (
+    DEFAULT_FIXED_LOCAL_INPUTS,
     build_fixed_local_index,
     inspect_fixed_local_readiness,
     readiness_operation_failed,
@@ -38,6 +41,7 @@ from app.runtime_cache import (
     clear_analysis_resource_cache,
     clear_readiness_resource_cache,
     clear_source_resource_cache,
+    clear_topic_resource_cache,
     get_cached_analysis_workspace,
     get_cached_index_handle,
     get_cached_source_lookup,
@@ -56,25 +60,43 @@ workspace = initialize_workspace_state(st.session_state)
 
 with st.sidebar:
     st.markdown("## 📚 StructLitRAG")
-    st.caption("Fixed/local corpus mode")
+    st.caption("Local literature workspace")
     st.divider()
     if st.button("Reset workspace", type="secondary", use_container_width=True):
         clear_readiness_resource_cache()
         clear_analysis_resource_cache()
         clear_source_resource_cache()
+        clear_topic_resource_cache()
         reset_workspace_state(st.session_state)
         st.session_state.pop(COMPLETED_RUN_WIDGET_KEY, None)
         for widget_key in MATRIX_WIDGET_KEYS:
             st.session_state.pop(widget_key, None)
         st.rerun()
-    load_requested = st.button(
-        "Load and inspect fixed/local corpus",
-        type="primary",
-        use_container_width=True,
+    workflow_mode = st.radio(
+        "Workflow",
+        ("Fixed/local corpus", "Topic to review"),
+        index=0 if workspace["source_mode"] == "fixed_local" else 1,
+        key="workflow_mode",
+    )
+    load_requested = (
+        st.button(
+            "Load and inspect fixed/local corpus",
+            type="primary",
+            use_container_width=True,
+        )
+        if workflow_mode == "Fixed/local corpus"
+        else False
     )
 
-st.title("Fixed/local literature workspace")
-st.markdown("Inspect corpus readiness and analysis state through the shared application contracts.")
+st.title(
+    "Fixed/local literature workspace"
+    if workflow_mode == "Fixed/local corpus"
+    else "Topic-to-review literature workspace"
+)
+st.markdown(
+    "Discover and prepare a topic-selected corpus, or inspect the configured fixed/local "
+    "corpus, through shared application contracts."
+)
 
 
 def apply_result(result) -> None:
@@ -87,7 +109,40 @@ def apply_result(result) -> None:
     apply_readiness_patch(workspace, result.state_patch())
 
 
-if load_requested:
+if workflow_mode == "Topic to review":
+    topic_intent = render_topic_workflow(workspace)
+    try:
+        topic_workflow.select_papers(workspace, topic_intent.selected_paper_ids)
+        if topic_intent.search:
+            topic_workflow.search_topic(
+                workspace,
+                topic=topic_intent.topic,
+                result_limit=topic_intent.result_limit,
+            )
+            st.rerun()
+        if topic_intent.prepare:
+            topic_workflow.prepare_topic_corpus_plan(workspace)
+            st.rerun()
+        if topic_intent.confirm_plan_id is not None:
+            topic_workflow.confirm_topic_corpus(
+                workspace,
+                confirmed_plan_id=topic_intent.confirm_plan_id,
+            )
+            st.rerun()
+        if topic_intent.activate_plan_id is not None:
+            apply_result(
+                topic_workflow.activate_topic_corpus(
+                    workspace,
+                    plan_id=topic_intent.activate_plan_id,
+                )
+            )
+            st.rerun()
+    except Exception:
+        st.error(
+            "The explicit topic workflow action failed safely. Review the current "
+            "selection or retry the action."
+        )
+elif load_requested:
     with st.spinner("Validating the fixed/local corpus and inspecting its active index…"):
         try:
             apply_result(inspect_fixed_local_readiness())
@@ -101,7 +156,8 @@ render_index_panel(workspace["index"])
 safe_action = workspace["index"]["safe_action"]
 lifecycle_state = workspace["index"]["lifecycle_state"]
 if (
-    safe_action in {"build", "rebuild"}
+    workflow_mode == "Fixed/local corpus"
+    and safe_action in {"build", "rebuild"}
     and lifecycle_state in {"missing", "stale", "corrupt"}
     and workspace["corpus_id"]
 ):
@@ -122,12 +178,22 @@ st.subheader("Canonical dimensions")
 st.markdown(" · ".join(CANONICAL_DIMENSIONS))
 
 if workspace["readiness"]["state"] == "ready":
-    st.info("The fixed/local corpus and compatible index are ready.")
-elif not workspace["corpus_id"]:
     st.info(
-        "No fixed/local corpus is active. Use the explicit load and inspect action; "
-        "analysis remains unavailable."
+        "The fixed/local corpus and compatible index are ready."
+        if workspace["source_mode"] == "fixed_local"
+        else "The topic-selected corpus and compatible index are ready."
     )
+elif not workspace["corpus_id"]:
+    if workflow_mode == "Fixed/local corpus":
+        st.info(
+            "No fixed/local corpus is active. Use the explicit load and inspect action; "
+            "analysis remains unavailable."
+        )
+    else:
+        st.info(
+            "No topic-selected corpus is active. Search, select, prepare, confirm, "
+            "and activate a corpus before analysis."
+        )
 else:
     st.info(
         "Analysis remains unavailable until an explicit inspection yields a compatible "
@@ -135,6 +201,7 @@ else:
     )
 
 control_intent = render_analysis_controls(workspace)
+runtime_inputs = topic_workflow.active_topic_inputs(workspace) or DEFAULT_FIXED_LOCAL_INPUTS
 current_pending_plan = workspace["analysis"]["pending_plan"]
 if control_intent.prepare_scope is not None:
     with st.spinner("Preparing exact analysis identities and conservative call bounds…"):
@@ -167,6 +234,7 @@ elif control_intent.confirm_requested:
                 get_index_handle=get_cached_index_handle,
                 get_cached_workspace=get_cached_analysis_workspace,
                 cache_workspace=cache_analysis_workspace,
+                fixed_inputs=runtime_inputs,
             )
         except Exception:
             analysis.analysis_operation_failed(workspace, "execute")
@@ -222,6 +290,7 @@ if selected_run is not None:
                 current_corpus_id=current_corpus_id,
                 get_cached_lookup=get_cached_source_lookup,
                 cache_lookup=cache_source_lookup,
+                inputs=runtime_inputs,
             )
         presentation_state["source_lookup_status"] = load_result.status
         presentation_state["source_lookup_code"] = load_result.code
