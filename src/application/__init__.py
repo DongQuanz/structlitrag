@@ -13,6 +13,17 @@ from .client_policy import (
     resolve_client,
     validate_client_configuration,
 )
+from .discovery import (
+    SEARCH_LIMIT_MAX,
+    SEARCH_LIMIT_MIN,
+    LiteraturePaper,
+    LiteratureSearchRequest,
+    LiteratureSearchResult,
+    SearchStatus,
+    canonical_arxiv_id,
+    resolve_literature_search,
+    search_literature,
+)
 from .errors import (
     ApplicationErrorRecord,
     ClientConfigurationError,
@@ -103,6 +114,15 @@ __all__ = [
     "ClientConfigurationError",
     "ProviderCallError",
     "translate_provider_error",
+    "SEARCH_LIMIT_MAX",
+    "SEARCH_LIMIT_MIN",
+    "LiteraturePaper",
+    "LiteratureSearchRequest",
+    "LiteratureSearchResult",
+    "SearchStatus",
+    "canonical_arxiv_id",
+    "resolve_literature_search",
+    "search_literature",
     "CORPUS_POLICY_VERSION",
     "INDEX_MANIFEST_SCHEMA_VERSION",
     "IndexBuildConfig",
