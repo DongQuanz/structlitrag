@@ -124,6 +124,78 @@ def validate_workspace_state(workspace: Mapping[str, Any]) -> None:
     )
 
 
+def run_matches_active_identity(
+    run: Any,
+    *,
+    corpus_id: str | None,
+    index_id: str | None,
+) -> bool:
+    """Return whether one portable or restored run matches both active identities."""
+    if not isinstance(corpus_id, str) or not isinstance(index_id, str):
+        return False
+    if isinstance(run, Mapping):
+        run_corpus_id = run.get("corpus_id")
+        run_index_id = run.get("index_id")
+    else:
+        run_corpus_id = getattr(run, "corpus_id", None)
+        run_index_id = getattr(run, "index_id", None)
+    return run_corpus_id == corpus_id and run_index_id == index_id
+
+
+def active_run_records(
+    records: Any,
+    *,
+    corpus_id: str | None,
+    index_id: str | None,
+) -> list[Mapping[str, Any]]:
+    """Select exact active corpus/index records while retaining the original history."""
+    if not isinstance(records, list):
+        return []
+    return [
+        record
+        for record in records
+        if isinstance(record, Mapping)
+        and run_matches_active_identity(record, corpus_id=corpus_id, index_id=index_id)
+    ]
+
+
+def completed_outcome_state(runs: list[Mapping[str, Any]]) -> str:
+    """Classify completed runs using the accepted fail/partial/degraded ordering."""
+    statuses = [
+        result.get("status")
+        for run in runs
+        if isinstance((result := run.get("sprint2_result")), Mapping)
+    ]
+    if not statuses or all(status == "failed" for status in statuses):
+        return "failed"
+    if "failed" in statuses or "partial" in statuses:
+        return "partial"
+    if "degraded" in statuses:
+        return "degraded"
+    return "success"
+
+
+def active_outcome(
+    records: Any,
+    *,
+    corpus_id: str | None,
+    index_id: str | None,
+) -> dict[str, Any]:
+    """Rederive portable outcome authority from exact active runs only."""
+    active = active_run_records(records, corpus_id=corpus_id, index_id=index_id)
+    if not active:
+        return {
+            "state": "not_run",
+            "run_ids": [],
+            "message": None,
+        }
+    return {
+        "state": completed_outcome_state(active),
+        "run_ids": [str(run["run_id"]) for run in active],
+        "message": "Outcome derived from completed runs for the exact active corpus and index.",
+    }
+
+
 def _remove_legacy_state(session_state: MutableMapping[str, Any]) -> None:
     for key in _LEGACY_SESSION_KEYS:
         session_state.pop(key, None)
@@ -158,7 +230,7 @@ def apply_readiness_patch(
     workspace: dict[str, Any],
     patch: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """Apply one portable readiness result without touching prior analysis outcome."""
+    """Apply readiness and rederive active authority when its exact identity changes."""
     if set(patch) != {"corpus", "index", "readiness", "operation"}:
         raise ValueError("readiness patch fields are invalid")
     detached = deepcopy(dict(patch))
@@ -206,12 +278,21 @@ def apply_readiness_patch(
     source_mode = corpus.get("source_mode")
     if source_mode in {"fixed_local", "topic_selected"}:
         workspace["source_mode"] = source_mode
-    analysis = workspace.get("analysis")
     current_identity = (corpus_id, index_id, generation)
+    identity_changed = current_identity != previous_identity
+    analysis = workspace.get("analysis")
     if isinstance(analysis, dict) and (current_identity != previous_identity or not eligible):
         analysis["pending_plan"] = None
         analysis["active_plan"] = None
         analysis["progress"] = []
+    if identity_changed:
+        workspace["presentation"] = deepcopy(_INITIAL_WORKSPACE_STATE["presentation"])
+        records = analysis.get("runs") if isinstance(analysis, dict) else []
+        workspace["outcome"] = active_outcome(
+            records,
+            corpus_id=corpus_id,
+            index_id=index_id,
+        )
     validate_workspace_state(workspace)
     return workspace
 

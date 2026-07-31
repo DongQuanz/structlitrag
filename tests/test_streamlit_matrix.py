@@ -137,11 +137,12 @@ def _run_record(
     fixture: str = "success",
     summary: str | None = None,
     corpus_id: str = CORPUS_ID,
+    index_id: str = INDEX_ID,
 ) -> dict[str, Any]:
     run = AnalysisRun.from_sprint2_result(
         _result(dimension, fixture=fixture, summary=summary),
         corpus_id=corpus_id,
-        index_id=INDEX_ID,
+        index_id=index_id,
         software_commit=SOFTWARE_COMMIT,
         started_at=STARTED_AT,
         completed_at=COMPLETED_AT,
@@ -164,7 +165,11 @@ def _matrix_view(
     *,
     source_lookup: SourceLookup | None = None,
 ):
-    restored = restore_completed_matrix_runs(records)
+    restored = restore_completed_matrix_runs(
+        records,
+        current_corpus_id=CORPUS_ID,
+        current_index_id=INDEX_ID,
+    )
     matrix = build_literature_matrix(
         corpus_id=CORPUS_ID,
         paper_registry=PAPER_REGISTRY,
@@ -175,6 +180,7 @@ def _matrix_view(
     catalog = build_completed_run_catalog(
         records,
         current_corpus_id=CORPUS_ID,
+        current_index_id=INDEX_ID,
         source_lookup=source_lookup,
     )
     return build_matrix_view(matrix, catalog)
@@ -222,7 +228,11 @@ def test_safe_manifest_registry_is_sorted_allowlisted_and_fail_closed() -> None:
 
 def test_restoration_and_detached_matrix_view_are_exact_safe_and_json_serializable() -> None:
     record = _run_record(suffix="detached")
-    restored = restore_completed_matrix_runs([record, {"invalid": True}])
+    restored = restore_completed_matrix_runs(
+        [record, {"invalid": True}],
+        current_corpus_id=CORPUS_ID,
+        current_index_id=INDEX_ID,
+    )
     view = _matrix_view([record], {"Method": record["run_id"]})
     cell = next(
         item
@@ -242,6 +252,33 @@ def test_restoration_and_detached_matrix_view_are_exact_safe_and_json_serializab
     assert "/home/" not in detached
     assert "confidence" not in detached.casefold()
     assert "page_number" not in detached
+
+
+def test_matrix_catalog_excludes_stale_corpus_and_index_but_keeps_active_repeats() -> None:
+    active_first = _run_record(suffix="active01")
+    active_second = _run_record(suffix="active02")
+    stale_index = _run_record(suffix="staleidx", index_id="8" * 64)
+    stale_corpus = _run_record(
+        suffix="stalecor",
+        corpus_id=OTHER_CORPUS_ID,
+        index_id="7" * 64,
+    )
+
+    catalog = restore_completed_matrix_runs(
+        [stale_corpus, active_first, stale_index, active_second],
+        current_corpus_id=CORPUS_ID,
+        current_index_id=INDEX_ID,
+    )
+
+    assert {run.run_id for run in catalog.runs} == {
+        active_first["run_id"],
+        active_second["run_id"],
+    }
+    assert catalog.topics() == (TOPIC,)
+    assert {run.run_id for run in catalog.candidates(topic=TOPIC, dimension="Method")} == {
+        active_first["run_id"],
+        active_second["run_id"],
+    }
 
 
 @pytest.mark.parametrize(

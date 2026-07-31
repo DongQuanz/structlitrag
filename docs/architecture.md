@@ -56,11 +56,14 @@ Topic mode uses two distinct authority boundaries:
 1. explicit metadata search, followed by explicit paper selection;
 2. exact corpus-plan preparation, followed by separate exact-plan confirmation.
 
-Preparation freezes search identity, selected versioned paper IDs and order, safe
-metadata, parser/chunker configuration, expected cache/download actions, and current
-readiness identity. Confirmed acquisition continues across individual paper failures,
-requires at least two usable papers, validates a staged manifest/chunk set, and finalizes
-atomically. Only a finalized corpus with a compatible index can become active.
+Preparation inspects PDFs through the validated cache boundary, then freezes search
+identity, selected versioned paper IDs and order, safe metadata, parser/chunker
+configuration, exact cache/download actions, and current readiness identity. A cache
+change invalidates unconsumed plan authority. Confirmed acquisition reports observed
+cache reuse versus download and streams bounded per-paper progress while continuing
+across individual paper failures. It requires at least two usable papers, validates a
+staged manifest/chunk set, and finalizes atomically. Only a finalized corpus with a
+compatible index can become active.
 
 Runtime paths and service handles remain outside portable workspace state. Reset forgets
 application-owned runtime selections and handles without deleting finalized corpora.
@@ -145,6 +148,10 @@ Its state is one of:
 
 Cross-paper synthesis belongs to run detail and synthesis sections. It never populates a
 matrix cell.
+
+Historical completed runs remain portable session history. Active evidence selectors,
+matrix candidates and inputs, outcome references, and exports admit only runs whose
+corpus and index identities both equal the active workspace identities.
 
 ## Portable trust boundary
 

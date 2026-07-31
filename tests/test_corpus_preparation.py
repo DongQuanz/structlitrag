@@ -6,6 +6,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import src.application.corpus_preparation as corpus_preparation
+import src.ingestion.pdf_downloader as pdf_downloader
 from src.application.corpus_preparation import (
     CorpusPreparationConfig,
     CorpusPreparationStatus,
@@ -223,7 +225,16 @@ def test_partial_download_failure_continues_and_finalizes_two_usable_papers(
     serialized = json.dumps(result.to_dict())
     assert str(tmp_path) not in serialized
     assert "pdf-cache" not in serialized
-    assert progress[-1] == ("2501.00003v1", PaperPreparationState.CHUNKED)
+    assert progress == [
+        ("2501.00001v1", PaperPreparationState.SELECTED),
+        ("2501.00001v1", PaperPreparationState.DOWNLOADED),
+        ("2501.00001v1", PaperPreparationState.CHUNKED),
+        ("2501.00002v2", PaperPreparationState.SELECTED),
+        ("2501.00002v2", PaperPreparationState.DOWNLOAD_FAILED),
+        ("2501.00003v1", PaperPreparationState.SELECTED),
+        ("2501.00003v1", PaperPreparationState.DOWNLOADED),
+        ("2501.00003v1", PaperPreparationState.CHUNKED),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -446,3 +457,59 @@ def test_plan_and_result_portable_forms_contain_no_runtime_paths(tmp_path: Path)
     assert str(tmp_path) not in portable
     assert "local_pdf_path" not in portable
     assert "workspace_dir" not in portable
+
+
+def test_default_acquisition_reports_valid_preexisting_cache_without_network(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    paper = _search_result().papers[0]
+    _write_pdf(tmp_path / f"{paper.paper_id}.pdf")
+    monkeypatch.setattr(
+        pdf_downloader.requests,
+        "get",
+        lambda *_args, **_kwargs: pytest.fail("valid cache reuse must make zero HTTP calls"),
+    )
+
+    artifact = corpus_preparation._default_downloader(
+        paper,
+        tmp_path,
+        ExpectedAcquisitionAction.DOWNLOAD,
+    )
+
+    assert artifact is not None
+    assert artifact.state is PaperPreparationState.CACHED
+
+
+@pytest.mark.parametrize("invalid_content", [None, b"not a pdf"])
+def test_default_acquisition_reports_download_for_missing_or_invalid_cache(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    invalid_content: bytes | None,
+) -> None:
+    paper = _search_result().papers[0]
+    if invalid_content is not None:
+        (tmp_path / f"{paper.paper_id}.pdf").write_bytes(invalid_content)
+    calls = 0
+
+    class Response:
+        status_code = 200
+        content = b"%PDF-1.7\n" + b"x" * (10 * 1024)
+
+    def request(*_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        return Response()
+
+    monkeypatch.setattr(pdf_downloader.requests, "get", request)
+    monkeypatch.setattr(pdf_downloader.time, "sleep", lambda _seconds: None)
+
+    artifact = corpus_preparation._default_downloader(
+        paper,
+        tmp_path,
+        ExpectedAcquisitionAction.CACHE_REUSE,
+    )
+
+    assert calls == 1
+    assert artifact is not None
+    assert artifact.state is PaperPreparationState.DOWNLOADED

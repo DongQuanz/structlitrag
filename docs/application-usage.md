@@ -42,11 +42,12 @@ parse content, build an index, retrieve evidence, or call an analysis provider.
 
 Select the desired results and choose **Prepare exact corpus plan**. The summary freezes
 the selected versioned paper IDs and order, metadata, parser/chunker configuration,
-expected cache/download actions, and active identities. Changing any of those values
-invalidates the plan.
+validated PDF cache reuse or download actions, and active identities. Changing any of
+those values, including cache availability before confirmation, invalidates the plan.
 
-Choose **Confirm exact corpus plan** only after reviewing it. Each paper then reports a
-separate acquisition/parsing/chunking state. Individual failures are recoverable, but at
+Choose **Confirm exact corpus plan** only after reviewing it. Each paper then reports
+visible acquisition/parsing/chunking progress and a final state. Cache reuse and download
+states reflect the actual acquisition event. Individual failures are recoverable, but at
 least two usable papers are required. A failed candidate never replaces the active
 corpus. A matching finalized corpus is reused.
 
@@ -140,6 +141,10 @@ Each cell has one of four states:
 Cells use only per-paper extraction records from an explicitly selected run. Duplicate
 logical run instances remain distinguishable by exact run ID. Cross-paper final synthesis
 is shown separately and never appears as cell content.
+
+Historical runs remain stored when the active corpus or index changes. Only exact matches
+for both active identities appear in completed-run selectors, matrix choices, outcomes,
+and exports.
 
 ## Export contracts
 

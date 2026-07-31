@@ -16,7 +16,10 @@ from app.components.matrix import MATRIX_WIDGET_KEYS, render_matrix, render_matr
 from app.components.review_export import render_review_export
 from app.components.status import render_workspace_status
 from app.components.synthesis import render_synthesis_panel
-from app.components.topic_workflow import render_topic_workflow
+from app.components.topic_workflow import (
+    create_preparation_progress_display,
+    render_topic_workflow,
+)
 from app.components.workspace import (
     apply_readiness_patch,
     initialize_workspace_state,
@@ -125,10 +128,17 @@ if workflow_mode == "Topic to review":
             topic_workflow.prepare_topic_corpus_plan(workspace)
             st.rerun()
         if topic_intent.confirm_plan_id is not None:
-            topic_workflow.confirm_topic_corpus(
-                workspace,
-                confirmed_plan_id=topic_intent.confirm_plan_id,
-            )
+            progress = create_preparation_progress_display(topic_intent.selected_paper_ids)
+            try:
+                preparation_result = topic_workflow.confirm_topic_corpus(
+                    workspace,
+                    confirmed_plan_id=topic_intent.confirm_plan_id,
+                    progress_callback=progress.callback,
+                )
+            except Exception:
+                progress.finish("failed")
+                raise
+            progress.finish(preparation_result.status.value)
             st.rerun()
         if topic_intent.activate_plan_id is not None:
             apply_result(
@@ -137,6 +147,14 @@ if workflow_mode == "Topic to review":
                     plan_id=topic_intent.activate_plan_id,
                 )
             )
+            st.rerun()
+        pending_topic_plan = workspace["topic_workflow"].get("pending_plan")
+        if (
+            pending_topic_plan is not None
+            and topic_intent.confirm_plan_id is None
+            and not topic_workflow.pending_topic_corpus_plan_matches(workspace)
+        ):
+            topic_workflow.invalidate_topic_corpus_plan(workspace)
             st.rerun()
     except Exception:
         st.error(
@@ -251,6 +269,7 @@ elif current_pending_plan is not None and not analysis.pending_plan_matches_cont
 
 presentation_state = workspace["presentation"]
 current_corpus_id = workspace.get("corpus_id")
+current_index_id = workspace.get("index_id")
 source_lookup = (
     get_cached_source_lookup(current_corpus_id) if isinstance(current_corpus_id, str) else None
 )
@@ -266,6 +285,7 @@ elif presentation_state["source_lookup_status"] == "available":
 catalog = build_completed_run_catalog(
     workspace["analysis"]["runs"],
     current_corpus_id=current_corpus_id,
+    current_index_id=current_index_id,
     source_lookup=source_lookup if isinstance(source_lookup, SourceLookup) else None,
 )
 selected_run_id = render_completed_run_selector(
@@ -301,12 +321,15 @@ if selected_run is not None:
         validate_workspace_state(workspace)
         st.rerun()
 
-matrix_runs = restore_completed_matrix_runs(workspace["analysis"]["runs"])
+matrix_runs = restore_completed_matrix_runs(
+    workspace["analysis"]["runs"],
+    current_corpus_id=current_corpus_id,
+    current_index_id=current_index_id,
+)
 paper_registry_value = workspace["corpus"].get("paper_registry")
 paper_registry = paper_registry_value if isinstance(paper_registry_value, list) else []
 matrix_intent = render_matrix_controls(
     matrix_runs,
-    current_corpus_id=current_corpus_id,
     paper_ids=tuple(
         str(record["paper_id"])
         for record in paper_registry

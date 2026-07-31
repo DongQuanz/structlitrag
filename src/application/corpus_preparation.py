@@ -446,8 +446,10 @@ def _default_downloader(
     cache_dir: Path,
     expected_action: ExpectedAcquisitionAction,
 ) -> DownloadArtifact | None:
-    from src.ingestion.pdf_downloader import download_pdfs
+    from src.ingestion.pdf_downloader import download_pdfs, get_cached_path
 
+    del expected_action
+    cached_before = get_cached_path(paper.paper_id, str(cache_dir))
     result = download_pdfs(
         [{"id": paper.paper_id, "pdf_url": paper.pdf_url}],
         cache_dir=str(cache_dir),
@@ -455,12 +457,15 @@ def _default_downloader(
     local_value = result[0].get("local_pdf_path") if result else None
     if not isinstance(local_value, str):
         return None
+    validated = get_cached_path(paper.paper_id, str(cache_dir))
+    if validated is None or Path(validated) != Path(local_value):
+        return None
     state = (
         PaperPreparationState.CACHED
-        if expected_action is ExpectedAcquisitionAction.CACHE_REUSE
+        if cached_before is not None
         else PaperPreparationState.DOWNLOADED
     )
-    return DownloadArtifact(path=Path(local_value), state=state)
+    return DownloadArtifact(path=Path(validated), state=state)
 
 
 def _default_parser(path: str) -> Mapping[str, Any] | None:
@@ -481,12 +486,10 @@ def _default_chunker(
 
 
 def _pdf_valid(path: Path) -> bool:
-    try:
-        return (
-            path.is_file() and path.stat().st_size >= 10 * 1024 and path.read_bytes()[:4] == b"%PDF"
-        )
-    except OSError:
-        return False
+    from src.ingestion.pdf_downloader import get_cached_path
+
+    cached = get_cached_path(path.stem, str(path.parent))
+    return cached is not None and Path(cached) == path.resolve()
 
 
 def _emit(

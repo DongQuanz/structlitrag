@@ -8,6 +8,26 @@ from typing import Any
 
 import streamlit as st
 
+_PREPARATION_STATES = {
+    "selected",
+    "cached",
+    "downloaded",
+    "download_failed",
+    "invalid_pdf",
+    "scanned_unsupported",
+    "parse_failed",
+    "chunk_failed",
+    "chunked",
+}
+_TERMINAL_PREPARATION_STATES = {
+    "download_failed",
+    "invalid_pdf",
+    "scanned_unsupported",
+    "parse_failed",
+    "chunk_failed",
+    "chunked",
+}
+
 
 @dataclass(frozen=True)
 class TopicIntent:
@@ -18,6 +38,60 @@ class TopicIntent:
     prepare: bool
     confirm_plan_id: str | None
     activate_plan_id: str | None
+
+
+class PreparationProgressDisplay:
+    """Bounded synchronous Streamlit progress for validated selected paper IDs."""
+
+    def __init__(self, paper_ids: tuple[str, ...]) -> None:
+        if not paper_ids or len(set(paper_ids)) != len(paper_ids):
+            raise ValueError("progress requires unique selected paper identities")
+        self._paper_ids = paper_ids
+        self._states: dict[str, str] = {}
+        self._status = st.status("Preparing the exact selected corpus…", expanded=True)
+        self._progress = st.progress(0.0)
+        self._rows = st.empty()
+
+    def callback(self, paper_id: str, state: Any) -> None:
+        """Render one safe service state without exposing runtime details."""
+        value = getattr(state, "value", None)
+        if paper_id not in self._paper_ids or value not in _PREPARATION_STATES:
+            return
+        self._states[paper_id] = value
+        rows = [
+            f"- `{selected_id}` — {self._states.get(selected_id, 'selected')}"
+            for selected_id in self._paper_ids
+        ]
+        self._rows.markdown("\n".join(rows))
+        completed = sum(
+            self._states.get(selected_id) in _TERMINAL_PREPARATION_STATES
+            for selected_id in self._paper_ids
+        )
+        self._progress.progress(completed / len(self._paper_ids))
+        self._status.update(
+            label=f"Preparing corpus: {paper_id} — {value}",
+            state="running",
+        )
+
+    def finish(self, status: str) -> None:
+        """Close the status container with a safe aggregate service state."""
+        successful = status in {"ready", "reused"}
+        self._status.update(
+            label=(
+                "Corpus preparation completed."
+                if successful
+                else "Corpus preparation finished with recoverable failures."
+            ),
+            state="complete" if successful else "error",
+            expanded=not successful,
+        )
+
+
+def create_preparation_progress_display(
+    paper_ids: tuple[str, ...],
+) -> PreparationProgressDisplay:
+    """Create progress UI only in the explicit confirmation execution path."""
+    return PreparationProgressDisplay(paper_ids)
 
 
 def render_topic_workflow(workspace: Mapping[str, Any]) -> TopicIntent:

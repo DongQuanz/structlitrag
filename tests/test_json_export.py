@@ -6,10 +6,14 @@ import copy
 import json
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from app.components.review_export import _build_export
+from app.components.workspace import new_workspace_state
+from app.readiness import FixedLocalInputs
 from scripts.check_artifacts import scan_paths
 from src.application.index_manifest import IndexBuildConfig, IndexManifest
 from src.application.models import AnalysisRun, CorpusManifest, canonical_records_digest
@@ -389,6 +393,36 @@ def _raw_bytes(payload: dict[str, Any]) -> bytes:
     ).encode("utf-8")
 
 
+def _review_workspace(corpus, index, runs, outcome) -> dict[str, Any]:
+    workspace = new_workspace_state()
+    workspace["corpus_id"] = corpus.corpus_id
+    workspace["index_id"] = index.index_id
+    workspace["index_generation"] = "export-generation"
+    workspace["corpus"]["corpus_id"] = corpus.corpus_id
+    workspace["corpus"]["paper_registry"] = [
+        {
+            "paper_id": paper["paper_id"],
+            "title": paper.get("title"),
+            "authors": paper.get("authors", []),
+            "year": paper.get("year"),
+        }
+        for paper in corpus.papers
+    ]
+    workspace["analysis"]["runs"] = [run.to_dict() for run in runs]
+    workspace["outcome"] = copy.deepcopy(outcome)
+    return workspace
+
+
+def _review_inputs(tmp_path: Path, corpus) -> FixedLocalInputs:
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(corpus.to_json() + "\n", encoding="utf-8")
+    return FixedLocalInputs(
+        manifest_path=manifest_path,
+        chunks_path=tmp_path / "chunks.json",
+        index_root=tmp_path / "index",
+    )
+
+
 def _mutated_bytes(export, mutate) -> bytes:
     payload = workspace_export_to_dict(export)
     mutate(payload)
@@ -431,6 +465,160 @@ def test_schema_construction_and_exact_allowlist_are_complete_and_non_mutating()
         matrix.to_dict(),
         outcome,
     )
+
+
+def test_review_export_excludes_cross_corpus_history_and_rederives_active_outcome(
+    tmp_path: Path,
+) -> None:
+    corpus_a = _corpus()
+    corpus_b = CorpusManifest.create(
+        name="StructLitRAG alternate corpus fixture",
+        created_at="2026-07-29T08:10:00Z",
+        papers=list(corpus_a.papers),
+        parser=corpus_a.parser,
+        chunking=corpus_a.chunking,
+        chunks_digest="e" * 64,
+        extensions=dict(corpus_a.extensions),
+    )
+    assert corpus_a.corpus_id != corpus_b.corpus_id
+    index_a = _index(corpus_a)
+    index_b = _index(corpus_b)
+    run_a = _run(
+        corpus=corpus_a,
+        index=index_a,
+        dimension="Method",
+        fixture="success",
+        suffix="corpus01",
+        second=1,
+    )
+    run_b = _run(
+        corpus=corpus_b,
+        index=index_b,
+        dimension="Method",
+        fixture="success",
+        suffix="corpus02",
+        second=2,
+    )
+    registry_b = [
+        {
+            "paper_id": paper["paper_id"],
+            "title": paper.get("title"),
+            "authors": paper.get("authors", []),
+            "year": paper.get("year"),
+        }
+        for paper in corpus_b.papers
+    ]
+    matrix_b = build_literature_matrix(
+        corpus_id=corpus_b.corpus_id,
+        paper_registry=registry_b,
+        completed_runs=[run_b],
+        selected_run_ids={"Method": run_b.run_id},
+        topic=TOPIC,
+    )
+    workspace = _review_workspace(
+        corpus_b,
+        index_b,
+        [run_a, run_b],
+        {
+            "state": "success",
+            "run_ids": [run_a.run_id],
+            "message": "Stale corpus A outcome.",
+        },
+    )
+    historical_ids = [record["run_id"] for record in workspace["analysis"]["runs"]]
+
+    export = _build_export(
+        workspace,
+        matrix_b,
+        inputs=_review_inputs(tmp_path, corpus_b),
+        get_index_handle=lambda *_: SimpleNamespace(manifest=index_b),
+    )
+
+    exported_ids = {run.run_id for run in export.analysis_runs}
+    assert run_a.run_id not in exported_ids
+    assert exported_ids == {run_b.run_id}
+    assert set(export.extensions["outcome"]["run_ids"]) == exported_ids
+    assert [record["run_id"] for record in workspace["analysis"]["runs"]] == historical_ids
+
+
+def test_review_export_excludes_same_corpus_stale_index_and_fails_without_active_run(
+    tmp_path: Path,
+) -> None:
+    corpus = _corpus()
+    index_x = _index(corpus)
+    index_y = IndexManifest.create(
+        corpus=corpus,
+        config=IndexBuildConfig(
+            provider="local",
+            model="sentence-transformers-test-y",
+            revision="fixture-v2",
+            dimension=384,
+            normalized=True,
+            index_type="IndexFlatIP",
+            metadata_schema_version=1,
+        ),
+        created_at="2026-07-29T09:05:00Z",
+        chunk_count=2,
+        metadata_digest="9" * 64,
+        index_sha256="a" * 64,
+        metadata_sha256="b" * 64,
+        extensions={"build_policy_version": "index-build-v1"},
+    )
+    run_x = _run(
+        corpus=corpus,
+        index=index_x,
+        dimension="Method",
+        fixture="success",
+        suffix="indexx01",
+        second=1,
+    )
+    run_y = _run(
+        corpus=corpus,
+        index=index_y,
+        dimension="Method",
+        fixture="success",
+        suffix="indexy01",
+        second=2,
+    )
+    registry = [
+        {
+            "paper_id": paper["paper_id"],
+            "title": paper.get("title"),
+            "authors": paper.get("authors", []),
+            "year": paper.get("year"),
+        }
+        for paper in corpus.papers
+    ]
+    matrix_y = build_literature_matrix(
+        corpus_id=corpus.corpus_id,
+        paper_registry=registry,
+        completed_runs=[run_y],
+        selected_run_ids={"Method": run_y.run_id},
+        topic=TOPIC,
+    )
+    workspace = _review_workspace(
+        corpus,
+        index_y,
+        [run_x, run_y],
+        {"state": "success", "run_ids": [run_x.run_id], "message": "Stale index X."},
+    )
+    inputs = _review_inputs(tmp_path, corpus)
+
+    def handle(*_):
+        return SimpleNamespace(manifest=index_y)
+
+    export = _build_export(workspace, matrix_y, inputs=inputs, get_index_handle=handle)
+
+    assert [run.run_id for run in export.analysis_runs] == [run_y.run_id]
+    assert export.extensions["outcome"]["run_ids"] == [run_y.run_id]
+    assert [record["run_id"] for record in workspace["analysis"]["runs"]] == [
+        run_x.run_id,
+        run_y.run_id,
+    ]
+
+    workspace["analysis"]["runs"] = [run_x.to_dict()]
+    with pytest.raises(ValueError, match="exact active"):
+        _build_export(workspace, matrix_y, inputs=inputs, get_index_handle=handle)
 
 
 def test_production_manifest_source_metadata_round_trips_and_writes(tmp_path: Path) -> None:

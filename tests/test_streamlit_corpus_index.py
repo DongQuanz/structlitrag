@@ -824,7 +824,11 @@ def test_readiness_patch_keeps_state_axes_orthogonal_and_runtime_data_out(
 
     assert workspace["readiness"]["analysis_eligible"] is True
     assert workspace["operation"]["state"] == "idle"
-    assert workspace["outcome"]["state"] == "degraded"
+    assert workspace["outcome"] == {
+        "state": "not_run",
+        "run_ids": [],
+        "message": None,
+    }
     assert workspace["corpus_id"] == fixed_inputs.manifest.corpus_id
     assert workspace["index_id"] == compatible_handle.manifest.index_id
     assert workspace["index_generation"] == compatible_handle.generation

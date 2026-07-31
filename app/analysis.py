@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from app.components.workspace import validate_workspace_state
+from app.components.workspace import completed_outcome_state, validate_workspace_state
 from app.readiness import DEFAULT_FIXED_LOCAL_INPUTS, FixedLocalInputs
 from app.result_presentation import is_safe_presentation_text
 from src.dimensions import CANONICAL_DIMENSIONS
@@ -913,20 +913,7 @@ def _sync_portable_runs(workspace: dict[str, Any], runtime: Any) -> list[dict[st
 
 
 def _completed_outcome_state(runs: list[dict[str, Any]]) -> str:
-    statuses = [
-        run.get("sprint2_result", {}).get("status")
-        for run in runs
-        if isinstance(run.get("sprint2_result"), Mapping)
-    ]
-    if not statuses:
-        return "failed"
-    if all(status == "failed" for status in statuses):
-        return "failed"
-    if "failed" in statuses or "partial" in statuses:
-        return "partial"
-    if "degraded" in statuses:
-        return "degraded"
-    return "success"
+    return completed_outcome_state(runs)
 
 
 def _execution_failure_code(exc: Exception, services: ExecutionServices) -> str:

@@ -119,13 +119,17 @@ For topic-to-review:
 
 1. Choose **Topic to review**, enter a topic and bounded result limit, then explicitly
    search arXiv metadata.
-2. Select papers, prepare the exact corpus plan, inspect it, and confirm it separately.
-3. Inspect per-paper acquisition/parsing/chunking states.
+2. Select papers, prepare the exact corpus plan (including validated local PDF cache
+   reuse), inspect it, and confirm it separately.
+3. Follow visible per-paper acquisition/parsing/chunking progress and final states.
 4. Explicitly build or reuse the compatible index and activate the finalized corpus.
 5. Prepare and confirm one-dimension or all-five analysis.
 6. Inspect evidence, synthesis, matrix, and the generated review draft.
 7. Explicitly prepare downloads for canonical JSON, workspace Markdown, review Markdown,
    citation text, and BibTeX.
+
+Completed run history is retained across corpus and index changes, but active selectors,
+matrices, outcomes, and exports use only runs matching both active identities exactly.
 
 For an existing fixed/local corpus:
 

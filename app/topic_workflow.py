@@ -14,6 +14,7 @@ from src.application.corpus_preparation import (
     CorpusPreparationResult,
     PreparedCorpus,
     build_prepared_corpus_index,
+    corpus_plan_matches,
     execute_corpus_plan,
     prepare_corpus_plan,
 )
@@ -31,6 +32,67 @@ def _state(workspace: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError("topic workflow state is unavailable")
     return value
+
+
+def _workspace_root(value: str | Path | None) -> Path:
+    return Path(value) if value is not None else TOPIC_WORKSPACE_ROOT
+
+
+def inspect_selected_pdf_cache(
+    workspace: dict[str, Any],
+    *,
+    workspace_root: str | Path | None = None,
+) -> dict[str, bool]:
+    """Inspect selected validated PDF cache entries without acquiring content."""
+    from src.ingestion.pdf_downloader import get_cached_path
+
+    selected = _state(workspace).get("selected_paper_ids")
+    if not isinstance(selected, list):
+        raise ValueError("selected paper identities are unavailable")
+    cache_root = _workspace_root(workspace_root) / "pdf-cache"
+    return {
+        paper_id: get_cached_path(paper_id, str(cache_root)) is not None
+        for paper_id in selected
+        if isinstance(paper_id, str)
+    }
+
+
+def pending_topic_corpus_plan_matches(
+    workspace: dict[str, Any],
+    *,
+    workspace_root: str | Path | None = None,
+) -> bool:
+    """Check pending authority against current controls, identities, and PDF cache state."""
+    state = _state(workspace)
+    record = state.get("pending_plan")
+    plan_id = record.get("plan_id") if isinstance(record, Mapping) else None
+    plan = get_cached_topic_resource("plan", plan_id) if isinstance(plan_id, str) else None
+    search_record = state.get("search")
+    result_id = search_record.get("result_id") if isinstance(search_record, Mapping) else None
+    result = get_cached_topic_resource("search", result_id) if isinstance(result_id, str) else None
+    if not isinstance(plan, CorpusPreparationPlan) or not isinstance(
+        result, LiteratureSearchResult
+    ):
+        return False
+    return corpus_plan_matches(
+        plan,
+        result,
+        state.get("selected_paper_ids", ()),
+        plan.config,
+        cache_available=inspect_selected_pdf_cache(
+            workspace,
+            workspace_root=workspace_root,
+        ),
+        active_corpus_id=workspace.get("corpus_id"),
+        active_index_id=workspace.get("index_id"),
+    )
+
+
+def invalidate_topic_corpus_plan(workspace: dict[str, Any]) -> None:
+    """Remove stale confirmation and preparation authority without touching cache files."""
+    state = _state(workspace)
+    state["pending_plan"] = None
+    state["preparation"] = None
 
 
 def search_topic(
@@ -85,6 +147,7 @@ def prepare_topic_corpus_plan(
     *,
     config: CorpusPreparationConfig | None = None,
     cache_available: Mapping[str, bool] | None = None,
+    workspace_root: str | Path | None = None,
 ) -> CorpusPreparationPlan:
     """Freeze exact selection/configuration/readiness without acquiring content."""
     state = _state(workspace)
@@ -93,11 +156,16 @@ def prepare_topic_corpus_plan(
     result = get_cached_topic_resource("search", result_id) if isinstance(result_id, str) else None
     if not isinstance(result, LiteratureSearchResult):
         raise ValueError("the exact search result is no longer available")
+    effective_cache = (
+        dict(cache_available)
+        if cache_available is not None
+        else inspect_selected_pdf_cache(workspace, workspace_root=workspace_root)
+    )
     plan = prepare_corpus_plan(
         result,
         state["selected_paper_ids"],
         config or CorpusPreparationConfig(),
-        cache_available=cache_available,
+        cache_available=effective_cache,
         active_corpus_id=workspace.get("corpus_id"),
         active_index_id=workspace.get("index_id"),
     )
@@ -111,7 +179,7 @@ def confirm_topic_corpus(
     workspace: dict[str, Any],
     *,
     confirmed_plan_id: str,
-    workspace_root: str | Path = TOPIC_WORKSPACE_ROOT,
+    workspace_root: str | Path | None = None,
     execute_service: Callable[..., CorpusPreparationResult] | None = None,
     progress_callback: Callable[[str, Any], None] | None = None,
 ) -> CorpusPreparationResult:
@@ -124,13 +192,17 @@ def confirm_topic_corpus(
     plan = get_cached_topic_resource("plan", plan_id)
     if not isinstance(plan, CorpusPreparationPlan):
         raise ValueError("the exact corpus plan is no longer available")
+    if not pending_topic_corpus_plan_matches(workspace, workspace_root=workspace_root):
+        invalidate_topic_corpus_plan(workspace)
+        raise ValueError("the pending corpus plan no longer matches current cache state")
     result = (execute_service or execute_corpus_plan)(
         plan,
         confirmed_plan_id=confirmed_plan_id,
-        workspace_root=workspace_root,
+        workspace_root=_workspace_root(workspace_root),
         progress_callback=progress_callback,
     )
     cache_topic_resource("preparation", plan_id, result)
+    state["pending_plan"] = None
     state["preparation"] = result.to_dict()
     return result
 

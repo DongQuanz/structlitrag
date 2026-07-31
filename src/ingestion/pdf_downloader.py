@@ -57,7 +57,7 @@ def download_pdfs(
                 None -> download failed or pdf_url was missing.
     """
     os.makedirs(cache_dir, exist_ok=True)
-    logger.info("PDF cache directory: '%s'", cache_dir)
+    logger.info("PDF cache directory is ready")
 
     results = []
     total = len(papers)
@@ -123,7 +123,7 @@ def _download_single_pdf(
     if file_path.exists():
         if _is_valid_pdf(file_path):
             file_size = file_path.stat().st_size
-            logger.info("  [%s] CACHED -> %s (%s bytes)", paper_id, file_path, f"{file_size:,}")
+            logger.info("  [%s] CACHED (%s bytes)", paper_id, f"{file_size:,}")
             print(f"  [{paper_id}] CACHED")
             # No sleep needed here — no HTTP request was made.
             return str(file_path.resolve())
@@ -134,7 +134,7 @@ def _download_single_pdf(
     # --- Attempt download ---
     # Always sleep after this block via finally, regardless of outcome.
     try:
-        logger.info("  [%s] Downloading from %s", paper_id, pdf_url)
+        logger.info("  [%s] Downloading selected PDF", paper_id)
 
         response = requests.get(
             pdf_url,
@@ -170,7 +170,7 @@ def _download_single_pdf(
         file_path.write_bytes(content)
         file_size = file_path.stat().st_size
 
-        logger.info("  [%s] DOWNLOADED -> %s (%s bytes)", paper_id, file_path, f"{file_size:,}")
+        logger.info("  [%s] DOWNLOADED (%s bytes)", paper_id, f"{file_size:,}")
         print(f"  [{paper_id}] DOWNLOADED ({file_size / 1024:.1f} KB)")
 
         return str(file_path.resolve())
@@ -249,7 +249,7 @@ def _cleanup_partial_file(file_path: Path) -> None:
     try:
         if file_path.exists():
             file_path.unlink()
-            logger.debug("  Cleaned up partial file: %s", file_path)
+            logger.debug("  Cleaned up partial cached file")
     except OSError:
         pass  # Best-effort cleanup; ignore filesystem errors.
 

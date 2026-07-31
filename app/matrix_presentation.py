@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from app.components.workspace import run_matches_active_identity
 from app.result_presentation import (
     CompletedRunCatalog,
     SourceView,
@@ -98,13 +99,13 @@ class MatrixRunCatalog:
     runs: tuple[AnalysisRun, ...]
     invalid_record_count: int
 
-    def topics(self, corpus_id: str | None) -> tuple[str, ...]:
+    def topics(self) -> tuple[str, ...]:
         return tuple(
             sorted(
                 {
                     run.request.topic
                     for run in self.runs
-                    if run.corpus_id == corpus_id and is_safe_presentation_text(run.request.topic)
+                    if is_safe_presentation_text(run.request.topic)
                 }
             )
         )
@@ -112,21 +113,23 @@ class MatrixRunCatalog:
     def candidates(
         self,
         *,
-        corpus_id: str | None,
         topic: str,
         dimension: str,
     ) -> tuple[AnalysisRun, ...]:
         return tuple(
             run
             for run in self.runs
-            if run.corpus_id == corpus_id
-            and run.request.topic == topic
-            and run.request.dimension == dimension
+            if run.request.topic == topic and run.request.dimension == dimension
         )
 
 
-def restore_completed_matrix_runs(records: Any) -> MatrixRunCatalog:
-    """Restore portable records only through ``AnalysisRun.from_dict``."""
+def restore_completed_matrix_runs(
+    records: Any,
+    *,
+    current_corpus_id: str | None,
+    current_index_id: str | None,
+) -> MatrixRunCatalog:
+    """Restore only exact active records through ``AnalysisRun.from_dict``."""
     if not isinstance(records, list):
         return MatrixRunCatalog((), 1)
     runs: list[AnalysisRun] = []
@@ -136,7 +139,13 @@ def restore_completed_matrix_runs(records: Any) -> MatrixRunCatalog:
             invalid += 1
             continue
         try:
-            runs.append(AnalysisRun.from_dict(record))
+            run = AnalysisRun.from_dict(record)
+            if run_matches_active_identity(
+                run,
+                corpus_id=current_corpus_id,
+                index_id=current_index_id,
+            ):
+                runs.append(run)
         except Exception:
             invalid += 1
     runs.sort(key=lambda run: (run.completed_at, run.run_id), reverse=True)

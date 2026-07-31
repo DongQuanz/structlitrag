@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING, Any
 
 import streamlit as st
 
+from app.components.workspace import active_outcome, active_run_records
+
 if TYPE_CHECKING:
     from app.readiness import FixedLocalInputs
     from src.output.matrix_builder import LiteratureMatrix
@@ -34,16 +36,21 @@ def _build_export(
     manifest = load_corpus_manifest(inputs.manifest_path)
     if manifest.corpus_id != corpus_id or handle.manifest.index_id != index_id:
         raise ValueError("active export identity changed")
-    runs = tuple(AnalysisRun.from_dict(record) for record in workspace["analysis"]["runs"])
+    active_records = active_run_records(
+        workspace["analysis"]["runs"],
+        corpus_id=corpus_id,
+        index_id=index_id,
+    )
+    runs = tuple(AnalysisRun.from_dict(record) for record in active_records)
     if not runs:
-        raise ValueError("at least one completed analysis is required")
+        raise ValueError("at least one exact active completed analysis is required")
     exported_at = max(run.completed_at for run in runs)
     return build_workspace_export(
         exported_at=exported_at,
         corpus_manifest=manifest,
         index_manifest=handle.manifest,
         completed_analyses=runs,
-        outcome=workspace["outcome"],
+        outcome=active_outcome(active_records, corpus_id=corpus_id, index_id=index_id),
         literature_matrix=matrix,
         paper_registry=workspace["corpus"]["paper_registry"],
     )
@@ -61,7 +68,13 @@ def render_review_export(
     st.caption(
         "Canonical JSON is the source of truth; every other file is a deterministic derived view."
     )
-    enabled = matrix is not None and bool(workspace["analysis"]["runs"])
+    enabled = matrix is not None and bool(
+        active_run_records(
+            workspace["analysis"]["runs"],
+            corpus_id=workspace.get("corpus_id"),
+            index_id=workspace.get("index_id"),
+        )
+    )
     if not st.button("Prepare review and exports", disabled=not enabled):
         return
     try:

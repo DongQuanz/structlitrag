@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
+from app.components.workspace import run_matches_active_identity
 from app.readiness import DEFAULT_FIXED_LOCAL_INPUTS, FixedLocalInputs, is_path_safe_text
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -864,8 +865,15 @@ def _run_presentation(
     run: Any,
     *,
     current_corpus_id: str | None,
+    current_index_id: str | None,
     source_lookup: SourceLookup | None,
 ) -> RunPresentation:
+    if not run_matches_active_identity(
+        run,
+        corpus_id=current_corpus_id,
+        index_id=current_index_id,
+    ):
+        raise ValueError("run does not match the exact active corpus and index")
     result = run.to_sprint2_result()
     evidence_records = run.evidence_records()
     evidence = tuple(
@@ -920,6 +928,7 @@ def build_completed_run_catalog(
     records: Any,
     *,
     current_corpus_id: str | None,
+    current_index_id: str | None,
     source_lookup: SourceLookup | None = None,
     restore_run: Callable[[Mapping[str, Any]], Any] | None = None,
 ) -> CompletedRunCatalog:
@@ -935,10 +944,17 @@ def build_completed_run_catalog(
             continue
         try:
             run = restorer(record)
+            if not run_matches_active_identity(
+                run,
+                corpus_id=current_corpus_id,
+                index_id=current_index_id,
+            ):
+                continue
             presentations.append(
                 _run_presentation(
                     run,
                     current_corpus_id=current_corpus_id,
+                    current_index_id=current_index_id,
                     source_lookup=source_lookup,
                 )
             )

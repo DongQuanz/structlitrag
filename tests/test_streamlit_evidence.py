@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from app.components.workspace import new_workspace_state
+from app.components.workspace import apply_readiness_patch, new_workspace_state
 from app.result_presentation import (
     SourceChunk,
     SourceLookup,
@@ -107,11 +107,12 @@ def _run_record(
     suffix: str,
     completed_at: str = COMPLETED_AT,
     corpus_id: str = CORPUS_ID,
+    index_id: str = INDEX_ID,
 ) -> dict[str, Any]:
     run = AnalysisRun.from_sprint2_result(
         result,
         corpus_id=corpus_id,
-        index_id=INDEX_ID,
+        index_id=index_id,
         software_commit=SOFTWARE_COMMIT,
         started_at=STARTED_AT,
         completed_at=completed_at,
@@ -325,11 +326,13 @@ def _catalog(
     records: list[Any],
     *,
     corpus_id: str | None = CORPUS_ID,
+    index_id: str | None = INDEX_ID,
     lookup: SourceLookup | None = None,
 ):
     return build_completed_run_catalog(
         records,
         current_corpus_id=corpus_id,
+        current_index_id=index_id,
         source_lookup=lookup,
     )
 
@@ -377,12 +380,14 @@ from app.runtime_cache import clear_source_resource_cache, get_cached_source_loo
 
 APP_PATH = {str(APP_PATH)!r}
 CORPUS_ID = {CORPUS_ID!r}
+INDEX_ID = {INDEX_ID!r}
 RECORDS = json.loads({json.dumps(records)!r})
 CHUNKS = json.loads({json.dumps(_chunks())!r})
 
 def workspace_with_runs():
     workspace = new_workspace_state()
     workspace["corpus_id"] = CORPUS_ID
+    workspace["index_id"] = {INDEX_ID!r}
     workspace["corpus"]["corpus_id"] = CORPUS_ID
     workspace["analysis"]["runs"] = RECORDS
     return workspace
@@ -448,6 +453,7 @@ def test_completed_runs_restore_through_accepted_model_and_keep_exact_instances(
     catalog = build_completed_run_catalog(
         [first, second],
         current_corpus_id=CORPUS_ID,
+        current_index_id=INDEX_ID,
         restore_run=restore,
     )
 
@@ -462,6 +468,95 @@ def test_completed_runs_restore_through_accepted_model_and_keep_exact_instances(
         assert run.identity.run_id[:12] in run.identity.label
         assert run.identity.logical_run_key[:12] in run.identity.label
         assert COMPLETED_AT in run.identity.label
+
+
+def test_active_evidence_catalog_requires_exact_corpus_and_index_and_keeps_repeats() -> None:
+    active_first = _run_record(_fixture("success"), suffix="active01")
+    active_second = _run_record(_fixture("success"), suffix="active02")
+    stale_index = _run_record(_fixture("success"), suffix="staleidx", index_id="8" * 64)
+    stale_corpus = _run_record(
+        _fixture("success"),
+        suffix="stalecor",
+        corpus_id=OTHER_CORPUS_ID,
+        index_id="7" * 64,
+    )
+    history = [stale_corpus, active_first, stale_index, active_second]
+
+    catalog = _catalog(history)
+
+    assert {run.identity.run_id for run in catalog.runs} == {
+        active_first["run_id"],
+        active_second["run_id"],
+    }
+    assert catalog.selected(stale_index["run_id"]).identity.run_id != stale_index["run_id"]
+    assert [record["run_id"] for record in history] == [
+        stale_corpus["run_id"],
+        active_first["run_id"],
+        stale_index["run_id"],
+        active_second["run_id"],
+    ]
+
+
+def test_identity_change_preserves_history_and_resets_active_presentation_and_outcome() -> None:
+    next_index_id = "8" * 64
+    old_run = _run_record(_fixture("success"), suffix="oldindex")
+    active_run = _run_record(
+        _fixture("degraded"),
+        suffix="newindex",
+        index_id=next_index_id,
+    )
+    workspace = new_workspace_state()
+    workspace["corpus_id"] = CORPUS_ID
+    workspace["index_id"] = INDEX_ID
+    workspace["index_generation"] = "old-generation"
+    workspace["analysis"].update(
+        {
+            "pending_plan": {"plan_id": "pending"},
+            "active_plan": {"plan_id": "active"},
+            "progress": [{"state": "running"}],
+            "runs": [old_run, active_run],
+        }
+    )
+    workspace["presentation"].update(
+        {
+            "selected_run_id": old_run["run_id"],
+            "source_lookup_status": "available",
+            "source_lookup_code": "source_lookup_available",
+            "source_lookup_corpus_id": CORPUS_ID,
+        }
+    )
+    workspace["outcome"] = {
+        "state": "success",
+        "run_ids": [old_run["run_id"]],
+        "message": "Old active outcome.",
+    }
+
+    apply_readiness_patch(
+        workspace,
+        {
+            "corpus": {"source_mode": "fixed_local", "corpus_id": CORPUS_ID},
+            "index": {"index_id": next_index_id, "generation": "new-generation"},
+            "readiness": {
+                "state": "ready",
+                "reason": "Exact replacement index is ready.",
+                "analysis_eligible": True,
+            },
+            "operation": {
+                "state": "idle",
+                "stage": "inspection",
+                "code": "index_ready",
+                "message": "Exact replacement index is ready.",
+            },
+        },
+    )
+
+    assert workspace["analysis"]["runs"] == [old_run, active_run]
+    assert workspace["analysis"]["pending_plan"] is None
+    assert workspace["analysis"]["active_plan"] is None
+    assert workspace["analysis"]["progress"] == []
+    assert workspace["presentation"] == new_workspace_state()["presentation"]
+    assert workspace["outcome"]["state"] == "degraded"
+    assert workspace["outcome"]["run_ids"] == [active_run["run_id"]]
 
 
 def test_catalog_fails_safely_for_missing_and_invalid_records() -> None:
@@ -1026,6 +1121,7 @@ def test_provider_payloads_do_not_reach_rendering_or_t04_session_state() -> None
 catalog = presentation.build_completed_run_catalog(
     RECORDS,
     current_corpus_id=CORPUS_ID,
+    current_index_id=INDEX_ID,
 )
 assert len(catalog.runs) == 1
 RECORDS.clear()
@@ -1061,6 +1157,7 @@ def test_standalone_sdk_blocks_do_not_reach_rendering_or_t04_session_state() -> 
 catalog = presentation.build_completed_run_catalog(
     RECORDS,
     current_corpus_id=CORPUS_ID,
+    current_index_id=INDEX_ID,
 )
 assert len(catalog.runs) == 1
 RECORDS.clear()

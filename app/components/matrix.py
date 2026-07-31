@@ -66,7 +66,6 @@ def _selectbox(
 def render_matrix_controls(
     run_catalog: MatrixRunCatalog,
     *,
-    current_corpus_id: str | None,
     paper_ids: tuple[str, ...],
 ) -> MatrixIntent:
     """Return exact selections and filters without running application services."""
@@ -85,7 +84,7 @@ def render_matrix_controls(
         st.info("A safe inspected paper registry is required before matrix controls appear.")
         return MatrixIntent(None, (), None, None, None)
 
-    topics = list(run_catalog.topics(current_corpus_id))
+    topics = list(run_catalog.topics())
     if topics:
         topic = _selectbox(
             "Matrix topic",
@@ -101,7 +100,6 @@ def render_matrix_controls(
     for dimension, key in zip(CANONICAL_DIMENSIONS, MATRIX_RUN_WIDGET_KEYS):
         candidates = (
             run_catalog.candidates(
-                corpus_id=current_corpus_id,
                 topic=topic,
                 dimension=dimension,
             )
