@@ -74,6 +74,26 @@ def _downloader(
     return DownloadArtifact(_write_pdf(cache_dir / f"{paper.paper_id}.pdf"), state)
 
 
+def _offline_cache_downloader(
+    paper,
+    cache_dir: Path,
+    action: ExpectedAcquisitionAction,
+    *,
+    fail_ids: frozenset[str] = frozenset(),
+) -> DownloadArtifact | None:
+    del action
+    cached = pdf_downloader.get_cached_path(paper.paper_id, str(cache_dir))
+    if cached is not None:
+        return DownloadArtifact(Path(cached), PaperPreparationState.CACHED)
+    if paper.paper_id in fail_ids:
+        return None
+    safe_id = paper.paper_id.replace("/", "_")
+    return DownloadArtifact(
+        _write_pdf(cache_dir / f"{safe_id}.pdf"),
+        PaperPreparationState.DOWNLOADED,
+    )
+
+
 def _parser(path: str):
     return {
         "paper_id": Path(path).stem,
@@ -323,6 +343,309 @@ def test_partial_download_failure_continues_and_finalizes_two_usable_papers(
         ("2501.00003v1", PaperPreparationState.DOWNLOADED),
         ("2501.00003v1", PaperPreparationState.CHUNKED),
     ]
+
+
+def test_partial_finalized_corpus_retries_missing_paper_and_builds_fuller_corpus(
+    tmp_path: Path,
+) -> None:
+    plan = _plan(("2501.00001v1", "2501.00002v2", "2501.00003v1"))
+    failed_ids = {"2501.00002v2"}
+    calls: dict[str, list[str]] = {"downloader": [], "parser": [], "chunker": []}
+
+    def downloader(paper, cache_dir, action):
+        calls["downloader"].append(paper.paper_id)
+        return _offline_cache_downloader(
+            paper,
+            cache_dir,
+            action,
+            fail_ids=frozenset(failed_ids),
+        )
+
+    def parser(path):
+        calls["parser"].append(Path(path).stem)
+        return _parser(path)
+
+    def chunker(parsed, metadata, chunk_size, overlap):
+        calls["chunker"].append(metadata["paper_id"])
+        return _chunker(parsed, metadata, chunk_size, overlap)
+
+    first = _execute(
+        plan,
+        tmp_path,
+        downloader=downloader,
+        parser=parser,
+        chunker=chunker,
+    )
+    assert first.status is CorpusPreparationStatus.READY
+    assert first.prepared_corpus is not None
+    assert [paper["paper_id"] for paper in first.prepared_corpus.manifest.papers] == [
+        "2501.00001v1",
+        "2501.00003v1",
+    ]
+    old_workspace = first.prepared_corpus.workspace_dir
+    old_snapshot = _artifact_snapshot(old_workspace)
+
+    failed_ids.clear()
+    for boundary_calls in calls.values():
+        boundary_calls.clear()
+    second = _execute(
+        plan,
+        tmp_path,
+        downloader=downloader,
+        parser=parser,
+        chunker=chunker,
+        created_at="2026-08-01T00:01:00Z",
+    )
+
+    assert second.status is CorpusPreparationStatus.READY
+    assert second.prepared_corpus is not None
+    assert [paper["paper_id"] for paper in second.prepared_corpus.manifest.papers] == list(
+        plan.selected_paper_ids
+    )
+    assert calls == {
+        "downloader": list(plan.selected_paper_ids),
+        "parser": list(plan.selected_paper_ids),
+        "chunker": list(plan.selected_paper_ids),
+    }
+    assert second.paper_records[0].states[1] is PaperPreparationState.CACHED
+    assert second.paper_records[1].states[1] is PaperPreparationState.DOWNLOADED
+    assert second.paper_records[2].states[1] is PaperPreparationState.CACHED
+    assert _artifact_snapshot(old_workspace) == old_snapshot
+    assert len(tuple((tmp_path / "corpora").iterdir())) == 2
+
+
+def test_partial_finalized_corpus_retries_repeated_failure_and_preserves_record(
+    tmp_path: Path,
+) -> None:
+    plan = _plan(("2501.00001v1", "2501.00002v2", "2501.00003v1"))
+    failed_ids = frozenset({"2501.00002v2"})
+    calls: dict[str, list[str]] = {"downloader": [], "parser": [], "chunker": []}
+
+    def downloader(paper, cache_dir, action):
+        calls["downloader"].append(paper.paper_id)
+        return _offline_cache_downloader(
+            paper,
+            cache_dir,
+            action,
+            fail_ids=failed_ids,
+        )
+
+    def parser(path):
+        calls["parser"].append(Path(path).stem)
+        return _parser(path)
+
+    def chunker(parsed, metadata, chunk_size, overlap):
+        calls["chunker"].append(metadata["paper_id"])
+        return _chunker(parsed, metadata, chunk_size, overlap)
+
+    first = _execute(
+        plan,
+        tmp_path,
+        downloader=downloader,
+        parser=parser,
+        chunker=chunker,
+    )
+    assert first.status is CorpusPreparationStatus.READY
+    assert first.prepared_corpus is not None
+    old_workspace = first.prepared_corpus.workspace_dir
+    old_snapshot = _artifact_snapshot(old_workspace)
+
+    for boundary_calls in calls.values():
+        boundary_calls.clear()
+    second = _execute(
+        plan,
+        tmp_path,
+        downloader=downloader,
+        parser=parser,
+        chunker=chunker,
+        created_at="2026-08-01T00:01:00Z",
+    )
+
+    assert second.status is CorpusPreparationStatus.REUSED
+    assert second.prepared_corpus is not None
+    assert second.prepared_corpus.manifest.corpus_id == first.prepared_corpus.manifest.corpus_id
+    assert [record.paper_id for record in second.paper_records] == list(plan.selected_paper_ids)
+    assert [record.final_state for record in second.paper_records] == [
+        PaperPreparationState.CHUNKED,
+        PaperPreparationState.DOWNLOAD_FAILED,
+        PaperPreparationState.CHUNKED,
+    ]
+    assert second.paper_records[1].error_code == "download_failed"
+    assert calls == {
+        "downloader": list(plan.selected_paper_ids),
+        "parser": ["2501.00001v1", "2501.00003v1"],
+        "chunker": ["2501.00001v1", "2501.00003v1"],
+    }
+    assert _artifact_snapshot(old_workspace) == old_snapshot
+    assert len(tuple((tmp_path / "corpora").iterdir())) == 1
+
+
+def test_complete_corpus_immediate_reuse_skips_work_and_preserves_artifacts(
+    tmp_path: Path,
+) -> None:
+    plan = _plan()
+    first = _execute(plan, tmp_path)
+    assert first.prepared_corpus is not None
+    before = _artifact_snapshot(first.prepared_corpus.workspace_dir)
+    calls = {"downloader": 0, "parser": 0, "chunker": 0}
+
+    def forbidden(boundary):
+        def invoke(*_args):
+            calls[boundary] += 1
+            raise AssertionError(f"{boundary} must not run for complete immediate reuse")
+
+        return invoke
+
+    progress: list[tuple[str, PaperPreparationState]] = []
+    reused = _execute(
+        plan,
+        tmp_path,
+        downloader=forbidden("downloader"),
+        parser=forbidden("parser"),
+        chunker=forbidden("chunker"),
+        progress_callback=lambda paper_id, state: progress.append((paper_id, state)),
+    )
+
+    assert reused.status is CorpusPreparationStatus.REUSED
+    assert calls == {"downloader": 0, "parser": 0, "chunker": 0}
+    assert progress == [
+        (paper_id, state)
+        for paper_id in plan.selected_paper_ids
+        for state in (
+            PaperPreparationState.SELECTED,
+            PaperPreparationState.CACHED,
+            PaperPreparationState.CHUNKED,
+        )
+    ]
+    assert _artifact_snapshot(first.prepared_corpus.workspace_dir) == before
+
+
+def test_modern_and_legacy_ids_use_validated_cache_boundary_for_reuse(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    ids = ("2501.00001v1", "hep-th/9901001v3", "cs.ai/0510030v1")
+    result = _search_result(ids)
+    first_plan = prepare_corpus_plan(
+        result,
+        ids,
+        CorpusPreparationConfig(),
+        cache_available={paper_id: False for paper_id in ids},
+    )
+    monkeypatch.setattr(
+        pdf_downloader.requests,
+        "get",
+        lambda *_args, **_kwargs: pytest.fail("legacy cache reuse must make zero HTTP calls"),
+    )
+    first = _execute(first_plan, tmp_path, downloader=_offline_cache_downloader)
+    assert first.status is CorpusPreparationStatus.READY
+    assert first.prepared_corpus is not None
+    assert sorted(path.name for path in (tmp_path / "pdf-cache").iterdir()) == [
+        "2501.00001v1.pdf",
+        "cs.ai_0510030v1.pdf",
+        "hep-th_9901001v3.pdf",
+    ]
+    before = _artifact_snapshot(first.prepared_corpus.workspace_dir)
+    calls = {"downloader": 0, "parser": 0, "chunker": 0}
+
+    def forbidden(boundary):
+        def invoke(*_args):
+            calls[boundary] += 1
+            raise AssertionError(f"{boundary} must not run for validated legacy-ID reuse")
+
+        return invoke
+
+    exact = _execute(
+        first_plan,
+        tmp_path,
+        downloader=forbidden("downloader"),
+        parser=forbidden("parser"),
+        chunker=forbidden("chunker"),
+    )
+    cache_plan = prepare_corpus_plan(
+        result,
+        ids,
+        CorpusPreparationConfig(),
+        cache_available={paper_id: True for paper_id in ids},
+    )
+    cache_aware = _execute(
+        cache_plan,
+        tmp_path,
+        downloader=forbidden("downloader"),
+        parser=forbidden("parser"),
+        chunker=forbidden("chunker"),
+    )
+
+    assert exact.status is CorpusPreparationStatus.REUSED
+    assert cache_aware.status is CorpusPreparationStatus.REUSED
+    assert cache_aware.error_code is None
+    assert cache_plan.plan_id != first_plan.plan_id
+    assert calls == {"downloader": 0, "parser": 0, "chunker": 0}
+    assert _artifact_snapshot(first.prepared_corpus.workspace_dir) == before
+    portable = json.dumps(
+        {"exact": exact.to_dict(), "cache_aware": cache_aware.to_dict()},
+        sort_keys=True,
+    )
+    assert str(tmp_path) not in portable
+
+
+def test_invalid_legacy_id_cache_does_not_satisfy_finalized_compatibility(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    invalid_id = "hep-th/9901001v3"
+    ids = (invalid_id, "2501.00001v1", "2501.00002v2")
+    result = _search_result(ids)
+    first_plan = prepare_corpus_plan(
+        result,
+        ids,
+        CorpusPreparationConfig(),
+        cache_available={paper_id: False for paper_id in ids},
+    )
+    first = _execute(first_plan, tmp_path, downloader=_offline_cache_downloader)
+    assert first.status is CorpusPreparationStatus.READY
+    assert first.prepared_corpus is not None
+    old_snapshot = _artifact_snapshot(first.prepared_corpus.workspace_dir)
+    invalid_path = tmp_path / "pdf-cache" / "hep-th_9901001v3.pdf"
+    invalid_path.write_bytes(b"%PDF undersized")
+    assert pdf_downloader.get_cached_path(invalid_id, str(tmp_path / "pdf-cache")) is None
+    monkeypatch.setattr(
+        pdf_downloader.requests,
+        "get",
+        lambda *_args, **_kwargs: pytest.fail("invalid cache handling must stay offline"),
+    )
+    availability = {
+        paper_id: pdf_downloader.get_cached_path(paper_id, str(tmp_path / "pdf-cache")) is not None
+        for paper_id in ids
+    }
+    current_plan = prepare_corpus_plan(
+        result,
+        ids,
+        CorpusPreparationConfig(),
+        cache_available=availability,
+    )
+    calls: list[tuple[str, ExpectedAcquisitionAction]] = []
+
+    def structured_acquisition(paper, cache_dir, action):
+        calls.append((paper.paper_id, action))
+        if paper.paper_id == invalid_id:
+            return None
+        return _offline_cache_downloader(paper, cache_dir, action)
+
+    current = _execute(current_plan, tmp_path, downloader=structured_acquisition)
+
+    assert current.status is CorpusPreparationStatus.READY
+    assert current.prepared_corpus is not None
+    assert len(current.prepared_corpus.manifest.papers) == 2
+    assert calls[0] == (invalid_id, ExpectedAcquisitionAction.DOWNLOAD)
+    assert current.paper_records[0].states == (
+        PaperPreparationState.SELECTED,
+        PaperPreparationState.DOWNLOAD_FAILED,
+    )
+    assert current.paper_records[0].error_code == "download_failed"
+    assert PaperPreparationState.CACHED not in current.paper_records[0].states
+    assert _artifact_snapshot(first.prepared_corpus.workspace_dir) == old_snapshot
+    assert str(tmp_path) not in json.dumps(current.to_dict(), sort_keys=True)
 
 
 @pytest.mark.parametrize(

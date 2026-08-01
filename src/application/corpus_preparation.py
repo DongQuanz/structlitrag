@@ -557,6 +557,8 @@ def _manifest_matches_plan(
     require_all_selected: bool,
 ) -> bool:
     """Check every current normative input available before processing."""
+    from src.ingestion.pdf_downloader import get_cached_path
+
     manifest = prepared.manifest
     expected_parser = {
         "implementation_version": plan.config.parser_implementation_version,
@@ -599,9 +601,10 @@ def _manifest_matches_plan(
         if any(manifest_paper.get(key) != value for key, value in expected_metadata.items()):
             return False
 
-        cache_path = cache_root / f"{paper_id}.pdf"
-        if not _pdf_valid(cache_path):
+        cached_value = get_cached_path(paper_id, str(cache_root))
+        if cached_value is None:
             return False
+        cache_path = Path(cached_value)
         digest = _sha256_file(cache_path)
         if manifest_paper["content_sha256"] != digest:
             return False
@@ -622,12 +625,11 @@ def _find_reusable(
             prepared = _load_finalized(child)
         except (OSError, TypeError, ValueError, json.JSONDecodeError):
             continue
-        same_plan = prepared.manifest.extensions.get("preparation_plan_id") == plan.plan_id
         if _manifest_matches_plan(
             prepared,
             plan,
             cache_root,
-            require_all_selected=not same_plan,
+            require_all_selected=True,
         ):
             return prepared
     return None
