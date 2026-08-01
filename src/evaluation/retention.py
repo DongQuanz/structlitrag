@@ -288,11 +288,14 @@ class RetentionStore:
         self,
         record: DimensionEvidenceRecord,
         *,
+        manifest: EvaluationManifest,
         file_name: str | None = None,
     ) -> Path:
+        record.validate_manifest(manifest)
         name = file_name or f"dimension_{record.dimension.casefold()}.json"
         path = self.write_bytes(name, record.canonical_bytes())
         loaded = DimensionEvidenceRecord.from_json(path.read_bytes())
+        loaded.validate_manifest(manifest)
         if loaded != record:
             raise ValueError("retained dimension record failed strict reload validation")
         return path
@@ -334,6 +337,9 @@ class RetentionStore:
             data = target.read_bytes()
             if len(data) != item["size_bytes"] or _sha256_bytes(data) != item["sha256"]:
                 raise ValueError(f"retained artifact hash mismatch: {reference}")
+            if manifest is not None and item["role"] == "dimension_evidence":
+                record = DimensionEvidenceRecord.from_json(data)
+                record.validate_manifest(manifest)
         if inventory.closed:
             allowed = retained_names | {_safe_file_name(inventory_file_name)}
             observed = {

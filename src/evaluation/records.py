@@ -23,7 +23,7 @@ from .manifest import (
 
 PRICING_POLICY_SCHEMA_VERSION = 1
 USAGE_RECORD_SCHEMA_VERSION = 1
-DIMENSION_EVIDENCE_SCHEMA_VERSION = 1
+DIMENSION_EVIDENCE_SCHEMA_VERSION = 2
 
 USAGE_STATUSES = frozenset({"not_executed", "observed", "conservatively_computed", "unavailable"})
 FINAL_OUTCOMES = frozenset({"success", "degraded", "partial", "failed"})
@@ -50,6 +50,7 @@ RETROSPECTIVE_CLASSIFICATIONS = frozenset(
         "citation_contract_failure",
         "repair_failure",
         "provider_failure",
+        "retrieval_failure",
         "successful_normal_synthesis",
         "successful_synthesis_after_repair",
     }
@@ -600,14 +601,50 @@ def _synthesis(value: Any) -> dict[str, JSONValue]:
     }
 
 
+def extraction_is_usable(value: Mapping[str, Any]) -> bool:
+    """Return the sole evaluation-record predicate for usable extraction evidence."""
+    return value.get("status") in {"success", "degraded"}
+
+
+def _has_authoritative_provider_failure(
+    provider_diagnostics: Sequence[Mapping[str, Any]],
+) -> bool:
+    latest_by_stage: dict[str, tuple[int, str]] = {}
+    seen_attempts: set[tuple[str, int]] = set()
+    for item in provider_diagnostics:
+        stage = str(item["stage"])
+        attempt = int(item["attempt_number"])
+        key = (stage, attempt)
+        if key in seen_attempts:
+            raise ValueError("duplicate provider diagnostic stage/attempt is contradictory")
+        seen_attempts.add(key)
+        current = latest_by_stage.get(stage)
+        if current is None or attempt > current[0]:
+            latest_by_stage[stage] = (attempt, str(item["completion_state"]))
+    return any(state == "failed" for _, state in latest_by_stage.values())
+
+
 def classify_dimension(
     *,
+    retrieval_status: str,
+    final_outcome: str,
     usable_paper_count: int,
     extraction: Sequence[Mapping[str, Any]],
     synthesis: Mapping[str, Any],
     provider_diagnostics: Sequence[Mapping[str, Any]],
 ) -> str:
-    """Return one stable primary retrospective classification."""
+    """Return one outcome-aware classification or reject unsupported contradictions."""
+    if retrieval_status not in {"success", "degraded", "failed"}:
+        raise ValueError(f"unsupported retrieval status: {retrieval_status!r}")
+    if final_outcome not in FINAL_OUTCOMES:
+        raise ValueError(f"unsupported final outcome: {final_outcome!r}")
+    if retrieval_status == "failed":
+        if final_outcome != "failed" or usable_paper_count != 0 or extraction:
+            raise ValueError("failed retrieval evidence is contradictory")
+        return "retrieval_failure"
+    authoritative_provider_failure = _has_authoritative_provider_failure(provider_diagnostics)
+    if final_outcome == "success" and authoritative_provider_failure:
+        raise ValueError("successful outcome contradicts provider failure")
     if usable_paper_count < 2:
         return "insufficient_evidence"
     if any(item["status"] != "success" for item in extraction):
@@ -615,13 +652,21 @@ def classify_dimension(
     repair = synthesis["repair"]
     citation = synthesis["citation_validation"]
     if repair["attempted"] and repair["validation_outcome"] != "passed":
+        if final_outcome == "success":
+            raise ValueError("successful outcome contradicts repair failure")
         return "repair_failure"
     if citation["status"] == "invalid":
         return "citation_contract_failure"
     if synthesis["validation_failures"] or not synthesis["contract_compliant"]:
         return "synthesis_validation_failure"
-    if any(item["completion_state"] == "failed" for item in provider_diagnostics):
+    if authoritative_provider_failure:
         return "provider_failure"
+    if retrieval_status != "success":
+        raise ValueError("unsupported degraded retrieval outcome evidence")
+    if final_outcome != "success":
+        raise ValueError("unsupported non-success outcome evidence")
+    if not synthesis["contract_compliant"] or citation["status"] != "validated":
+        raise ValueError("successful classification requires validated synthesis and citations")
     if repair["attempted"]:
         return "successful_synthesis_after_repair"
     return "successful_normal_synthesis"
@@ -632,6 +677,7 @@ _EVIDENCE_FIELDS = frozenset(
         "schema_version",
         "record_id",
         "manifest_id",
+        "selected_paper_ids",
         "request_id",
         "logical_run_key",
         "run_id",
@@ -671,6 +717,7 @@ class DimensionEvidenceRecord:
     schema_version: int
     record_id: str
     manifest_id: str
+    selected_paper_ids: tuple[str, ...]
     request_id: str
     logical_run_key: str
     run_id: str
@@ -698,6 +745,9 @@ class DimensionEvidenceRecord:
         if self.schema_version != self.SCHEMA_VERSION:
             raise ValueError(f"evidence schema_version must be {self.SCHEMA_VERSION}")
         object.__setattr__(self, "manifest_id", require_sha256(self.manifest_id, "manifest_id"))
+        selected_paper_ids = tuple(_string_list(self.selected_paper_ids, "selected_paper_ids"))
+        if not selected_paper_ids:
+            raise ValueError("selected_paper_ids must not be empty")
         object.__setattr__(self, "request_id", require_sha256(self.request_id, "request_id"))
         object.__setattr__(
             self, "logical_run_key", require_sha256(self.logical_run_key, "logical_run_key")
@@ -729,6 +779,12 @@ class DimensionEvidenceRecord:
             raise ValueError("retrieval snapshot references and ranks must be unique")
         if retrieved != len(snapshot_papers) or usable > retrieved:
             raise ValueError("retrieved/usable paper counts are inconsistent with the snapshot")
+        if not snapshot_papers.issubset(set(selected_paper_ids)):
+            raise ValueError("retrieval snapshot paper is not selected by manifest")
+        if retrieval_status == "failed" and (
+            self.final_outcome != "failed" or retrieved != 0 or usable != 0 or snapshot
+        ):
+            raise ValueError("failed retrieval evidence is contradictory")
         extraction = tuple(
             sorted(
                 (
@@ -740,6 +796,38 @@ class DimensionEvidenceRecord:
         )
         if len({str(item["paper_id"]) for item in extraction}) != len(extraction):
             raise ValueError("duplicate extraction paper records are forbidden")
+        snapshot_by_ref = {str(item["retrieval_ref"]): item for item in snapshot}
+        chunks_by_paper: dict[str, set[str]] = {}
+        refs_by_paper: dict[str, set[str]] = {}
+        for item in snapshot:
+            paper_id = str(item["paper_id"])
+            chunks_by_paper.setdefault(paper_id, set()).add(str(item["chunk_id"]))
+            refs_by_paper.setdefault(paper_id, set()).add(str(item["retrieval_ref"]))
+        extraction_papers = {str(item["paper_id"]) for item in extraction}
+        for item in extraction:
+            paper_id = str(item["paper_id"])
+            if paper_id not in snapshot_papers:
+                raise ValueError("extraction paper is absent from retrieval snapshot")
+            item_refs = [str(value) for value in item["retrieval_refs"]]
+            item_chunks = [str(value) for value in item["source_chunk_ids"]]
+            if extraction_is_usable(item) and (not item_refs or not item_chunks):
+                raise ValueError("usable extraction requires evidence bindings")
+            for retrieval_ref in item_refs:
+                snapshot_item = snapshot_by_ref.get(retrieval_ref)
+                if snapshot_item is None:
+                    raise ValueError("unknown extraction retrieval reference")
+                if snapshot_item["paper_id"] != paper_id:
+                    raise ValueError("retrieval reference belongs to a different paper")
+            if not set(item_refs).issubset(refs_by_paper[paper_id]):
+                raise ValueError("extraction retrieval references do not match their paper")
+            for chunk_id in item_chunks:
+                if chunk_id not in chunks_by_paper[paper_id]:
+                    raise ValueError("source chunk was not retrieved for extraction paper")
+        if extraction_papers != snapshot_papers:
+            raise ValueError("every retrieved paper requires one extraction record")
+        actual_usable = sum(extraction_is_usable(item) for item in extraction)
+        if usable != actual_usable:
+            raise ValueError("usable_paper_count does not match extraction statuses")
         synthesis = _synthesis(self.synthesis)
         diagnostics = tuple(
             _provider_diagnostic(item, f"provider_diagnostics[{index}]")
@@ -747,14 +835,28 @@ class DimensionEvidenceRecord:
         )
         if self.final_outcome not in FINAL_OUTCOMES:
             raise ValueError(f"unsupported final outcome: {self.final_outcome!r}")
+        cited_paper_ids = set(synthesis["citation_validation"]["cited_paper_ids"])
+        selected_paper_set = set(selected_paper_ids)
+        unselected_citations = cited_paper_ids - selected_paper_set
+        if unselected_citations:
+            raise ValueError("citation paper is not selected by manifest")
+        usable_paper_ids = {
+            str(item["paper_id"]) for item in extraction if extraction_is_usable(item)
+        }
+        if synthesis["citation_validation"]["status"] == "validated":
+            if not cited_paper_ids.issubset(usable_paper_ids):
+                raise ValueError("validated citation paper is not usable")
         if self.final_outcome == "success" and (
-            usable < 2
+            retrieval_status != "success"
+            or usable < 2
             or synthesis["status"] != "success"
             or synthesis["contract_compliant"] is not True
             or synthesis["citation_validation"]["status"] != "validated"
         ):
             raise ValueError("successful outcome must satisfy evidence and synthesis contracts")
         expected_classification = classify_dimension(
+            retrieval_status=retrieval_status,
+            final_outcome=self.final_outcome,
             usable_paper_count=usable,
             extraction=extraction,
             synthesis=synthesis,
@@ -775,6 +877,7 @@ class DimensionEvidenceRecord:
         if len(role_refs) != len(references):
             raise ValueError("duplicate artifact references are forbidden")
         object.__setattr__(self, "retrieval_status", retrieval_status)
+        object.__setattr__(self, "selected_paper_ids", selected_paper_ids)
         object.__setattr__(self, "retrieval_snapshot", snapshot)
         object.__setattr__(self, "retrieved_paper_count", retrieved)
         object.__setattr__(self, "usable_paper_count", usable)
@@ -809,15 +912,25 @@ class DimensionEvidenceRecord:
             raise ValueError("record topic does not match manifest")
         if values.get("dimension") not in manifest.dimensions:
             raise ValueError("record dimension is not selected by manifest")
+        manifest_paper_ids = tuple(
+            sorted(str(paper["paper_id"]) for paper in manifest.selected_papers)
+        )
+        supplied_paper_ids = values.get("selected_paper_ids")
+        if (
+            supplied_paper_ids is not None
+            and tuple(sorted(supplied_paper_ids)) != manifest_paper_ids
+        ):
+            raise ValueError("record selected_paper_ids do not match manifest")
+        values["selected_paper_ids"] = manifest_paper_ids
         expected_classification = classify_dimension(
+            retrieval_status=values.get("retrieval_status"),
+            final_outcome=values.get("final_outcome"),
             usable_paper_count=values.get("usable_paper_count"),
             extraction=values.get("extraction"),
             synthesis=values.get("synthesis"),
             provider_diagnostics=values.get("provider_diagnostics"),
         )
         supplied_classification = values.get("retrospective_classification")
-        if supplied_classification not in {None, expected_classification}:
-            raise ValueError("supplied retrospective classification is inconsistent")
         values["retrospective_classification"] = expected_classification
         raw: dict[str, Any] = {
             "schema_version": cls.SCHEMA_VERSION,
@@ -826,6 +939,8 @@ class DimensionEvidenceRecord:
             **values,
         }
         candidate = cls.from_dict(raw, verify_record_id=False)
+        if supplied_classification not in {None, expected_classification}:
+            raise ValueError("supplied retrospective classification is inconsistent")
         normalized = candidate.to_dict()
         normalized["record_id"] = identity_digest(_evidence_identity(normalized))
         return cls.from_dict(normalized)
@@ -879,7 +994,12 @@ class DimensionEvidenceRecord:
             raise ValueError("analysis run prompt hashes do not match manifest")
         if run.client_policy_id != manifest.client_policy["policy_id"]:
             raise ValueError("analysis run client policy does not match manifest")
+        authoritative_outcome = run.sprint2_result["status"]
+        if final_outcome != authoritative_outcome:
+            raise ValueError("final outcome does not match authoritative run status")
         classification = classify_dimension(
+            retrieval_status=retrieval_status,
+            final_outcome=final_outcome,
             usable_paper_count=usable_paper_count,
             extraction=extraction,
             synthesis=synthesis,
@@ -916,6 +1036,11 @@ class DimensionEvidenceRecord:
             raise ValueError("record corpus_id does not match evaluation manifest")
         if self.index_id != manifest.index["index_id"]:
             raise ValueError("record index_id does not match evaluation manifest")
+        manifest_paper_ids = tuple(
+            sorted(str(paper["paper_id"]) for paper in manifest.selected_papers)
+        )
+        if self.selected_paper_ids != manifest_paper_ids:
+            raise ValueError("record selected_paper_ids do not match evaluation manifest")
         if (
             self.topic != manifest.evaluation_case["topic"]
             or self.dimension not in manifest.dimensions
@@ -927,6 +1052,7 @@ class DimensionEvidenceRecord:
             "schema_version": self.schema_version,
             "record_id": self.record_id,
             "manifest_id": self.manifest_id,
+            "selected_paper_ids": list(self.selected_paper_ids),
             "request_id": self.request_id,
             "logical_run_key": self.logical_run_key,
             "run_id": self.run_id,
@@ -962,6 +1088,7 @@ class DimensionEvidenceRecord:
         _exact_fields(value, _EVIDENCE_FIELDS, "DimensionEvidenceRecord")
         for name in (
             "retrieval_snapshot",
+            "selected_paper_ids",
             "extraction",
             "extraction_fallback_reasons",
             "warnings",
@@ -980,6 +1107,7 @@ class DimensionEvidenceRecord:
             schema_version=value["schema_version"],
             record_id=record_id,
             manifest_id=value["manifest_id"],
+            selected_paper_ids=tuple(value["selected_paper_ids"]),
             request_id=value["request_id"],
             logical_run_key=value["logical_run_key"],
             run_id=value["run_id"],
@@ -1027,4 +1155,5 @@ __all__ = [
     "DimensionEvidenceRecord",
     "UsageRecord",
     "classify_dimension",
+    "extraction_is_usable",
 ]

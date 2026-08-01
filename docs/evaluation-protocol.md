@@ -40,8 +40,9 @@ fingerprint is intended to be portable and reviewable, not a machine identifier.
 
 ## Retained dimension evidence
 
-A dimension evidence record binds a manifest, request, logical run, execution instance,
-corpus, index, topic, and canonical dimension. Its sanitized projection retains:
+A dimension evidence record uses schema version 2. It binds a manifest, the manifest's exact
+selected-paper IDs, request, logical run, execution instance, corpus, index, topic, and
+canonical dimension. Its sanitized projection retains:
 
 - retrieval status and retrieval-reference, chunk, paper, and rank identities;
 - retrieved and usable paper counts;
@@ -57,10 +58,33 @@ corpus, index, topic, and canonical dimension. Its sanitized projection retains:
   state; and
 - final outcome, retrospective classification, usage, and portable artifact hashes.
 
-The classification contract distinguishes insufficient evidence, extraction degradation,
-synthesis validation failure, citation-contract failure, repair failure, provider failure,
-normal successful synthesis, and successful synthesis after repair. Provider diagnostics
-use stable categories rather than exception text.
+The final outcome supplied when projecting an `AnalysisRun` must exactly equal that run's
+authoritative accepted status. Retrieval and final outcomes are inputs to classification;
+execution state can never be inferred as successful solely from apparently valid synthesis
+fields. Deterministic precedence is: reject contradictory structure, retrieval failure,
+insufficient evidence, extraction degradation, repair failure, citation-contract failure,
+synthesis validation failure, authoritative provider failure, successful synthesis after
+repair, then normal successful synthesis. A non-success outcome with no retained supporting
+cause is rejected instead of being assigned an unrelated cause.
+
+The classification contract therefore distinguishes retrieval failure, insufficient
+evidence, extraction degradation, synthesis validation failure, citation-contract failure,
+repair failure, provider failure, normal successful synthesis, and successful synthesis
+after repair. A successful classification requires successful retrieval and final outcome,
+at least two usable papers, compliant synthesis, validated citations, and no authoritative
+failed provider diagnostic. Provider diagnostics use stable categories rather than exception
+text; only the latest attempt for each stage is authoritative.
+
+Every retrieved paper has exactly one extraction record. Extraction paper IDs, retrieval
+references, and source chunk IDs must match the same paper-specific retrieval-snapshot
+bindings. Unknown, cross-paper, missing, duplicate, or empty usable bindings fail closed. One
+central rule counts `success` and `degraded` extraction records as usable, while `unavailable`
+and `failed` records are not usable. The recorded usable-paper count must equal that derived
+count.
+
+Citation IDs must be selected by the manifest. A citation marked `validated` must also refer
+to a retrieved paper whose extraction is usable. Duplicate, unselected, unretrieved,
+unavailable, or failed-paper citations cannot pass as validated.
 
 Raw request or response envelopes, prompt text, credential-shaped fields, full paper text,
 source passages, exceptions, tracebacks, stack traces, unsanitized messages, and absolute
@@ -97,6 +121,9 @@ same-directory temporary file, flushed, and atomically replaced. Reload validati
 every typed write. An exact repeated write is idempotent; different content at an existing
 identity fails closed. Direct-child filenames, symlink traversal, and path traversal are
 strictly checked. Incompatible retained evidence is never deleted or silently overwritten.
+Typed dimension-record writes require the manifest, validate the embedded selected-paper set
+against it before writing, and repeat that validation after reload. Closed-inventory resume
+validation also performs this manifest-bound typed validation for retained dimension evidence.
 
 One manifest directory contains an immutable manifest, optional per-dimension records, the
 closed inventory, and result or export artifacts declared by that manifest. Runtime evidence

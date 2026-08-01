@@ -39,6 +39,7 @@ def synthesis(
     repair_completion: str | None = None,
     repair_outcome: str | None = None,
     repair_failures: list[str] | None = None,
+    cited_paper_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     return {
         "status": status,
@@ -50,7 +51,11 @@ def synthesis(
         "sentence_count": 8,
         "citation_validation": {
             "status": citation_status,
-            "cited_paper_ids": ["synthetic-paper-001", "synthetic-paper-002"],
+            "cited_paper_ids": (
+                ["synthetic-paper-001", "synthetic-paper-002"]
+                if cited_paper_ids is None
+                else cited_paper_ids
+            ),
             "missing_sentence_indexes": [] if citation_status == "validated" else [2],
             "unknown_keys": [],
             "malformed_count": 0,
@@ -139,7 +144,7 @@ def make_record(**changes: Any) -> DimensionEvidenceRecord:
     return DimensionEvidenceRecord.create(manifest=manifest(), **values)
 
 
-def analysis_run(*, software_commit: str = COMMIT) -> AnalysisRun:
+def analysis_run(*, software_commit: str = COMMIT, status: str = "success") -> AnalysisRun:
     current = manifest()
     return AnalysisRun.from_sprint2_result(
         {
@@ -148,7 +153,7 @@ def analysis_run(*, software_commit: str = COMMIT) -> AnalysisRun:
             "top_k": 5,
             "n_papers": 2,
             "paper_summaries": {},
-            "status": "success",
+            "status": status,
             "synthesis": "Portable run payload remains referenced, not copied into evidence.",
         },
         corpus_id=str(current.corpus["corpus_id"]),
@@ -167,6 +172,47 @@ def analysis_run(*, software_commit: str = COMMIT) -> AnalysisRun:
     )
 
 
+def record_from_run(run: AnalysisRun, values: dict[str, Any]) -> DimensionEvidenceRecord:
+    return DimensionEvidenceRecord.from_analysis_run(
+        manifest=manifest(),
+        run=run,
+        usage=UsageRecord.from_dict(values["usage"]),
+        retrieval_status=values["retrieval_status"],
+        retrieval_snapshot=values["retrieval_snapshot"],
+        retrieved_paper_count=values["retrieved_paper_count"],
+        usable_paper_count=values["usable_paper_count"],
+        extraction=values["extraction"],
+        extraction_fallback_reasons=values["extraction_fallback_reasons"],
+        warnings=values["warnings"],
+        synthesis=values["synthesis"],
+        provider_diagnostics=values["provider_diagnostics"],
+        final_outcome=values["final_outcome"],
+        artifact_references=values["artifact_references"],
+    )
+
+
+def failed_retrieval_values() -> dict[str, Any]:
+    values = record_values(
+        synthesis_value=synthesis(
+            status="failed",
+            contract_compliant=False,
+            validation_failures=["retrieval_failure"],
+            citation_status="not_applicable",
+            cited_paper_ids=[],
+        )
+    )
+    values.update(
+        retrieval_status="failed",
+        retrieval_snapshot=[],
+        retrieved_paper_count=0,
+        usable_paper_count=0,
+        extraction=[],
+        final_outcome="failed",
+        retrospective_classification="retrieval_failure",
+    )
+    return values
+
+
 def test_complete_sanitized_success_record_round_trips() -> None:
     record = make_record()
     restored = DimensionEvidenceRecord.from_json(record.canonical_bytes())
@@ -175,6 +221,20 @@ def test_complete_sanitized_success_record_round_trips() -> None:
     assert restored.retrospective_classification == "successful_normal_synthesis"
     assert restored.synthesis["citation_validation"]["status"] == "validated"
     assert restored.usage.total_tokens == 1000
+
+
+def test_corrected_record_retention_requires_and_revalidates_its_manifest(
+    tmp_path: Path,
+) -> None:
+    current = manifest()
+    record = make_record()
+    store = RetentionStore(tmp_path)
+    path = store.write_dimension_record(record, manifest=current)
+    assert DimensionEvidenceRecord.from_json(path.read_bytes()) == record
+
+    changed = current.with_normative_changes(software_commit="a" * 40)
+    with pytest.raises(ValueError, match="record manifest_id"):
+        store.write_dimension_record(record, manifest=changed, file_name="other.json")
 
 
 def test_analysis_run_binding_reuses_and_validates_accepted_run_identities() -> None:
@@ -217,6 +277,118 @@ def test_analysis_run_binding_reuses_and_validates_accepted_run_identities() -> 
             final_outcome="success",
             artifact_references=values["artifact_references"],
         )
+
+
+def test_failed_retrieval_cannot_retain_an_apparently_successful_classification() -> None:
+    values = record_values()
+    values.update(
+        retrieval_status="failed",
+        final_outcome="failed",
+        retrospective_classification="successful_normal_synthesis",
+    )
+    with pytest.raises(ValueError, match="failed retrieval evidence is contradictory"):
+        DimensionEvidenceRecord.create(manifest=manifest(), **values)
+
+
+def test_consistent_failed_retrieval_round_trips_as_retrieval_failure() -> None:
+    record = DimensionEvidenceRecord.create(manifest=manifest(), **failed_retrieval_values())
+    restored = DimensionEvidenceRecord.from_json(record.canonical_bytes())
+    assert restored == record
+    assert restored.retrospective_classification == "retrieval_failure"
+
+
+def test_analysis_run_outcome_is_authoritative() -> None:
+    values = record_values()
+    values["final_outcome"] = "failed"
+    with pytest.raises(ValueError, match="final outcome does not match authoritative run status"):
+        record_from_run(analysis_run(status="success"), values)
+
+
+@pytest.mark.parametrize("status", ["success", "degraded", "partial", "failed"])
+def test_all_authoritative_analysis_run_outcomes_are_retained_when_consistent(status: str) -> None:
+    if status == "success":
+        values = record_values()
+    elif status == "degraded":
+        values = record_values()
+        values.update(
+            final_outcome="degraded",
+            retrospective_classification="provider_failure",
+            provider_diagnostics=[
+                {
+                    "category": "timeout",
+                    "stage": "synthesis",
+                    "attempt_number": 1,
+                    "latency_ms": 60000,
+                    "retryable": True,
+                    "completion_state": "failed",
+                }
+            ],
+        )
+    elif status == "partial":
+        values = record_values()
+        values["extraction"][0].update(
+            status="degraded",
+            fallback_reason="extraction_failure",
+        )
+        values.update(
+            final_outcome="partial",
+            retrospective_classification="extraction_degradation",
+            extraction_fallback_reasons=["extraction_failure"],
+        )
+    else:
+        values = failed_retrieval_values()
+    record = record_from_run(analysis_run(status=status), values)
+    assert record.final_outcome == status
+
+
+@pytest.mark.parametrize("final_outcome", ["degraded", "partial"])
+def test_non_success_outcome_cannot_use_a_successful_classification(final_outcome: str) -> None:
+    values = record_values()
+    values.update(
+        final_outcome=final_outcome,
+        retrospective_classification="successful_normal_synthesis",
+    )
+    with pytest.raises(ValueError, match="unsupported non-success outcome evidence"):
+        DimensionEvidenceRecord.create(manifest=manifest(), **values)
+
+
+def test_authoritative_failed_provider_execution_cannot_classify_as_success() -> None:
+    values = record_values()
+    values["provider_diagnostics"] = [
+        {
+            "category": "timeout",
+            "stage": "synthesis",
+            "attempt_number": 1,
+            "latency_ms": 60000,
+            "retryable": True,
+            "completion_state": "failed",
+        }
+    ]
+    with pytest.raises(ValueError, match="successful outcome contradicts provider failure"):
+        DimensionEvidenceRecord.create(manifest=manifest(), **values)
+
+
+def test_superseded_provider_failure_does_not_block_success() -> None:
+    values = record_values()
+    values["provider_diagnostics"] = [
+        {
+            "category": "timeout",
+            "stage": "synthesis",
+            "attempt_number": 1,
+            "latency_ms": 60000,
+            "retryable": True,
+            "completion_state": "failed",
+        },
+        {
+            "category": "timeout",
+            "stage": "synthesis",
+            "attempt_number": 2,
+            "latency_ms": 100,
+            "retryable": False,
+            "completion_state": "succeeded",
+        },
+    ]
+    assert make_record(**values).retrospective_classification == "successful_normal_synthesis"
 
 
 def test_successful_repair_has_a_distinct_retrospective_classification() -> None:
@@ -298,7 +470,7 @@ def test_citation_failure_and_provider_failure_are_distinguishable() -> None:
 
 
 def test_insufficient_evidence_and_extraction_degradation_are_distinguishable() -> None:
-    values = record_values()
+    values = record_values(synthesis_value=synthesis(cited_paper_ids=["synthetic-paper-001"]))
     values["retrieval_snapshot"] = values["retrieval_snapshot"][:1]
     values["retrieved_paper_count"] = 1
     values["usable_paper_count"] = 1
@@ -316,6 +488,154 @@ def test_insufficient_evidence_and_extraction_degradation_are_distinguishable() 
     extraction["retrospective_classification"] = "extraction_degradation"
     degraded = DimensionEvidenceRecord.create(manifest=manifest(), **extraction)
     assert degraded.retrospective_classification == "extraction_degradation"
+
+
+def test_unrelated_extraction_papers_are_rejected() -> None:
+    values = record_values()
+    values["extraction"] = [
+        {
+            "paper_id": f"unrelated-paper-{suffix}",
+            "status": "success",
+            "source_chunk_ids": [f"unrelated-paper-{suffix}:0001"],
+            "retrieval_refs": [f"nonexistent-ref-{suffix}"],
+            "fallback_reason": None,
+            "warnings": [],
+        }
+        for suffix in ("A", "B")
+    ]
+    with pytest.raises(ValueError, match="extraction paper is absent from retrieval snapshot"):
+        DimensionEvidenceRecord.create(manifest=manifest(), **values)
+
+
+def test_unselected_retrieval_papers_and_duplicate_extractions_are_rejected() -> None:
+    unselected = record_values()
+    unselected["retrieval_snapshot"][0].update(
+        paper_id="unselected-paper",
+        chunk_id="unselected-paper:0001",
+    )
+    unselected["extraction"][0].update(
+        paper_id="unselected-paper",
+        source_chunk_ids=["unselected-paper:0001"],
+    )
+    with pytest.raises(ValueError, match="retrieval snapshot paper is not selected"):
+        DimensionEvidenceRecord.create(manifest=manifest(), **unselected)
+
+    duplicate = record_values()
+    duplicate["extraction"][1] = dict(duplicate["extraction"][0])
+    with pytest.raises(ValueError, match="duplicate extraction paper records"):
+        DimensionEvidenceRecord.create(manifest=manifest(), **duplicate)
+
+
+def test_unknown_and_cross_paper_extraction_references_are_rejected() -> None:
+    unknown = record_values()
+    unknown["extraction"][0]["retrieval_refs"] = ["retrieval:missing"]
+    with pytest.raises(ValueError, match="unknown extraction retrieval reference"):
+        DimensionEvidenceRecord.create(manifest=manifest(), **unknown)
+
+    crossed = record_values()
+    crossed["extraction"][0]["retrieval_refs"] = ["retrieval:002"]
+    with pytest.raises(ValueError, match="retrieval reference belongs to a different paper"):
+        DimensionEvidenceRecord.create(manifest=manifest(), **crossed)
+
+
+def test_unretrieved_source_chunks_and_empty_usable_bindings_are_rejected() -> None:
+    chunk = record_values()
+    chunk["extraction"][0]["source_chunk_ids"] = ["synthetic-paper-001:missing"]
+    with pytest.raises(ValueError, match="source chunk was not retrieved for extraction paper"):
+        DimensionEvidenceRecord.create(manifest=manifest(), **chunk)
+
+    for status in ("success", "degraded"):
+        empty = record_values()
+        empty["extraction"][0].update(
+            status=status,
+            source_chunk_ids=[],
+            retrieval_refs=[],
+        )
+        with pytest.raises(ValueError, match="usable extraction requires evidence bindings"):
+            DimensionEvidenceRecord.create(manifest=manifest(), **empty)
+
+
+def test_usable_paper_count_is_derived_from_extraction_statuses() -> None:
+    mismatch = record_values()
+    mismatch["extraction"][1]["status"] = "unavailable"
+    with pytest.raises(ValueError, match="usable_paper_count does not match extraction statuses"):
+        DimensionEvidenceRecord.create(manifest=manifest(), **mismatch)
+
+    usable = record_values()
+    usable["extraction"][1].update(
+        status="degraded",
+        fallback_reason="extraction_degradation",
+    )
+    usable.update(
+        final_outcome="partial",
+        retrospective_classification="extraction_degradation",
+        extraction_fallback_reasons=["extraction_degradation"],
+    )
+    assert DimensionEvidenceRecord.create(manifest=manifest(), **usable).usable_paper_count == 2
+
+    unusable = record_values(
+        synthesis_value=synthesis(
+            status="degraded",
+            contract_compliant=False,
+            validation_failures=["insufficient_evidence"],
+            citation_status="not_applicable",
+            cited_paper_ids=[],
+        )
+    )
+    unusable["extraction"][0]["status"] = "unavailable"
+    unusable["extraction"][1]["status"] = "failed"
+    unusable.update(
+        usable_paper_count=0,
+        final_outcome="degraded",
+        retrospective_classification="insufficient_evidence",
+    )
+    assert DimensionEvidenceRecord.create(manifest=manifest(), **unusable).usable_paper_count == 0
+
+
+def test_valid_mixed_extraction_set_round_trips_deterministically() -> None:
+    values = record_values(synthesis_value=synthesis(cited_paper_ids=["synthetic-paper-001"]))
+    values["extraction"][1]["status"] = "unavailable"
+    values.update(
+        usable_paper_count=1,
+        final_outcome="partial",
+        retrospective_classification="insufficient_evidence",
+    )
+    record = DimensionEvidenceRecord.create(manifest=manifest(), **values)
+    assert DimensionEvidenceRecord.from_json(record.canonical_bytes()) == record
+
+
+def test_citations_must_reference_selected_and_usable_papers() -> None:
+    unselected = record_values(synthesis_value=synthesis(cited_paper_ids=["unselected-paper"]))
+    with pytest.raises(ValueError, match="citation paper is not selected by manifest"):
+        DimensionEvidenceRecord.create(manifest=manifest(), **unselected)
+
+    unusable = record_values()
+    unusable["extraction"][1]["status"] = "unavailable"
+    unusable.update(
+        usable_paper_count=1,
+        final_outcome="partial",
+        retrospective_classification="insufficient_evidence",
+    )
+    with pytest.raises(ValueError, match="validated citation paper is not usable"):
+        DimensionEvidenceRecord.create(manifest=manifest(), **unusable)
+
+
+def test_duplicate_citations_are_rejected_and_valid_citations_round_trip() -> None:
+    duplicate = record_values(
+        synthesis_value=synthesis(cited_paper_ids=["synthetic-paper-001", "synthetic-paper-001"])
+    )
+    with pytest.raises(ValueError, match="contains duplicate values"):
+        DimensionEvidenceRecord.create(manifest=manifest(), **duplicate)
+
+    valid = make_record()
+    assert DimensionEvidenceRecord.from_json(valid.canonical_bytes()) == valid
+
+
+def test_contradictory_serialized_record_fails_closed_before_identity_acceptance() -> None:
+    value = make_record().to_dict()
+    value.update(retrieval_status="failed", final_outcome="failed")
+    with pytest.raises(ValueError, match="failed retrieval evidence is contradictory"):
+        DimensionEvidenceRecord.from_dict(value)
 
 
 @pytest.mark.parametrize(
