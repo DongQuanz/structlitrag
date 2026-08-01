@@ -40,9 +40,10 @@ fingerprint is intended to be portable and reviewable, not a machine identifier.
 
 ## Retained dimension evidence
 
-A dimension evidence record uses schema version 2. It binds a manifest, the manifest's exact
-selected-paper IDs, request, logical run, execution instance, corpus, index, topic, and
-canonical dimension. Its sanitized projection retains:
+A dimension evidence record uses schema version 3. Version 3 adds a required canonical
+`AnalysisRun` reference and SHA-256 digest to the record identity. It binds a manifest, the
+manifest's exact selected-paper IDs, request, logical run, execution instance, corpus, index,
+topic, and canonical dimension. Its sanitized projection retains:
 
 - retrieval status and retrieval-reference, chunk, paper, and rank identities;
 - retrieved and usable paper counts;
@@ -58,6 +59,15 @@ canonical dimension. Its sanitized projection retains:
   state; and
 - final outcome, retrospective classification, usage, and portable artifact hashes.
 
+The `AnalysisRun` is authoritative. Record construction derives or exactly verifies request,
+logical-run and run identities; code, corpus and index identities; topic and dimension;
+policies, models, prompt hashes and client policy; final outcome; retrieval snapshot;
+extraction state; synthesis validation, citation and repair state; and sanitized provider
+diagnostics. Unsupported or inconsistent projections fail closed. Fields that the accepted
+run does not retain exactly are not reconstructed from caller claims; for example, the
+evaluation projection currently retains no independent warning list when the authoritative
+run cannot establish one.
+
 The final outcome supplied when projecting an `AnalysisRun` must exactly equal that run's
 authoritative accepted status. Retrieval and final outcomes are inputs to classification;
 execution state can never be inferred as successful solely from apparently valid synthesis
@@ -65,7 +75,8 @@ fields. Deterministic precedence is: reject contradictory structure, retrieval f
 insufficient evidence, extraction degradation, repair failure, citation-contract failure,
 synthesis validation failure, authoritative provider failure, successful synthesis after
 repair, then normal successful synthesis. A non-success outcome with no retained supporting
-cause is rejected instead of being assigned an unrelated cause.
+cause is rejected instead of being assigned an unrelated cause. Successful provider stages
+may use the stable category `none`; failed stages retain only a stable safe category.
 
 The classification contract therefore distinguishes retrieval failure, insufficient
 evidence, extraction degradation, synthesis validation failure, citation-contract failure,
@@ -109,11 +120,16 @@ from a current provider price.
 
 ## Artifact inventory and retention
 
-An artifact inventory binds one manifest to an exact closed set of portable roles, logical
-references or direct retained filenames, byte sizes, and SHA-256 hashes. Retained files are
-rehashed during validation. Missing, changed, duplicate, unexpected, or manifest-disagreeing
-artifacts fail validation. Index binaries may be represented by their already-supplied
-manifest hashes; the evidence layer does not rebuild an index.
+An artifact inventory uses schema version 2 and binds one manifest to an exact closed set of
+portable semantic roles, logical references or direct retained filenames, byte sizes, and
+SHA-256 hashes. A semantic role may occur more than once, while every reference is globally
+unique. Each run keeps the exact `analysis_run` role and each dimension record keeps the exact
+`dimension_evidence` role; dimension names are obtained from typed content rather than encoded
+in ad hoc role names. Entries are sorted by role and reference, so their inventory identity is
+deterministic. Retained files are rehashed during validation. Missing, changed, duplicate,
+unexpected, or manifest-disagreeing artifacts fail validation. Index binaries may be
+represented by their already-supplied manifest hashes; the evidence layer does not rebuild an
+index.
 
 The retention store has no default output location. A caller must supply an explicit private
 root. JSON is serialized as deterministic UTF-8 canonical JSON and written through a
@@ -121,9 +137,12 @@ same-directory temporary file, flushed, and atomically replaced. Reload validati
 every typed write. An exact repeated write is idempotent; different content at an existing
 identity fails closed. Direct-child filenames, symlink traversal, and path traversal are
 strictly checked. Incompatible retained evidence is never deleted or silently overwritten.
-Typed dimension-record writes require the manifest, validate the embedded selected-paper set
-against it before writing, and repeat that validation after reload. Closed-inventory resume
-validation also performs this manifest-bound typed validation for retained dimension evidence.
+Typed dimension-record writes require the manifest and an already retained canonical
+`AnalysisRun` artifact. They rehash and parse that run, validate the record's complete
+authoritative projection before writing, and repeat validation after reload. Closed benchmark
+inventories parse every `analysis_run` and `dimension_evidence` artifact, require exactly one
+pair for each selected dimension, forbid missing, extra, duplicate, orphaned or multiply used
+runs and records, and reject lookalike roles or noncanonical typed content.
 
 One manifest directory contains an immutable manifest, optional per-dimension records, the
 closed inventory, and result or export artifacts declared by that manifest. Runtime evidence
@@ -134,18 +153,20 @@ belongs in a private external execution location, not tracked product data.
 Resume requires exact agreement on manifest schema and ID, software revision, source mode,
 papers and versions, corpus and chunks, index and generation, dimensions, policy versions,
 models and revisions, prompt hashes, client policy, environment compatibility, pricing policy
-when applicable, and resume-policy version. The closed inventory and all retained file hashes
-are revalidated before reuse. A stable `resume_incompatible:<field>` failure identifies the
-first normative mismatch without exposing private content. Records from different manifests
-cannot be mixed.
+when applicable, and resume-policy version. It then revalidates the closed inventory, every
+retained file hash, every typed run and record, each record-to-run digest and identity binding,
+and exact selected-dimension coverage. A stable `resume_incompatible:<field>` failure
+identifies the first manifest mismatch without exposing private content. Records from
+different manifests or runs cannot be mixed.
 
 ## Offline dry-run gate
 
 The dry-run gate accepts fully supplied synthetic identities, builds and atomically retains a
 manifest, reloads it, writes a manifest-only result, creates and validates a closed inventory,
-accepts exact resume, and proves that a deliberate code-identity change rejects resume. Its
-provider usage is `not_executed`, and its operation proof explicitly records that network,
-provider, model, download, embedding, and index-build work did not run.
+accepts exact resume, and proves that a deliberate code-identity change rejects resume. The
+manifest-only rule is explicit for `dry_run` mode: no run or dimension evidence is claimed or
+required. Its provider usage is `not_executed`, and its operation proof explicitly records
+that network, provider, model, download, embedding, and index-build work did not run.
 
 The dry run proves only the evidence and compatibility infrastructure. It is not a benchmark,
 human evaluation, semantic-score run, provider execution, review-quality result, or claim of
@@ -157,3 +178,8 @@ Evaluation manifests, internal records, IDs, diagnostics, inventories, and bench
 are not imported or displayed by the default Streamlit experience. Later internal benchmark
 or debugging callers may use the retention boundary directly while the default user interface
 continues to show only presentation-safe review outcomes and downloads.
+
+Dimension-evidence schema version 2 and artifact-inventory schema version 1 are incompatible
+with these bindings and fail closed; no migration is implied. These are internal,
+evaluation-only schema changes. Application run, Sprint 3 export, and public result formats are
+unchanged.

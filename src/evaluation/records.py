@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass
 from decimal import ROUND_CEILING, Decimal, InvalidOperation
+from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any, ClassVar, Mapping, Sequence
 
 from src.application.models import IDENTITY_VERSION, AnalysisRun, JSONValue, identity_digest
@@ -23,7 +25,7 @@ from .manifest import (
 
 PRICING_POLICY_SCHEMA_VERSION = 1
 USAGE_RECORD_SCHEMA_VERSION = 1
-DIMENSION_EVIDENCE_SCHEMA_VERSION = 2
+DIMENSION_EVIDENCE_SCHEMA_VERSION = 3
 
 USAGE_STATUSES = frozenset({"not_executed", "observed", "conservatively_computed", "unavailable"})
 FINAL_OUTCOMES = frozenset({"success", "degraded", "partial", "failed"})
@@ -38,6 +40,7 @@ PROVIDER_CATEGORIES = frozenset(
         "server",
         "transport",
         "invalid_response",
+        "none",
         "request",
         "unknown",
     }
@@ -494,6 +497,46 @@ def _artifact_reference(value: Any, name: str) -> dict[str, JSONValue]:
     }
 
 
+def _analysis_run_reference(value: Any) -> str:
+    reference = require_non_empty(value, "analysis_run_reference", limit=160)
+    posix = PurePosixPath(reference)
+    windows = PureWindowsPath(reference)
+    if (
+        posix.is_absolute()
+        or windows.is_absolute()
+        or len(posix.parts) != 1
+        or len(windows.parts) != 1
+        or "\\" in reference
+        or reference in {".", ".."}
+    ):
+        raise ValueError("analysis_run_reference must be one portable relative file name")
+    return reference
+
+
+def canonical_analysis_run_bytes(run: AnalysisRun) -> bytes:
+    """Return the accepted immutable JSON bytes for one authoritative run."""
+    if not isinstance(run, AnalysisRun):
+        raise TypeError("run must be an AnalysisRun")
+    return run.to_json().encode("utf-8")
+
+
+def load_canonical_analysis_run(data: bytes | str) -> AnalysisRun:
+    """Strictly parse an AnalysisRun and reject noncanonical retained bytes."""
+    if isinstance(data, bytes):
+        try:
+            supplied = data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValueError("analysis run artifact must be UTF-8 JSON") from exc
+    elif isinstance(data, str):
+        supplied = data
+    else:
+        raise TypeError("analysis run artifact must be bytes or text")
+    run = AnalysisRun.from_json(supplied)
+    if canonical_analysis_run_bytes(run) != supplied.encode("utf-8"):
+        raise ValueError("analysis run artifact must use canonical AnalysisRun JSON bytes")
+    return run
+
+
 _SYNTHESIS_FIELDS = frozenset(
     {
         "status",
@@ -601,6 +644,337 @@ def _synthesis(value: Any) -> dict[str, JSONValue]:
     }
 
 
+def _validate_run_manifest(run: AnalysisRun, manifest: EvaluationManifest) -> None:
+    if not isinstance(manifest, EvaluationManifest):
+        raise TypeError("manifest must be an EvaluationManifest")
+    if run.software_commit != manifest.software_commit:
+        raise ValueError("analysis run software commit does not match manifest")
+    if run.corpus_id != manifest.corpus["corpus_id"]:
+        raise ValueError("analysis run corpus_id does not match manifest")
+    if run.index_id != manifest.index["index_id"]:
+        raise ValueError("analysis run index_id does not match manifest")
+    if run.request.topic != manifest.evaluation_case["topic"]:
+        raise ValueError("analysis run topic does not match manifest")
+    if run.request.dimension not in manifest.dimensions:
+        raise ValueError("analysis run dimension is not selected by manifest")
+    request_policies = {
+        "retrieval": run.request.retrieval_policy_version,
+        "extraction": run.request.extraction_policy_version,
+        "synthesis": run.request.synthesis_policy_version,
+    }
+    if request_policies != manifest.policy_versions:
+        raise ValueError("analysis run policy versions do not match manifest")
+    if run.haiku_model != manifest.models["extraction"]:
+        raise ValueError("analysis run extraction model does not match manifest")
+    if run.sonnet_model != manifest.models["synthesis"]:
+        raise ValueError("analysis run synthesis model does not match manifest")
+    if run.sonnet_model != manifest.models["repair"]:
+        raise ValueError("analysis run repair model does not match manifest")
+    if run.prompt_hashes != manifest.prompt_hashes:
+        raise ValueError("analysis run prompt hashes do not match manifest")
+    if run.client_policy_id != manifest.client_policy["policy_id"]:
+        raise ValueError("analysis run client policy does not match manifest")
+
+
+def validate_analysis_run_manifest(run: AnalysisRun, manifest: EvaluationManifest) -> None:
+    """Validate an authoritative run against every normative manifest identity."""
+    if not isinstance(run, AnalysisRun):
+        raise TypeError("run must be an AnalysisRun")
+    _validate_run_manifest(run, manifest)
+
+
+def _authoritative_retrieval(run: AnalysisRun) -> tuple[dict[str, JSONValue], ...]:
+    embedded = run.sprint2_result.get("retrieval_snapshot")
+    if embedded is not None and embedded != list(run.retrieval_snapshot):
+        raise ValueError("authoritative run retrieval snapshots disagree")
+    projected: list[dict[str, JSONValue]] = []
+    for rank, item in enumerate(run.retrieval_snapshot, start=1):
+        if "retrieval_ref" not in item:
+            raise ValueError("authoritative run lacks retained retrieval references")
+        projected.append(
+            _retrieval_item(
+                {
+                    "retrieval_ref": item["retrieval_ref"],
+                    "paper_id": item["paper_id"],
+                    "chunk_id": item["chunk_id"],
+                    "rank": rank,
+                },
+                f"analysis_run.retrieval_snapshot[{rank - 1}]",
+            )
+        )
+    return tuple(projected)
+
+
+def _authoritative_extraction(run: AnalysisRun) -> tuple[dict[str, JSONValue], ...]:
+    records = run.evidence_records()
+    projected: list[dict[str, JSONValue]] = []
+    for index, (paper_id, summary) in enumerate(sorted(records.items())):
+        evidence_status = summary.get("evidence_status")
+        extraction_status = summary.get("extraction_status")
+        if extraction_status in {"success", "degraded", "failed"}:
+            status = str(extraction_status)
+        elif extraction_status in {None, "not_run"} and evidence_status == "unavailable":
+            status = "unavailable"
+        else:
+            raise ValueError(
+                f"authoritative extraction status is unavailable for paper {paper_id!r}"
+            )
+        if evidence_status == "usable" and status not in {"success", "degraded"}:
+            raise ValueError("authoritative usable evidence contradicts extraction status")
+        if evidence_status == "unavailable" and status in {"success", "degraded"}:
+            raise ValueError("authoritative unavailable evidence contradicts extraction status")
+        projected.append(
+            _extraction_item(
+                {
+                    "paper_id": paper_id,
+                    "status": status,
+                    "source_chunk_ids": summary.get("source_chunk_ids", []),
+                    "retrieval_refs": summary.get("retrieval_refs", []),
+                    "fallback_reason": summary.get("fallback_reason"),
+                    "warnings": [],
+                },
+                f"analysis_run.extraction[{index}]",
+            )
+        )
+    return tuple(projected)
+
+
+_PROVIDER_CATEGORY_MAP = {
+    "authentication": "authentication",
+    "authorization": "authorization",
+    "configuration": "request",
+    "provider_request": "request",
+    "provider_response": "invalid_response",
+    "provider_server": "server",
+    "provider_unknown": "unknown",
+    "rate_limit": "rate_limit",
+    "timeout": "timeout",
+    "transport": "transport",
+}
+
+
+def _project_provider_diagnostic(
+    value: Mapping[str, Any],
+    *,
+    stage: str,
+    attempt_number: int,
+) -> dict[str, JSONValue]:
+    error = value.get("error")
+    if error is None:
+        category = "none"
+        retryable = False
+        completion_state = "succeeded"
+    elif isinstance(error, Mapping):
+        raw_category = error.get("category")
+        if raw_category == "provider_server" and error.get("code") == "provider_overloaded":
+            category = "overload"
+        else:
+            category = _PROVIDER_CATEGORY_MAP.get(str(raw_category), "unknown")
+        retryable = error.get("retry_safe") is True
+        completion_state = "failed"
+    else:
+        raise ValueError("authoritative provider diagnostic error must be an object or null")
+    return _provider_diagnostic(
+        {
+            "category": category,
+            "stage": stage,
+            "attempt_number": attempt_number,
+            "latency_ms": value.get("latency_ms"),
+            "retryable": retryable,
+            "completion_state": completion_state,
+        },
+        "analysis_run.provider_diagnostic",
+    )
+
+
+def _authoritative_provider_diagnostics(
+    run: AnalysisRun,
+) -> tuple[dict[str, JSONValue], ...]:
+    projected: list[dict[str, JSONValue]] = []
+    summaries = run.sprint2_result.get("paper_summaries")
+    if not isinstance(summaries, Mapping):
+        raise ValueError("authoritative run paper_summaries must be an object")
+    for index, (paper_id, summary) in enumerate(sorted(summaries.items()), start=1):
+        if not isinstance(summary, Mapping):
+            raise ValueError(f"authoritative summary for {paper_id!r} must be an object")
+        diagnostic = summary.get("provider_diagnostic")
+        if diagnostic is None:
+            continue
+        if not isinstance(diagnostic, Mapping):
+            raise ValueError("authoritative extraction provider diagnostic must be an object")
+        projected.append(
+            _project_provider_diagnostic(
+                diagnostic,
+                stage=f"extraction:{index}",
+                attempt_number=1,
+            )
+        )
+    synthesis_values = run.sprint2_result.get("provider_diagnostics", [])
+    if not isinstance(synthesis_values, list):
+        raise ValueError("authoritative synthesis provider diagnostics must be a list")
+    attempts: dict[str, int] = {}
+    for value in synthesis_values:
+        if not isinstance(value, Mapping):
+            raise ValueError("authoritative synthesis provider diagnostic must be an object")
+        stage = _diagnostic_code(value.get("stage"), "authoritative provider stage")
+        attempts[stage] = attempts.get(stage, 0) + 1
+        projected.append(
+            _project_provider_diagnostic(
+                value,
+                stage=stage,
+                attempt_number=attempts[stage],
+            )
+        )
+    return tuple(projected)
+
+
+def _authoritative_synthesis(run: AnalysisRun) -> dict[str, JSONValue]:
+    result = run.sprint2_result
+    stages = result.get("model_stages")
+    if not isinstance(stages, Mapping) or not isinstance(stages.get("synthesis"), Mapping):
+        raise ValueError("authoritative run lacks structured synthesis stage evidence")
+    synthesis_stage = stages["synthesis"]
+    registry = result.get("citation_registry")
+    if not isinstance(registry, list):
+        raise ValueError("authoritative run lacks a structured citation registry")
+    key_to_paper: dict[str, str] = {}
+    for item in registry:
+        if not isinstance(item, Mapping):
+            raise ValueError("authoritative citation registry item must be an object")
+        paper_id = require_non_empty(item.get("paper_id"), "citation_registry.paper_id")
+        key = require_non_empty(item.get("grounding_key"), "citation_registry.grounding_key")
+        if key in key_to_paper:
+            raise ValueError("authoritative citation grounding keys must be unique")
+        key_to_paper[key] = paper_id
+    observed = result.get("observed_citations")
+    unknown = result.get("unknown_citations")
+    if not isinstance(observed, list) or not isinstance(unknown, list):
+        raise ValueError("authoritative run lacks structured citation observations")
+    cited_paper_ids: list[str] = []
+    malformed = False
+    for citation in observed:
+        if (
+            not isinstance(citation, str)
+            or not citation.startswith("[")
+            or not citation.endswith("]")
+        ):
+            malformed = True
+            continue
+        key = citation[1:-1]
+        paper_id = key_to_paper.get(key)
+        if paper_id is not None and paper_id not in cited_paper_ids:
+            cited_paper_ids.append(paper_id)
+    failures = result.get("validation_failures")
+    if not isinstance(failures, list):
+        raise ValueError("authoritative run lacks synthesis validation failures")
+    if malformed or "citation_format_invalid" in failures:
+        raise ValueError("authoritative run lacks an exact malformed-citation count")
+    details = result.get("citation_validation_details")
+    if not isinstance(details, Mapping):
+        raise ValueError("authoritative run lacks citation validation details")
+    missing = details.get("missing_terminal_citation_indexes")
+    if not isinstance(missing, list):
+        raise ValueError("authoritative run lacks missing-citation indexes")
+    citations_validated = result.get("citations_validated")
+    if not isinstance(citations_validated, bool):
+        raise ValueError("authoritative run lacks citation validation state")
+    stage_status = synthesis_stage.get("status")
+    generation_mode = result.get("generation_mode")
+    if citations_validated:
+        citation_status = "validated"
+    elif stage_status == "not_run" or generation_mode == "none":
+        citation_status = "not_applicable"
+    else:
+        citation_status = "invalid"
+    repair_attempted = synthesis_stage.get("repair_attempted")
+    if not isinstance(repair_attempted, bool):
+        raise ValueError("authoritative run lacks repair-attempt state")
+    if repair_attempted:
+        repair_api_completed = synthesis_stage.get("repair_api_completed")
+        if not isinstance(repair_api_completed, bool):
+            raise ValueError("authoritative run lacks repair provider-completion state")
+        provider_completion_state = "succeeded" if repair_api_completed else "failed"
+    else:
+        provider_completion_state = None
+    repair_failures = synthesis_stage.get("repair_validation_failures", [])
+    if not isinstance(repair_failures, list):
+        raise ValueError("authoritative run repair validation failures must be a list")
+    if not repair_attempted:
+        validation_outcome = None
+    elif provider_completion_state == "failed":
+        validation_outcome = None
+    elif stage_status == "success_after_repair":
+        validation_outcome = "passed"
+    elif stage_status == "validation_failed_after_repair" or repair_failures:
+        validation_outcome = "failed"
+    else:
+        validation_outcome = None
+    if stage_status in {"success", "success_after_repair"}:
+        synthesis_status = "success"
+    elif stage_status == "not_run":
+        synthesis_status = "failed" if result.get("status") == "failed" else "degraded"
+    else:
+        synthesis_status = "degraded"
+    return _synthesis(
+        {
+            "status": synthesis_status,
+            "generation_mode": generation_mode,
+            "fallback_reason": result.get("fallback_reason"),
+            "contract_compliant": result.get("contract_compliant"),
+            "validation_failures": failures,
+            "word_count": result.get("observed_word_count"),
+            "sentence_count": result.get("observed_sentence_count"),
+            "citation_validation": {
+                "status": citation_status,
+                "cited_paper_ids": cited_paper_ids,
+                "missing_sentence_indexes": missing,
+                "unknown_keys": [
+                    value[1:-1]
+                    if isinstance(value, str) and value.startswith("[") and value.endswith("]")
+                    else value
+                    for value in unknown
+                ],
+                "malformed_count": 0,
+            },
+            "repair": {
+                "eligible": repair_attempted,
+                "attempted": repair_attempted,
+                "provider_completion_state": provider_completion_state,
+                "validation_outcome": validation_outcome,
+                "validation_failures": repair_failures,
+            },
+        }
+    )
+
+
+def _authoritative_projection(run: AnalysisRun) -> dict[str, Any]:
+    snapshot = _authoritative_retrieval(run)
+    extraction = _authoritative_extraction(run)
+    retrieval_status = run.sprint2_result.get("retrieval_status", "success")
+    if retrieval_status not in {"success", "degraded", "failed"}:
+        raise ValueError("authoritative retrieval status is invalid")
+    return {
+        "retrieval_status": retrieval_status,
+        "retrieval_snapshot": snapshot,
+        "retrieved_paper_count": len({str(item["paper_id"]) for item in snapshot}),
+        "usable_paper_count": sum(item["status"] in {"success", "degraded"} for item in extraction),
+        "extraction": extraction,
+        "extraction_fallback_reasons": tuple(
+            sorted(
+                {
+                    str(item["fallback_reason"])
+                    for item in extraction
+                    if item["fallback_reason"] is not None
+                }
+            )
+        ),
+        "warnings": (),
+        "synthesis": _authoritative_synthesis(run),
+        "provider_diagnostics": _authoritative_provider_diagnostics(run),
+        "final_outcome": run.sprint2_result["status"],
+    }
+
+
 def extraction_is_usable(value: Mapping[str, Any]) -> bool:
     """Return the sole evaluation-record predicate for usable extraction evidence."""
     return value.get("status") in {"success", "degraded"}
@@ -677,6 +1051,8 @@ _EVIDENCE_FIELDS = frozenset(
         "schema_version",
         "record_id",
         "manifest_id",
+        "analysis_run_reference",
+        "analysis_run_sha256",
         "selected_paper_ids",
         "request_id",
         "logical_run_key",
@@ -717,6 +1093,8 @@ class DimensionEvidenceRecord:
     schema_version: int
     record_id: str
     manifest_id: str
+    analysis_run_reference: str
+    analysis_run_sha256: str
     selected_paper_ids: tuple[str, ...]
     request_id: str
     logical_run_key: str
@@ -745,6 +1123,16 @@ class DimensionEvidenceRecord:
         if self.schema_version != self.SCHEMA_VERSION:
             raise ValueError(f"evidence schema_version must be {self.SCHEMA_VERSION}")
         object.__setattr__(self, "manifest_id", require_sha256(self.manifest_id, "manifest_id"))
+        object.__setattr__(
+            self,
+            "analysis_run_reference",
+            _analysis_run_reference(self.analysis_run_reference),
+        )
+        object.__setattr__(
+            self,
+            "analysis_run_sha256",
+            require_sha256(self.analysis_run_sha256, "analysis_run_sha256"),
+        )
         selected_paper_ids = tuple(_string_list(self.selected_paper_ids, "selected_paper_ids"))
         if not selected_paper_ids:
             raise ValueError("selected_paper_ids must not be empty")
@@ -876,6 +1264,8 @@ class DimensionEvidenceRecord:
         role_refs = {(item["role"], item["logical_reference"]) for item in references}
         if len(role_refs) != len(references):
             raise ValueError("duplicate artifact references are forbidden")
+        if any(item["role"] == "analysis_run" for item in references):
+            raise ValueError("analysis run artifacts must use the normative run binding")
         object.__setattr__(self, "retrieval_status", retrieval_status)
         object.__setattr__(self, "selected_paper_ids", selected_paper_ids)
         object.__setattr__(self, "retrieval_snapshot", snapshot)
@@ -901,49 +1291,43 @@ class DimensionEvidenceRecord:
         ensure_portable_json(self.to_dict(), "DimensionEvidenceRecord")
 
     @classmethod
-    def create(cls, *, manifest: EvaluationManifest, **values: Any) -> DimensionEvidenceRecord:
-        if not isinstance(manifest, EvaluationManifest):
-            raise TypeError("manifest must be an EvaluationManifest")
-        if values.get("corpus_id") != manifest.corpus["corpus_id"]:
-            raise ValueError("record corpus_id does not match manifest")
-        if values.get("index_id") != manifest.index["index_id"]:
-            raise ValueError("record index_id does not match manifest")
-        if values.get("topic") != manifest.evaluation_case["topic"]:
-            raise ValueError("record topic does not match manifest")
-        if values.get("dimension") not in manifest.dimensions:
-            raise ValueError("record dimension is not selected by manifest")
-        manifest_paper_ids = tuple(
-            sorted(str(paper["paper_id"]) for paper in manifest.selected_papers)
+    def create(
+        cls,
+        *,
+        manifest: EvaluationManifest,
+        run: AnalysisRun,
+        analysis_run_reference: str,
+        **values: Any,
+    ) -> DimensionEvidenceRecord:
+        """Construct only through an authoritative AnalysisRun projection."""
+        return cls.from_analysis_run(
+            manifest=manifest,
+            run=run,
+            analysis_run_reference=analysis_run_reference,
+            usage=UsageRecord.from_dict(values.pop("usage")),
+            retrieval_status=values.pop("retrieval_status"),
+            retrieval_snapshot=values.pop("retrieval_snapshot"),
+            retrieved_paper_count=values.pop("retrieved_paper_count"),
+            usable_paper_count=values.pop("usable_paper_count"),
+            extraction=values.pop("extraction"),
+            extraction_fallback_reasons=values.pop("extraction_fallback_reasons"),
+            warnings=values.pop("warnings"),
+            synthesis=values.pop("synthesis"),
+            provider_diagnostics=values.pop("provider_diagnostics"),
+            final_outcome=values.pop("final_outcome"),
+            artifact_references=values.pop("artifact_references"),
+            request_id=values.pop("request_id", None),
+            logical_run_key=values.pop("logical_run_key", None),
+            run_id=values.pop("run_id", None),
+            software_commit=values.pop("software_commit", None),
+            corpus_id=values.pop("corpus_id", None),
+            index_id=values.pop("index_id", None),
+            topic=values.pop("topic", None),
+            dimension=values.pop("dimension", None),
+            selected_paper_ids=values.pop("selected_paper_ids", None),
+            retrospective_classification=values.pop("retrospective_classification", None),
+            _remaining_values=values,
         )
-        supplied_paper_ids = values.get("selected_paper_ids")
-        if (
-            supplied_paper_ids is not None
-            and tuple(sorted(supplied_paper_ids)) != manifest_paper_ids
-        ):
-            raise ValueError("record selected_paper_ids do not match manifest")
-        values["selected_paper_ids"] = manifest_paper_ids
-        expected_classification = classify_dimension(
-            retrieval_status=values.get("retrieval_status"),
-            final_outcome=values.get("final_outcome"),
-            usable_paper_count=values.get("usable_paper_count"),
-            extraction=values.get("extraction"),
-            synthesis=values.get("synthesis"),
-            provider_diagnostics=values.get("provider_diagnostics"),
-        )
-        supplied_classification = values.get("retrospective_classification")
-        values["retrospective_classification"] = expected_classification
-        raw: dict[str, Any] = {
-            "schema_version": cls.SCHEMA_VERSION,
-            "record_id": "0" * 64,
-            "manifest_id": manifest.manifest_id,
-            **values,
-        }
-        candidate = cls.from_dict(raw, verify_record_id=False)
-        if supplied_classification not in {None, expected_classification}:
-            raise ValueError("supplied retrospective classification is inconsistent")
-        normalized = candidate.to_dict()
-        normalized["record_id"] = identity_digest(_evidence_identity(normalized))
-        return cls.from_dict(normalized)
 
     @classmethod
     def from_analysis_run(
@@ -951,6 +1335,7 @@ class DimensionEvidenceRecord:
         *,
         manifest: EvaluationManifest,
         run: AnalysisRun,
+        analysis_run_reference: str,
         usage: UsageRecord,
         retrieval_status: str,
         retrieval_snapshot: Sequence[Mapping[str, Any]],
@@ -963,71 +1348,128 @@ class DimensionEvidenceRecord:
         provider_diagnostics: Sequence[Mapping[str, Any]],
         final_outcome: str,
         artifact_references: Sequence[Mapping[str, Any]],
+        request_id: str | None = None,
+        logical_run_key: str | None = None,
+        run_id: str | None = None,
+        software_commit: str | None = None,
+        corpus_id: str | None = None,
+        index_id: str | None = None,
+        topic: str | None = None,
+        dimension: str | None = None,
+        selected_paper_ids: Sequence[str] | None = None,
+        retrospective_classification: str | None = None,
+        _remaining_values: Mapping[str, Any] | None = None,
     ) -> DimensionEvidenceRecord:
         """Bind an accepted portable AnalysisRun to a sanitized diagnostic projection."""
         if not isinstance(run, AnalysisRun):
             raise TypeError("run must be an AnalysisRun")
-        if run.software_commit != manifest.software_commit:
-            raise ValueError("analysis run software commit does not match manifest")
-        if run.corpus_id != manifest.corpus["corpus_id"]:
-            raise ValueError("analysis run corpus_id does not match manifest")
-        if run.index_id != manifest.index["index_id"]:
-            raise ValueError("analysis run index_id does not match manifest")
-        if run.request.topic != manifest.evaluation_case["topic"]:
-            raise ValueError("analysis run topic does not match manifest")
-        if run.request.dimension not in manifest.dimensions:
-            raise ValueError("analysis run dimension is not selected by manifest")
-        request_policies = {
-            "retrieval": run.request.retrieval_policy_version,
-            "extraction": run.request.extraction_policy_version,
-            "synthesis": run.request.synthesis_policy_version,
+        _validate_run_manifest(run, manifest)
+        if _remaining_values:
+            raise ValueError(f"unknown authoritative record fields: {sorted(_remaining_values)}")
+        identity_values = {
+            "request_id": (request_id, run.request.request_id),
+            "logical_run_key": (logical_run_key, run.logical_run_key),
+            "run_id": (run_id, run.run_id),
+            "software_commit": (software_commit, run.software_commit),
+            "corpus_id": (corpus_id, run.corpus_id),
+            "index_id": (index_id, run.index_id),
+            "topic": (topic, run.request.topic),
+            "dimension": (dimension, run.request.dimension),
         }
-        if request_policies != manifest.policy_versions:
-            raise ValueError("analysis run policy versions do not match manifest")
-        if run.haiku_model != manifest.models["extraction"]:
-            raise ValueError("analysis run extraction model does not match manifest")
-        if run.sonnet_model != manifest.models["synthesis"]:
-            raise ValueError("analysis run synthesis model does not match manifest")
-        if run.sonnet_model != manifest.models["repair"]:
-            raise ValueError("analysis run repair model does not match manifest")
-        if run.prompt_hashes != manifest.prompt_hashes:
-            raise ValueError("analysis run prompt hashes do not match manifest")
-        if run.client_policy_id != manifest.client_policy["policy_id"]:
-            raise ValueError("analysis run client policy does not match manifest")
-        authoritative_outcome = run.sprint2_result["status"]
-        if final_outcome != authoritative_outcome:
+        for field_name, (supplied, authoritative) in identity_values.items():
+            if supplied is not None and supplied != authoritative:
+                if field_name in {"corpus_id", "index_id"}:
+                    raise ValueError(
+                        f"record {field_name} does not match manifest or authoritative analysis run"
+                    )
+                raise ValueError(f"{field_name} does not match authoritative analysis run")
+        if final_outcome != run.sprint2_result["status"]:
             raise ValueError("final outcome does not match authoritative run status")
+        manifest_paper_ids = tuple(
+            sorted(str(paper["paper_id"]) for paper in manifest.selected_papers)
+        )
+        if (
+            selected_paper_ids is not None
+            and tuple(sorted(selected_paper_ids)) != manifest_paper_ids
+        ):
+            raise ValueError("selected_paper_ids do not match evaluation manifest")
+        authoritative = _authoritative_projection(run)
+        supplied_projection = {
+            "retrieval_status": retrieval_status,
+            "retrieval_snapshot": tuple(
+                sorted(
+                    (
+                        _retrieval_item(item, f"retrieval_snapshot[{index}]")
+                        for index, item in enumerate(retrieval_snapshot)
+                    ),
+                    key=lambda item: (int(item["rank"]), str(item["retrieval_ref"])),
+                )
+            ),
+            "retrieved_paper_count": require_plain_int(
+                retrieved_paper_count, "retrieved_paper_count"
+            ),
+            "usable_paper_count": require_plain_int(usable_paper_count, "usable_paper_count"),
+            "extraction": tuple(
+                sorted(
+                    (
+                        _extraction_item(item, f"extraction[{index}]")
+                        for index, item in enumerate(extraction)
+                    ),
+                    key=lambda item: str(item["paper_id"]),
+                )
+            ),
+            "extraction_fallback_reasons": tuple(
+                _diagnostic_codes(
+                    extraction_fallback_reasons,
+                    "extraction_fallback_reasons",
+                )
+            ),
+            "warnings": tuple(_diagnostic_codes(warnings, "warnings")),
+            "synthesis": _synthesis(synthesis),
+            "provider_diagnostics": tuple(
+                _provider_diagnostic(item, f"provider_diagnostics[{index}]")
+                for index, item in enumerate(provider_diagnostics)
+            ),
+            "final_outcome": final_outcome,
+        }
+        for field_name, authoritative_value in authoritative.items():
+            if supplied_projection[field_name] != authoritative_value:
+                raise ValueError(f"{field_name} does not match authoritative analysis run")
         classification = classify_dimension(
-            retrieval_status=retrieval_status,
-            final_outcome=final_outcome,
-            usable_paper_count=usable_paper_count,
-            extraction=extraction,
-            synthesis=synthesis,
-            provider_diagnostics=provider_diagnostics,
+            retrieval_status=authoritative["retrieval_status"],
+            final_outcome=authoritative["final_outcome"],
+            usable_paper_count=authoritative["usable_paper_count"],
+            extraction=authoritative["extraction"],
+            synthesis=authoritative["synthesis"],
+            provider_diagnostics=authoritative["provider_diagnostics"],
         )
-        return cls.create(
-            manifest=manifest,
-            request_id=run.request.request_id,
-            logical_run_key=run.logical_run_key,
-            run_id=run.run_id,
-            corpus_id=run.corpus_id,
-            index_id=run.index_id,
-            topic=run.request.topic,
-            dimension=run.request.dimension,
-            retrieval_status=retrieval_status,
-            retrieval_snapshot=list(retrieval_snapshot),
-            retrieved_paper_count=retrieved_paper_count,
-            usable_paper_count=usable_paper_count,
-            extraction=list(extraction),
-            extraction_fallback_reasons=list(extraction_fallback_reasons),
-            warnings=list(warnings),
-            synthesis=dict(synthesis),
-            provider_diagnostics=list(provider_diagnostics),
-            final_outcome=final_outcome,
-            retrospective_classification=classification,
-            usage=usage.to_dict(),
-            artifact_references=list(artifact_references),
-        )
+        if retrospective_classification not in {None, classification}:
+            raise ValueError("supplied retrospective classification is inconsistent")
+        run_reference = _analysis_run_reference(analysis_run_reference)
+        run_sha256 = hashlib.sha256(canonical_analysis_run_bytes(run)).hexdigest()
+        raw: dict[str, Any] = {
+            "schema_version": cls.SCHEMA_VERSION,
+            "record_id": "0" * 64,
+            "manifest_id": manifest.manifest_id,
+            "analysis_run_reference": run_reference,
+            "analysis_run_sha256": run_sha256,
+            "selected_paper_ids": manifest_paper_ids,
+            "request_id": run.request.request_id,
+            "logical_run_key": run.logical_run_key,
+            "run_id": run.run_id,
+            "corpus_id": run.corpus_id,
+            "index_id": run.index_id,
+            "topic": run.request.topic,
+            "dimension": run.request.dimension,
+            **authoritative,
+            "retrospective_classification": classification,
+            "usage": usage.to_dict(),
+            "artifact_references": list(artifact_references),
+        }
+        candidate = cls.from_dict(raw, verify_record_id=False)
+        normalized = candidate.to_dict()
+        normalized["record_id"] = identity_digest(_evidence_identity(normalized))
+        return cls.from_dict(normalized)
 
     def validate_manifest(self, manifest: EvaluationManifest) -> None:
         if self.manifest_id != manifest.manifest_id:
@@ -1047,11 +1489,57 @@ class DimensionEvidenceRecord:
         ):
             raise ValueError("record topic/dimension does not match evaluation manifest")
 
+    def validate_analysis_run(
+        self,
+        run: AnalysisRun,
+        *,
+        manifest: EvaluationManifest,
+        reference: str,
+    ) -> None:
+        """Revalidate the complete retained record-to-run projection and hash."""
+        self.validate_manifest(manifest)
+        _validate_run_manifest(run, manifest)
+        if _analysis_run_reference(reference) != self.analysis_run_reference:
+            raise ValueError("dimension evidence points to a different analysis run artifact")
+        run_sha256 = hashlib.sha256(canonical_analysis_run_bytes(run)).hexdigest()
+        if run_sha256 != self.analysis_run_sha256:
+            raise ValueError("analysis run artifact hash does not match dimension evidence")
+        identities = {
+            "request_id": (self.request_id, run.request.request_id),
+            "logical_run_key": (self.logical_run_key, run.logical_run_key),
+            "run_id": (self.run_id, run.run_id),
+            "corpus_id": (self.corpus_id, run.corpus_id),
+            "index_id": (self.index_id, run.index_id),
+            "topic": (self.topic, run.request.topic),
+            "dimension": (self.dimension, run.request.dimension),
+        }
+        for field_name, (retained, authoritative) in identities.items():
+            if retained != authoritative:
+                raise ValueError(f"retained {field_name} does not match authoritative analysis run")
+        projection = _authoritative_projection(run)
+        retained_projection = {
+            "retrieval_status": self.retrieval_status,
+            "retrieval_snapshot": self.retrieval_snapshot,
+            "retrieved_paper_count": self.retrieved_paper_count,
+            "usable_paper_count": self.usable_paper_count,
+            "extraction": self.extraction,
+            "extraction_fallback_reasons": self.extraction_fallback_reasons,
+            "warnings": self.warnings,
+            "synthesis": self.synthesis,
+            "provider_diagnostics": self.provider_diagnostics,
+            "final_outcome": self.final_outcome,
+        }
+        for field_name, authoritative in projection.items():
+            if retained_projection[field_name] != authoritative:
+                raise ValueError(f"retained {field_name} does not match authoritative analysis run")
+
     def to_dict(self) -> dict[str, JSONValue]:
         return {
             "schema_version": self.schema_version,
             "record_id": self.record_id,
             "manifest_id": self.manifest_id,
+            "analysis_run_reference": self.analysis_run_reference,
+            "analysis_run_sha256": self.analysis_run_sha256,
             "selected_paper_ids": list(self.selected_paper_ids),
             "request_id": self.request_id,
             "logical_run_key": self.logical_run_key,
@@ -1107,6 +1595,8 @@ class DimensionEvidenceRecord:
             schema_version=value["schema_version"],
             record_id=record_id,
             manifest_id=value["manifest_id"],
+            analysis_run_reference=value["analysis_run_reference"],
+            analysis_run_sha256=value["analysis_run_sha256"],
             selected_paper_ids=tuple(value["selected_paper_ids"]),
             request_id=value["request_id"],
             logical_run_key=value["logical_run_key"],
@@ -1154,6 +1644,9 @@ __all__ = [
     "USAGE_STATUSES",
     "DimensionEvidenceRecord",
     "UsageRecord",
+    "canonical_analysis_run_bytes",
     "classify_dimension",
     "extraction_is_usable",
+    "load_canonical_analysis_run",
+    "validate_analysis_run_manifest",
 ]

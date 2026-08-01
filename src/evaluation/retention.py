@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, ClassVar, Mapping, Sequence
 
-from src.application.models import IDENTITY_VERSION, JSONValue, identity_digest
+from src.application.models import IDENTITY_VERSION, AnalysisRun, JSONValue, identity_digest
 
 from .manifest import (
     EvaluationManifest,
@@ -22,9 +22,15 @@ from .manifest import (
     require_safe_role,
     require_sha256,
 )
-from .records import DimensionEvidenceRecord, UsageRecord
+from .records import (
+    DimensionEvidenceRecord,
+    UsageRecord,
+    canonical_analysis_run_bytes,
+    load_canonical_analysis_run,
+    validate_analysis_run_manifest,
+)
 
-ARTIFACT_INVENTORY_SCHEMA_VERSION = 1
+ARTIFACT_INVENTORY_SCHEMA_VERSION = 2
 DRY_RUN_RESULT_SCHEMA_VERSION = 1
 
 _SAFE_FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$")
@@ -94,8 +100,16 @@ def _entry(value: Any, name: str) -> dict[str, JSONValue]:
     reference = _safe_reference(value["reference"], f"{name}.reference")
     if storage == "retained" and "/" in reference:
         raise ValueError("retained inventory references must be direct child files")
+    role = require_safe_role(value["role"])
+    if (
+        role != "dimension_evidence"
+        and role.startswith("dimension_evidence")
+        or role != "analysis_run"
+        and role.startswith("analysis_run")
+    ):
+        raise ValueError("typed artifact roles must use their exact semantic role")
     return {
-        "role": require_safe_role(value["role"]),
+        "role": role,
         "reference": reference,
         "storage": storage,
         "size_bytes": require_plain_int(value["size_bytes"], f"{name}.size_bytes"),
@@ -132,13 +146,10 @@ class ArtifactInventory:
         entries = tuple(
             sorted(
                 (_entry(item, f"entries[{index}]") for index, item in enumerate(self.entries)),
-                key=lambda item: str(item["role"]),
+                key=lambda item: (str(item["role"]), str(item["reference"])),
             )
         )
-        roles = [str(item["role"]) for item in entries]
         references = [str(item["reference"]) for item in entries]
-        if len(roles) != len(set(roles)):
-            raise ValueError("duplicate inventory roles are forbidden")
         if len(references) != len(set(references)):
             raise ValueError("duplicate inventory references are forbidden")
         object.__setattr__(self, "entries", entries)
@@ -156,7 +167,7 @@ class ArtifactInventory:
     ) -> ArtifactInventory:
         normalized_entries = sorted(
             (_entry(item, f"entries[{index}]") for index, item in enumerate(entries)),
-            key=lambda item: str(item["role"]),
+            key=lambda item: (str(item["role"]), str(item["reference"])),
         )
         roles = {str(item["role"]) for item in normalized_entries}
         expected_roles = set(manifest.expected_artifact_roles)
@@ -284,6 +295,22 @@ class RetentionStore:
             raise ValueError("retained manifest failed strict reload validation")
         return path
 
+    def write_analysis_run(
+        self,
+        run: AnalysisRun,
+        *,
+        file_name: str | None = None,
+    ) -> Path:
+        """Atomically retain one canonical authoritative AnalysisRun artifact."""
+        if not isinstance(run, AnalysisRun):
+            raise TypeError("run must be an AnalysisRun")
+        name = file_name or f"analysis_run_{run.request.dimension.casefold()}.json"
+        path = self.write_bytes(name, canonical_analysis_run_bytes(run))
+        loaded = load_canonical_analysis_run(path.read_bytes())
+        if loaded != run:
+            raise ValueError("retained analysis run failed strict reload validation")
+        return path
+
     def write_dimension_record(
         self,
         record: DimensionEvidenceRecord,
@@ -292,10 +319,24 @@ class RetentionStore:
         file_name: str | None = None,
     ) -> Path:
         record.validate_manifest(manifest)
+        run_path = self._target(record.analysis_run_reference)
+        if not run_path.is_file():
+            raise FileNotFoundError("dimension evidence requires its retained analysis run")
+        run = load_canonical_analysis_run(run_path.read_bytes())
+        record.validate_analysis_run(
+            run,
+            manifest=manifest,
+            reference=run_path.name,
+        )
         name = file_name or f"dimension_{record.dimension.casefold()}.json"
         path = self.write_bytes(name, record.canonical_bytes())
         loaded = DimensionEvidenceRecord.from_json(path.read_bytes())
         loaded.validate_manifest(manifest)
+        loaded.validate_analysis_run(
+            run,
+            manifest=manifest,
+            reference=run_path.name,
+        )
         if loaded != record:
             raise ValueError("retained dimension record failed strict reload validation")
         return path
@@ -319,14 +360,26 @@ class RetentionStore:
         inventory_file_name: str = "artifact_inventory.json",
         manifest: EvaluationManifest | None = None,
     ) -> None:
+        typed_roles = {"analysis_run", "dimension_evidence"}
         if manifest is not None:
             if inventory.manifest_id != manifest.manifest_id:
                 raise ValueError("inventory manifest_id does not match evaluation manifest")
             roles = {str(item["role"]) for item in inventory.entries}
             if roles != set(manifest.expected_artifact_roles):
                 raise ValueError("inventory roles disagree with evaluation manifest")
+            if manifest.execution_mode == "dry_run" and roles.intersection(typed_roles):
+                raise ValueError("manifest-only dry run cannot claim executed dimension artifacts")
+            if manifest.execution_mode == "benchmark" and not typed_roles.issubset(roles):
+                raise ValueError("benchmark inventory requires run and dimension evidence roles")
+        elif any(str(item["role"]) in typed_roles for item in inventory.entries):
+            raise ValueError("typed retained artifacts require an evaluation manifest")
         retained_names: set[str] = set()
+        runs_by_reference: dict[str, AnalysisRun] = {}
+        records_by_dimension: dict[str, DimensionEvidenceRecord] = {}
         for item in inventory.entries:
+            role = str(item["role"])
+            if role in typed_roles and item["storage"] != "retained":
+                raise ValueError(f"{role} inventory entries must be retained artifacts")
             if item["storage"] != "retained":
                 continue
             reference = str(item["reference"])
@@ -337,9 +390,46 @@ class RetentionStore:
             data = target.read_bytes()
             if len(data) != item["size_bytes"] or _sha256_bytes(data) != item["sha256"]:
                 raise ValueError(f"retained artifact hash mismatch: {reference}")
-            if manifest is not None and item["role"] == "dimension_evidence":
+            if role == "analysis_run":
+                run = load_canonical_analysis_run(data)
+                assert manifest is not None
+                validate_analysis_run_manifest(run, manifest)
+                if reference in runs_by_reference:
+                    raise ValueError("duplicate authoritative analysis run reference")
+                runs_by_reference[reference] = run
+            elif role == "dimension_evidence":
                 record = DimensionEvidenceRecord.from_json(data)
+                assert manifest is not None
                 record.validate_manifest(manifest)
+                if record.dimension in records_by_dimension:
+                    raise ValueError("duplicate dimension evidence record")
+                records_by_dimension[record.dimension] = record
+        if manifest is not None and manifest.execution_mode == "benchmark":
+            selected_dimensions = set(manifest.dimensions)
+            observed_dimensions = set(records_by_dimension)
+            if observed_dimensions != selected_dimensions:
+                missing = sorted(selected_dimensions - observed_dimensions)
+                extra = sorted(observed_dimensions - selected_dimensions)
+                raise ValueError(
+                    f"dimension evidence coverage mismatch: missing={missing}, extra={extra}"
+                )
+            used_run_references: set[str] = set()
+            for dimension in manifest.dimensions:
+                record = records_by_dimension[dimension]
+                run = runs_by_reference.get(record.analysis_run_reference)
+                if run is None:
+                    raise ValueError("dimension evidence has no matching analysis run artifact")
+                record.validate_analysis_run(
+                    run,
+                    manifest=manifest,
+                    reference=record.analysis_run_reference,
+                )
+                if record.analysis_run_reference in used_run_references:
+                    raise ValueError("analysis run artifact is bound to multiple dimensions")
+                used_run_references.add(record.analysis_run_reference)
+            unused_runs = set(runs_by_reference) - used_run_references
+            if unused_runs:
+                raise ValueError("analysis run artifact has no matching dimension evidence")
         if inventory.closed:
             allowed = retained_names | {_safe_file_name(inventory_file_name)}
             observed = {
