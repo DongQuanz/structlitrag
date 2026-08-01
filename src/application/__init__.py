@@ -115,6 +115,24 @@ _INDEX_SERVICE_EXPORTS = {
     "build_or_load_index",
     "inspect_index",
 }
+_FIXED_CORPUS_SELECTION_EXPORTS = {
+    "DerivedCorpusConflictError",
+    "FIXED_CORPUS_CATALOG_SCHEMA_VERSION",
+    "FIXED_CORPUS_SELECTION_SCHEMA_VERSION",
+    "FixedCorpusCatalog",
+    "FixedCorpusCatalogPaper",
+    "FixedCorpusIntegrityError",
+    "FixedCorpusSelection",
+    "FixedCorpusSelectionError",
+    "FixedLocalReviewSourceAdapter",
+    "PreparedSelectedSubcorpus",
+    "SelectedSubcorpus",
+    "derive_selected_subcorpus",
+    "load_fixed_corpus_catalog",
+    "persist_selected_subcorpus",
+    "prepare_selected_subcorpus",
+    "select_fixed_corpus_papers",
+}
 _REVIEW_GENERATION_EXPORTS = {
     "GenerateReviewProgressCallback",
     "GenerateReviewProgressEvent",
@@ -132,6 +150,10 @@ def __getattr__(name: str):
         from . import corpus_preparation
 
         return getattr(corpus_preparation, name)
+    if name in _FIXED_CORPUS_SELECTION_EXPORTS:
+        from . import fixed_corpus_selection
+
+        return getattr(fixed_corpus_selection, name)
     if name in _INDEX_SERVICE_EXPORTS:
         from . import index_service
 
@@ -205,6 +227,22 @@ __all__ = [
     "IndexLifecycleStatus",
     "build_or_load_index",
     "inspect_index",
+    "DerivedCorpusConflictError",
+    "FIXED_CORPUS_CATALOG_SCHEMA_VERSION",
+    "FIXED_CORPUS_SELECTION_SCHEMA_VERSION",
+    "FixedCorpusCatalog",
+    "FixedCorpusCatalogPaper",
+    "FixedCorpusIntegrityError",
+    "FixedCorpusSelection",
+    "FixedCorpusSelectionError",
+    "FixedLocalReviewSourceAdapter",
+    "PreparedSelectedSubcorpus",
+    "SelectedSubcorpus",
+    "derive_selected_subcorpus",
+    "load_fixed_corpus_catalog",
+    "persist_selected_subcorpus",
+    "prepare_selected_subcorpus",
+    "select_fixed_corpus_papers",
     "ANALYSIS_RUN_SCHEMA_VERSION",
     "CORPUS_MANIFEST_SCHEMA_VERSION",
     "GENERATE_REVIEW_REQUEST_SCHEMA_VERSION",
