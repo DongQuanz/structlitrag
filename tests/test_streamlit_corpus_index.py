@@ -40,7 +40,7 @@ from src.application.index_service import (
 from src.chunk_schema import validate_chunks
 
 REPO_ROOT = Path(__file__).parents[1]
-APP_PATH = REPO_ROOT / "app" / "streamlit_app.py"
+APP_PATH = REPO_ROOT / "tests" / "fixtures" / "technical_workspace_app.py"
 FORBIDDEN_PASSIVE_PREFIXES = (
     "src.application.orchestrator",
     "src.application.index_service",

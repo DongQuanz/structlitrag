@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).parents[1]
-APP_PATH = REPO_ROOT / "app" / "streamlit_app.py"
+APP_PATH = REPO_ROOT / "tests" / "fixtures" / "technical_workspace_app.py"
 FORBIDDEN_BACKEND_PREFIXES = (
     "src.application.orchestrator",
     "src.application.index_service",

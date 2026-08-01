@@ -25,7 +25,7 @@ from src.application.corpus_preparation import (
 )
 from src.application.discovery import LiteratureSearchRequest, search_literature
 
-APP_PATH = Path(__file__).parents[1] / "app" / "streamlit_app.py"
+APP_PATH = Path(__file__).parents[1] / "tests" / "fixtures" / "technical_workspace_app.py"
 
 
 def _backend(_topic: str, _limit: int):
@@ -327,8 +327,8 @@ assert calls == {{
 """
     result = subprocess.run(
         [sys.executable, "-c", body],
-        cwd=APP_PATH.parents[1],
-        env={**os.environ, "PYTHONPATH": str(APP_PATH.parents[1])},
+        cwd=Path(__file__).parents[1],
+        env={**os.environ, "PYTHONPATH": str(Path(__file__).parents[1])},
         capture_output=True,
         text=True,
         timeout=30,

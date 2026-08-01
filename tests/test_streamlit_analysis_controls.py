@@ -29,7 +29,7 @@ from app.components.workspace import new_workspace_state
 from src.application.client_policy import INTERACTIVE_CLIENT_POLICY
 
 REPO_ROOT = Path(__file__).parents[1]
-APP_PATH = REPO_ROOT / "app" / "streamlit_app.py"
+APP_PATH = REPO_ROOT / "tests" / "fixtures" / "technical_workspace_app.py"
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "application" / "success.json"
 CORPUS_ID = "a" * 64
 INDEX_ID = "b" * 64

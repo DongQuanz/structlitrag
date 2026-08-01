@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 REPO_ROOT = Path(__file__).parents[1]
-APP_PATH = REPO_ROOT / "app" / "streamlit_app.py"
+APP_PATH = REPO_ROOT / "tests" / "fixtures" / "technical_workspace_app.py"
 FIXTURE_DIR = Path(__file__).parent / "fixtures" / "application"
 
 

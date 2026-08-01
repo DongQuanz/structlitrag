@@ -26,7 +26,7 @@ from app.result_presentation import (
 from src.application.models import AnalysisRun
 
 REPO_ROOT = Path(__file__).parents[1]
-APP_PATH = REPO_ROOT / "app" / "streamlit_app.py"
+APP_PATH = REPO_ROOT / "tests" / "fixtures" / "technical_workspace_app.py"
 FIXTURE_DIR = Path(__file__).parent / "fixtures" / "application"
 CORPUS_ID = "a" * 64
 OTHER_CORPUS_ID = "9" * 64
