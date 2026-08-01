@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 import app.runtime_cache as runtime_cache
+from app.review_result import QUALITY_NOTICE
 from app.simple_review import (
     ARXIV_SOURCE,
     FIXED_SOURCE,
@@ -27,7 +29,10 @@ from app.simple_review import (
     progress_label,
     resolve_arxiv_search,
     resolve_fixed_catalog,
+    resolve_review_result,
+    search_arxiv_papers,
     set_simple_review_services_for_testing,
+    start_another_review,
     validate_simple_review_state,
 )
 from src.application.client_policy import INTERACTIVE_CLIENT_POLICY
@@ -548,9 +553,7 @@ def test_partial_review_renders_one_safe_warning(tmp_path: Path) -> None:
 
     assert fixture.calls["generation"] == 1
     warnings = [item.value for item in app.warning]
-    assert warnings == [
-        "Some selected dimensions were not completed fully. Review the draft carefully."
-    ]
+    assert warnings == [QUALITY_NOTICE]
     rendered = _rendered_text(app)
     assert RAW_FAILURE not in rendered
     assert "provider" not in "\n".join(warnings).casefold()
@@ -858,6 +861,52 @@ def test_unsafe_preexisting_state_resets_without_operations_or_disclosure(
     assert unsafe_path not in _rendered_text(app)
     assert fixture.calls["search"] == 0
     assert fixture.calls["generation"] == 0
+
+
+def test_start_another_review_clears_only_guided_authority_and_widgets(tmp_path: Path) -> None:
+    fixture = _guided_fixture(tmp_path)
+    set_simple_review_services_for_testing(fixture.services)
+    state = new_simple_review_state()
+    state["source_mode"] = ARXIV_SOURCE
+    state["topic"] = TOPIC
+    search = search_arxiv_papers(state)
+    assert search is not None
+    state["selected_paper_ids"] = [paper.paper_id for paper in search.papers]
+    state["dimensions"] = ["Method"]
+    result = generate_review(state)
+    assert result is not None
+    retained_state = deepcopy(state)
+    search_id = state["search"]["result_id"]
+    retained_plan_id = "b" * 64
+    retained_plan = object()
+    runtime_cache.cache_topic_resource("plan", retained_plan_id, retained_plan)
+    marker = tmp_path / "persistent-artifact.txt"
+    marker.write_text("preserve", encoding="utf-8")
+    session: dict[str, Any] = {
+        SIMPLE_REVIEW_SESSION_KEY: state,
+        "simple_review_source": ARXIV_SOURCE,
+        "simple_review_topic": TOPIC,
+        "simple_review_dimensions": ["Method"],
+        "simple_review_paper_old_0": True,
+        "simple_review_download_markdown": False,
+        "simple_review_download_bibtex": False,
+        "simple_review_start_another": False,
+        "unrelated_state": {"keep": True},
+    }
+    before = (fixture.calls["search"], fixture.calls["generation"])
+
+    start_another_review(session)
+
+    assert SIMPLE_REVIEW_SESSION_KEY not in session
+    assert not any(key.startswith("simple_review_") for key in session)
+    assert session["unrelated_state"] == {"keep": True}
+    assert marker.read_text(encoding="utf-8") == "preserve"
+    assert before == (fixture.calls["search"], fixture.calls["generation"])
+    assert runtime_cache.get_cached_topic_resource("search", search_id) is None
+    assert runtime_cache.get_cached_topic_resource("plan", retained_plan_id) is retained_plan
+    assert resolve_review_result(retained_state) is None
+    fresh = initialize_simple_review_state(session)
+    assert fresh == new_simple_review_state()
 
 
 def test_cold_fresh_process_and_passive_controls_hit_no_operation_tripwire() -> None:

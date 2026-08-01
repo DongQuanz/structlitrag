@@ -23,6 +23,7 @@ import streamlit as st
 from src.dimensions import CANONICAL_DIMENSIONS
 
 SIMPLE_REVIEW_SESSION_KEY = "simple_review"
+SIMPLE_REVIEW_WIDGET_PREFIX = "simple_review_"
 SIMPLE_REVIEW_SCHEMA_VERSION = 1
 FIXED_SOURCE = "fixed_local"
 ARXIV_SOURCE = "arxiv"
@@ -108,6 +109,18 @@ def set_simple_review_services_for_testing(services: SimpleReviewServices | None
 def clear_simple_review_runtime() -> None:
     """Clear only T04 runtime objects; never delete local generated artifacts."""
     _runtime_registry().clear()
+
+
+def start_another_review(session_state: MutableMapping[str, Any]) -> None:
+    """Clear only guided portable/widget/runtime authority without deleting artifacts."""
+    from app.runtime_cache import clear_topic_search_resource_cache
+
+    clear_simple_review_runtime()
+    clear_topic_search_resource_cache()
+    session_state.pop(SIMPLE_REVIEW_SESSION_KEY, None)
+    for key in tuple(session_state):
+        if isinstance(key, str) and key.startswith(SIMPLE_REVIEW_WIDGET_PREFIX):
+            session_state.pop(key, None)
 
 
 def drop_simple_review_runtime(kind: str, identity: str) -> None:
@@ -504,6 +517,17 @@ def source_authority_id(state: Mapping[str, Any]) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def paper_widget_authority_key(state: Mapping[str, Any]) -> str:
+    """Return a deterministic key that cannot revive selection across a topic reset."""
+    payload = {
+        "source_mode": state.get("source_mode"),
+        "topic": state.get("topic"),
+        "source_authority_id": source_authority_id(state),
+    }
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:12]
+
+
 def control_authority_id(state: Mapping[str, Any]) -> str:
     """Bind a displayed result reference to all user-controlled authority."""
     payload = {
@@ -860,6 +884,7 @@ __all__ = [
     "MAX_SELECTED_PAPERS",
     "SIMPLE_REVIEW_SCHEMA_VERSION",
     "SIMPLE_REVIEW_SESSION_KEY",
+    "SIMPLE_REVIEW_WIDGET_PREFIX",
     "SOURCE_LABELS",
     "SimpleReviewServices",
     "build_default_review_policies",
@@ -870,6 +895,7 @@ __all__ = [
     "generation_unavailable_reason",
     "initialize_simple_review_state",
     "new_simple_review_state",
+    "paper_widget_authority_key",
     "presentation_papers",
     "progress_label",
     "resolve_arxiv_search",
@@ -878,6 +904,7 @@ __all__ = [
     "search_arxiv_papers",
     "set_simple_review_services_for_testing",
     "source_authority_id",
+    "start_another_review",
     "synchronize_source_and_topic",
     "update_dimensions",
     "update_paper_selection",

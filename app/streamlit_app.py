@@ -16,12 +16,14 @@ from app.simple_review import (
     FIXED_SOURCE,
     generate_review,
     initialize_simple_review_state,
+    paper_widget_authority_key,
     presentation_papers,
     resolve_arxiv_search,
     resolve_fixed_catalog,
     resolve_review_result,
     search_arxiv_papers,
     source_authority_id,
+    start_another_review,
     synchronize_source_and_topic,
     update_dimensions,
     update_paper_selection,
@@ -57,11 +59,10 @@ elif state["source_mode"] == ARXIV_SOURCE:
 
 st.header("2. Choose papers")
 papers = presentation_papers(state)
-paper_authority = (source_authority_id(state) or "unavailable")[:12]
 selected_paper_ids = render_paper_selector(
     papers,
     selected_paper_ids=state["selected_paper_ids"],
-    authority_key=paper_authority,
+    authority_key=paper_widget_authority_key(state),
 )
 update_paper_selection(state, selected_paper_ids)
 
@@ -78,5 +79,8 @@ elif source_authority_id(state) is not None:
     result = resolve_review_result(state)
 
 render_notice(state["notice"])
-render_review_result(result)
+render_review_result(
+    result,
+    on_start_another_review=lambda: start_another_review(st.session_state),
+)
 validate_simple_review_state(state)

@@ -124,3 +124,11 @@ def get_cached_topic_resource(kind: str, identity: str) -> Any | None:
 def clear_topic_resource_cache() -> None:
     """Forget application-owned runtime selections without deleting local corpora."""
     _topic_resource_registry.clear()
+
+
+def clear_topic_search_resource_cache() -> None:
+    """Forget only retained search authority while preserving other topic resources."""
+    registry = _topic_resource_registry()
+    for key in tuple(registry):
+        if key[0] == "search":
+            registry.pop(key, None)
