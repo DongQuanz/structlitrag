@@ -8,6 +8,11 @@ from typing import Any
 
 from app.readiness import FixedLocalInputs, ReadinessResult, prepared_topic_readiness
 from app.runtime_cache import cache_topic_resource, get_cached_topic_resource
+from src.application.arxiv_review import (
+    ArxivReviewError,
+    validate_arxiv_review_authority,
+    validate_arxiv_search_result,
+)
 from src.application.corpus_preparation import (
     CorpusPreparationConfig,
     CorpusPreparationPlan,
@@ -23,8 +28,21 @@ from src.application.discovery import (
     LiteratureSearchResult,
     search_literature,
 )
+from src.application.models import (
+    GenerateReviewRequest,
+    GenerateReviewResult,
+    ReviewAnalysisPolicy,
+    ReviewIndexPolicy,
+    ReviewSourceMode,
+    SelectedPaperIdentity,
+)
+from src.application.review_generation import (
+    GenerateReviewProgressCallback,
+    ReviewGenerationService,
+)
 
 TOPIC_WORKSPACE_ROOT = Path("data/cache/topic-workspaces")
+_CLIENT_NOT_SUPPLIED = object()
 
 
 def _state(workspace: dict[str, Any]) -> dict[str, Any]:
@@ -140,6 +158,137 @@ def select_papers(workspace: dict[str, Any], paper_ids: Sequence[str]) -> None:
         state["selected_paper_ids"] = selected
         state["pending_plan"] = None
         state["preparation"] = None
+
+
+def retained_topic_search(workspace: Mapping[str, Any]) -> LiteratureSearchResult:
+    """Resolve one exact retained search authority without recreating it or doing work."""
+    state = workspace.get("topic_workflow")
+    if not isinstance(state, Mapping):
+        raise ArxivReviewError(
+            "search_authority_missing",
+            "Run Search before generating the review.",
+        )
+    search_record = state.get("search")
+    result_id = search_record.get("result_id") if isinstance(search_record, Mapping) else None
+    result = get_cached_topic_resource("search", result_id) if isinstance(result_id, str) else None
+    if not isinstance(result, LiteratureSearchResult):
+        raise ArxivReviewError(
+            "search_authority_missing",
+            "The retained Search result is no longer available. Run Search again.",
+        )
+    if result.to_dict() != dict(search_record):
+        raise ArxivReviewError(
+            "stale_search_result",
+            "The retained Search result changed. Run Search again before generating the review.",
+        )
+    try:
+        current_request = LiteratureSearchRequest.create(
+            topic=state.get("query"),
+            result_limit=state.get("result_limit"),
+        )
+    except (TypeError, ValueError) as exc:
+        raise ArxivReviewError(
+            "stale_search_result",
+            "The Search controls changed. Run Search again before generating the review.",
+        ) from exc
+    if current_request.request_id != result.request.request_id:
+        raise ArxivReviewError(
+            "stale_search_result",
+            "The topic or result limit changed. Run Search again before generating the review.",
+        )
+    validate_arxiv_search_result(result)
+    return result
+
+
+def build_arxiv_review_request(
+    workspace: Mapping[str, Any],
+    *,
+    index_policy: ReviewIndexPolicy,
+    analysis_policy: ReviewAnalysisPolicy,
+    dimensions: Sequence[str] | None = None,
+) -> GenerateReviewRequest:
+    """Build the canonical request from an exact retained result and selection."""
+    result = retained_topic_search(workspace)
+    state = workspace["topic_workflow"]
+    selected_ids = state.get("selected_paper_ids")
+    if not isinstance(selected_ids, list):
+        raise ArxivReviewError(
+            "selection_missing",
+            "Select at least two papers before generating the review.",
+        )
+    if len(selected_ids) < 2:
+        raise ArxivReviewError(
+            "fewer_than_two_selected_papers",
+            "Select at least two papers before generating the review.",
+        )
+    if len(set(selected_ids)) != len(selected_ids):
+        raise ArxivReviewError(
+            "duplicate_selected_papers",
+            "Each selected paper must be unique.",
+        )
+    registry = {paper.paper_id: paper for paper in result.papers}
+    if any(paper_id not in registry for paper_id in selected_ids):
+        raise ArxivReviewError(
+            "selected_paper_absent",
+            "A selected paper is absent from the retained Search result. Run Search again.",
+        )
+    identities = tuple(
+        SelectedPaperIdentity.create(
+            paper_id=registry[paper_id].paper_id,
+            source_version=registry[paper_id].source_version,
+        )
+        for paper_id in selected_ids
+    )
+    request = GenerateReviewRequest.create(
+        source_mode=ReviewSourceMode.ARXIV,
+        topic=result.request.topic,
+        selected_papers=identities,
+        dimensions=dimensions,
+        index_policy=index_policy,
+        analysis_policy=analysis_policy,
+    )
+    validate_arxiv_review_authority(request, result)
+    return request
+
+
+def generate_arxiv_review(
+    workspace: Mapping[str, Any],
+    *,
+    service: ReviewGenerationService,
+    index_policy: ReviewIndexPolicy,
+    analysis_policy: ReviewAnalysisPolicy,
+    dimensions: Sequence[str] | None = None,
+    client: Any = _CLIENT_NOT_SUPPLIED,
+    client_policy: Any = None,
+    api_key: str | None = None,
+    client_factory: Callable[..., Any] | None = None,
+    completed_rerun_authorization: Any = None,
+    progress_callback: GenerateReviewProgressCallback | None = None,
+) -> GenerateReviewResult:
+    """Run the sole unified generation service from an explicit Generate action."""
+    retained_result = retained_topic_search(workspace)
+    configured_adapter = service.source_adapter(ReviewSourceMode.ARXIV)
+    if getattr(configured_adapter, "search_result", None) is not retained_result:
+        raise ArxivReviewError(
+            "stale_search_result",
+            "The Generate service is not bound to the retained Search result. Run Search again.",
+        )
+    request = build_arxiv_review_request(
+        workspace,
+        index_policy=index_policy,
+        analysis_policy=analysis_policy,
+        dimensions=dimensions,
+    )
+    options = {
+        "client_policy": client_policy,
+        "api_key": api_key,
+        "client_factory": client_factory,
+        "completed_rerun_authorization": completed_rerun_authorization,
+        "progress_callback": progress_callback,
+    }
+    if client is not _CLIENT_NOT_SUPPLIED:
+        options["client"] = client
+    return service.generate(request, **options)
 
 
 def prepare_topic_corpus_plan(

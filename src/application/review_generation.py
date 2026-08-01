@@ -224,6 +224,14 @@ class ReviewGenerationService:
             raise TypeError("request must be a GenerateReviewRequest")
         return GenerateReviewRequest.from_dict(request.to_dict())
 
+    def source_adapter(self, source_mode: ReviewSourceMode | str) -> ReviewSourceAdapter:
+        """Return one configured runtime adapter without preparing its source."""
+        try:
+            mode = ReviewSourceMode(source_mode)
+        except ValueError as exc:
+            raise ValueError("source mode is unsupported") from exc
+        return self._adapters[mode]
+
     def _validate_prepared(
         self,
         request: GenerateReviewRequest,

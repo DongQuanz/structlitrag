@@ -106,6 +106,12 @@ _CORPUS_PREPARATION_EXPORTS = {
     "execute_corpus_plan",
     "prepare_corpus_plan",
 }
+_ARXIV_REVIEW_EXPORTS = {
+    "ArxivReviewError",
+    "ArxivReviewSourceAdapter",
+    "validate_arxiv_review_authority",
+    "validate_arxiv_search_result",
+}
 _INDEX_SERVICE_EXPORTS = {
     "DEFAULT_INDEX_CONFIG",
     "IndexHandle",
@@ -146,6 +152,10 @@ _REVIEW_GENERATION_EXPORTS = {
 
 
 def __getattr__(name: str):
+    if name in _ARXIV_REVIEW_EXPORTS:
+        from . import arxiv_review
+
+        return getattr(arxiv_review, name)
     if name in _CORPUS_PREPARATION_EXPORTS:
         from . import corpus_preparation
 
@@ -170,6 +180,10 @@ def __getattr__(name: str):
 
 
 __all__ = [
+    "ArxivReviewError",
+    "ArxivReviewSourceAdapter",
+    "validate_arxiv_review_authority",
+    "validate_arxiv_search_result",
     "CLIENT_UNSET",
     "EVALUATION_CLIENT_POLICY",
     "INTERACTIVE_CLIENT_POLICY",
