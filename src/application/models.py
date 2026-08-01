@@ -23,16 +23,20 @@ import secrets
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, ClassVar, Mapping, TypeAlias
+from enum import Enum
+from typing import Any, ClassVar, Mapping, Sequence, TypeAlias
 
 from src.dimensions import CANONICAL_DIMENSIONS
 
+from .errors import ApplicationErrorRecord
 from .provenance import evidence_records_from_result, validate_retrieval_snapshot
 
 IDENTITY_VERSION = 1
 CORPUS_MANIFEST_SCHEMA_VERSION = 1
 ANALYSIS_RUN_SCHEMA_VERSION = 1
 WORKSPACE_SCHEMA_VERSION = 1
+GENERATE_REVIEW_REQUEST_SCHEMA_VERSION = 1
+GENERATE_REVIEW_RESULT_SCHEMA_VERSION = 1
 
 VALID_DIMENSIONS = frozenset(CANONICAL_DIMENSIONS)
 VALID_OUTCOME_STATES = frozenset({"success", "partial", "degraded", "failed"})
@@ -1012,4 +1016,1058 @@ class WorkspaceExport:
 
     @classmethod
     def from_json(cls, text: str) -> WorkspaceExport:
+        return cls.from_dict(_load_json_object(text))
+
+
+class ReviewSourceMode(str, Enum):
+    """Public source vocabulary for the unified review operation."""
+
+    FIXED_LOCAL = "fixed_local"
+    ARXIV = "arxiv"
+
+
+class ReviewStatus(str, Enum):
+    """Truthful terminal state across every selected dimension."""
+
+    SUCCESS = "success"
+    PARTIAL = "partial"
+    DEGRADED = "degraded"
+    FAILED = "failed"
+
+
+def _content_sha256(value: Any) -> str:
+    return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
+
+
+def _normalized_string_tuple(value: Any, name: str) -> tuple[str, ...]:
+    if isinstance(value, str) or not isinstance(value, Sequence):
+        raise ValueError(f"{name} must be an array")
+    return tuple(
+        unicodedata.normalize("NFC", _require_non_empty_string(item, f"{name}[{index}]")).strip()
+        for index, item in enumerate(value)
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class SelectedPaperIdentity:
+    """One exact selected paper identity and source version."""
+
+    paper_id: str
+    source_version: str
+    selection_id: str
+
+    def __post_init__(self) -> None:
+        paper_id = unicodedata.normalize(
+            "NFC", _require_non_empty_string(self.paper_id, "paper_id").strip()
+        )
+        source_version = unicodedata.normalize(
+            "NFC", _require_non_empty_string(self.source_version, "source_version").strip()
+        )
+        object.__setattr__(self, "paper_id", paper_id)
+        object.__setattr__(self, "source_version", source_version)
+        if self.selection_id != self.compute_id(paper_id, source_version):
+            raise ValueError("selection_id does not match the selected paper identity")
+
+    @staticmethod
+    def compute_id(paper_id: str, source_version: str) -> str:
+        return identity_digest(
+            {
+                "identity_type": "selected_paper",
+                "identity_version": IDENTITY_VERSION,
+                "paper_id": paper_id,
+                "source_version": source_version,
+            }
+        )
+
+    @classmethod
+    def create(cls, *, paper_id: str, source_version: str) -> SelectedPaperIdentity:
+        normalized_id = unicodedata.normalize(
+            "NFC", _require_non_empty_string(paper_id, "paper_id").strip()
+        )
+        normalized_version = unicodedata.normalize(
+            "NFC", _require_non_empty_string(source_version, "source_version").strip()
+        )
+        return cls(
+            paper_id=normalized_id,
+            source_version=normalized_version,
+            selection_id=cls.compute_id(normalized_id, normalized_version),
+        )
+
+    def to_dict(self) -> dict[str, JSONValue]:
+        return {
+            "paper_id": self.paper_id,
+            "source_version": self.source_version,
+            "selection_id": self.selection_id,
+        }
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> SelectedPaperIdentity:
+        required = {"paper_id", "source_version", "selection_id"}
+        _check_fields(value, required=required, name="SelectedPaperIdentity")
+        return cls(**{key: value[key] for key in required})
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewIndexPolicy:
+    """Typed index compatibility inputs bound into a generation request."""
+
+    policy_id: str
+    provider: str
+    model: str
+    revision: str
+    dimension: int
+    normalized: bool
+    index_type: str
+    metadata_schema_version: int
+
+    def __post_init__(self) -> None:
+        for name in ("provider", "model", "revision", "index_type"):
+            object.__setattr__(self, name, _require_non_empty_string(getattr(self, name), name))
+        _require_plain_int(self.dimension, "dimension", minimum=1)
+        if not isinstance(self.normalized, bool):
+            raise ValueError("normalized must be a boolean")
+        _require_plain_int(
+            self.metadata_schema_version,
+            "metadata_schema_version",
+            minimum=1,
+        )
+        if self.policy_id != identity_digest(self.identity_fields()):
+            raise ValueError("policy_id does not match the review index policy")
+
+    def identity_fields(self) -> dict[str, JSONValue]:
+        return {
+            "identity_type": "review_index_policy",
+            "identity_version": IDENTITY_VERSION,
+            "provider": self.provider,
+            "model": self.model,
+            "revision": self.revision,
+            "dimension": self.dimension,
+            "normalized": self.normalized,
+            "index_type": self.index_type,
+            "metadata_schema_version": self.metadata_schema_version,
+        }
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        provider: str,
+        model: str,
+        revision: str,
+        dimension: int,
+        normalized: bool,
+        index_type: str,
+        metadata_schema_version: int,
+    ) -> ReviewIndexPolicy:
+        values: dict[str, JSONValue] = {
+            "identity_type": "review_index_policy",
+            "identity_version": IDENTITY_VERSION,
+            "provider": provider,
+            "model": model,
+            "revision": revision,
+            "dimension": dimension,
+            "normalized": normalized,
+            "index_type": index_type,
+            "metadata_schema_version": metadata_schema_version,
+        }
+        return cls(
+            policy_id=identity_digest(values),
+            **{
+                key: values[key]
+                for key in values
+                if key not in {"identity_type", "identity_version"}
+            },
+        )
+
+    def to_dict(self) -> dict[str, JSONValue]:
+        return {
+            "policy_id": self.policy_id,
+            "provider": self.provider,
+            "model": self.model,
+            "revision": self.revision,
+            "dimension": self.dimension,
+            "normalized": self.normalized,
+            "index_type": self.index_type,
+            "metadata_schema_version": self.metadata_schema_version,
+        }
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> ReviewIndexPolicy:
+        required = {
+            "policy_id",
+            "provider",
+            "model",
+            "revision",
+            "dimension",
+            "normalized",
+            "index_type",
+            "metadata_schema_version",
+        }
+        _check_fields(value, required=required, name="ReviewIndexPolicy")
+        return cls(**{key: value[key] for key in required})
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewModelIdentity:
+    id: str
+    revision: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "id", _require_non_empty_string(self.id, "model.id"))
+        object.__setattr__(
+            self,
+            "revision",
+            _require_non_empty_string(self.revision, "model.revision"),
+        )
+
+    def to_dict(self) -> dict[str, JSONValue]:
+        return {"id": self.id, "revision": self.revision}
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> ReviewModelIdentity:
+        _check_fields(value, required={"id", "revision"}, name="ReviewModelIdentity")
+        return cls(id=value["id"], revision=value["revision"])
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewPromptHashes:
+    extraction: str
+    synthesis: str
+    repair: str
+
+    def __post_init__(self) -> None:
+        for name in ("extraction", "synthesis", "repair"):
+            object.__setattr__(self, name, _require_sha256(getattr(self, name), name))
+
+    def to_dict(self) -> dict[str, JSONValue]:
+        return {
+            "extraction": self.extraction,
+            "synthesis": self.synthesis,
+            "repair": self.repair,
+        }
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> ReviewPromptHashes:
+        required = {"extraction", "synthesis", "repair"}
+        _check_fields(value, required=required, name="ReviewPromptHashes")
+        return cls(**{key: value[key] for key in required})
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewAnalysisPolicy:
+    """Every accepted analysis input that participates in logical-run identity."""
+
+    policy_id: str
+    software_commit: str
+    top_k: int
+    search_k: int
+    retrieval_policy_version: str
+    extraction_policy_version: str
+    synthesis_policy_version: str
+    client_policy_id: str
+    haiku_model: ReviewModelIdentity
+    sonnet_model: ReviewModelIdentity
+    prompt_hashes: ReviewPromptHashes
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.software_commit, str)
+            or _COMMIT_RE.fullmatch(self.software_commit) is None
+        ):
+            raise ValueError("software_commit must be a lowercase Git object ID")
+        _require_plain_int(self.top_k, "top_k", minimum=1)
+        _require_plain_int(self.search_k, "search_k", minimum=1)
+        for name in (
+            "retrieval_policy_version",
+            "extraction_policy_version",
+            "synthesis_policy_version",
+        ):
+            object.__setattr__(self, name, _require_non_empty_string(getattr(self, name), name))
+        object.__setattr__(
+            self,
+            "client_policy_id",
+            _require_sha256(self.client_policy_id, "client_policy_id"),
+        )
+        if not isinstance(self.haiku_model, ReviewModelIdentity):
+            raise TypeError("haiku_model must be a ReviewModelIdentity")
+        if not isinstance(self.sonnet_model, ReviewModelIdentity):
+            raise TypeError("sonnet_model must be a ReviewModelIdentity")
+        if not isinstance(self.prompt_hashes, ReviewPromptHashes):
+            raise TypeError("prompt_hashes must be ReviewPromptHashes")
+        if self.policy_id != identity_digest(self.identity_fields()):
+            raise ValueError("policy_id does not match the review analysis policy")
+
+    def identity_fields(self) -> dict[str, JSONValue]:
+        return {
+            "identity_type": "review_analysis_policy",
+            "identity_version": IDENTITY_VERSION,
+            "software_commit": self.software_commit,
+            "top_k": self.top_k,
+            "search_k": self.search_k,
+            "retrieval_policy_version": self.retrieval_policy_version,
+            "extraction_policy_version": self.extraction_policy_version,
+            "synthesis_policy_version": self.synthesis_policy_version,
+            "client_policy_id": self.client_policy_id,
+            "haiku_model": self.haiku_model.to_dict(),
+            "sonnet_model": self.sonnet_model.to_dict(),
+            "prompt_hashes": self.prompt_hashes.to_dict(),
+        }
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        software_commit: str,
+        top_k: int,
+        search_k: int,
+        retrieval_policy_version: str,
+        extraction_policy_version: str,
+        synthesis_policy_version: str,
+        client_policy_id: str,
+        haiku_model: ReviewModelIdentity,
+        sonnet_model: ReviewModelIdentity,
+        prompt_hashes: ReviewPromptHashes,
+    ) -> ReviewAnalysisPolicy:
+        identity = {
+            "identity_type": "review_analysis_policy",
+            "identity_version": IDENTITY_VERSION,
+            "software_commit": software_commit,
+            "top_k": top_k,
+            "search_k": search_k,
+            "retrieval_policy_version": retrieval_policy_version,
+            "extraction_policy_version": extraction_policy_version,
+            "synthesis_policy_version": synthesis_policy_version,
+            "client_policy_id": client_policy_id,
+            "haiku_model": haiku_model.to_dict(),
+            "sonnet_model": sonnet_model.to_dict(),
+            "prompt_hashes": prompt_hashes.to_dict(),
+        }
+        return cls(
+            policy_id=identity_digest(identity),
+            software_commit=software_commit,
+            top_k=top_k,
+            search_k=search_k,
+            retrieval_policy_version=retrieval_policy_version,
+            extraction_policy_version=extraction_policy_version,
+            synthesis_policy_version=synthesis_policy_version,
+            client_policy_id=client_policy_id,
+            haiku_model=haiku_model,
+            sonnet_model=sonnet_model,
+            prompt_hashes=prompt_hashes,
+        )
+
+    def to_dict(self) -> dict[str, JSONValue]:
+        return {
+            "policy_id": self.policy_id,
+            "software_commit": self.software_commit,
+            "top_k": self.top_k,
+            "search_k": self.search_k,
+            "retrieval_policy_version": self.retrieval_policy_version,
+            "extraction_policy_version": self.extraction_policy_version,
+            "synthesis_policy_version": self.synthesis_policy_version,
+            "client_policy_id": self.client_policy_id,
+            "haiku_model": self.haiku_model.to_dict(),
+            "sonnet_model": self.sonnet_model.to_dict(),
+            "prompt_hashes": self.prompt_hashes.to_dict(),
+        }
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> ReviewAnalysisPolicy:
+        required = {
+            "policy_id",
+            "software_commit",
+            "top_k",
+            "search_k",
+            "retrieval_policy_version",
+            "extraction_policy_version",
+            "synthesis_policy_version",
+            "client_policy_id",
+            "haiku_model",
+            "sonnet_model",
+            "prompt_hashes",
+        }
+        _check_fields(value, required=required, name="ReviewAnalysisPolicy")
+        for name in ("haiku_model", "sonnet_model", "prompt_hashes"):
+            if not isinstance(value[name], Mapping):
+                raise ValueError(f"ReviewAnalysisPolicy.{name} must be an object")
+        return cls(
+            policy_id=value["policy_id"],
+            software_commit=value["software_commit"],
+            top_k=value["top_k"],
+            search_k=value["search_k"],
+            retrieval_policy_version=value["retrieval_policy_version"],
+            extraction_policy_version=value["extraction_policy_version"],
+            synthesis_policy_version=value["synthesis_policy_version"],
+            client_policy_id=value["client_policy_id"],
+            haiku_model=ReviewModelIdentity.from_dict(value["haiku_model"]),
+            sonnet_model=ReviewModelIdentity.from_dict(value["sonnet_model"]),
+            prompt_hashes=ReviewPromptHashes.from_dict(value["prompt_hashes"]),
+        )
+
+
+def _canonical_dimensions(value: Sequence[str]) -> tuple[str, ...]:
+    supplied = tuple(value)
+    if not supplied:
+        raise ValueError("at least one canonical dimension must be selected")
+    if len(supplied) != len(set(supplied)):
+        raise ValueError("selected dimensions must be unique")
+    unknown = set(supplied) - VALID_DIMENSIONS
+    if unknown:
+        raise ValueError(f"unknown canonical dimensions: {sorted(unknown)}")
+    return tuple(dimension for dimension in CANONICAL_DIMENSIONS if dimension in supplied)
+
+
+@dataclass(frozen=True, slots=True)
+class GenerateReviewRequest:
+    """Strict immutable public input for one unified review generation."""
+
+    schema_version: int
+    request_id: str
+    source_mode: ReviewSourceMode
+    topic: str
+    selected_papers: tuple[SelectedPaperIdentity, ...]
+    dimensions: tuple[str, ...]
+    index_policy: ReviewIndexPolicy
+    analysis_policy: ReviewAnalysisPolicy
+
+    SCHEMA_VERSION: ClassVar[int] = GENERATE_REVIEW_REQUEST_SCHEMA_VERSION
+
+    def __post_init__(self) -> None:
+        _require_schema_version(self.schema_version, self.SCHEMA_VERSION, "schema_version")
+        try:
+            source_mode = ReviewSourceMode(self.source_mode)
+        except ValueError as exc:
+            raise ValueError("source_mode must be fixed_local or arxiv") from exc
+        object.__setattr__(self, "source_mode", source_mode)
+        topic = unicodedata.normalize("NFC", _require_non_empty_string(self.topic, "topic").strip())
+        object.__setattr__(self, "topic", topic)
+        papers = tuple(self.selected_papers)
+        if not papers or any(not isinstance(paper, SelectedPaperIdentity) for paper in papers):
+            raise ValueError("selected_papers must contain at least one typed paper identity")
+        if len({paper.paper_id for paper in papers}) != len(papers):
+            raise ValueError("selected paper IDs must be unique")
+        if papers != tuple(
+            sorted(papers, key=lambda paper: (paper.paper_id, paper.source_version))
+        ):
+            raise ValueError("selected_papers must use canonical paper identity order")
+        object.__setattr__(self, "selected_papers", papers)
+        dimensions = _canonical_dimensions(self.dimensions)
+        if dimensions != tuple(self.dimensions):
+            raise ValueError("dimensions must use canonical order")
+        object.__setattr__(self, "dimensions", dimensions)
+        if not isinstance(self.index_policy, ReviewIndexPolicy):
+            raise TypeError("index_policy must be a ReviewIndexPolicy")
+        if not isinstance(self.analysis_policy, ReviewAnalysisPolicy):
+            raise TypeError("analysis_policy must be a ReviewAnalysisPolicy")
+        if self.request_id != identity_digest(self.identity_fields()):
+            raise ValueError("request_id does not match the generate-review request identity")
+
+    def identity_fields(self) -> dict[str, JSONValue]:
+        return {
+            "identity_type": "generate_review_request",
+            "identity_version": IDENTITY_VERSION,
+            "schema_version": self.schema_version,
+            "source_mode": self.source_mode.value,
+            "topic": self.topic,
+            "selected_papers": [paper.to_dict() for paper in self.selected_papers],
+            "dimensions": list(self.dimensions),
+            "index_policy_id": self.index_policy.policy_id,
+            "analysis_policy_id": self.analysis_policy.policy_id,
+        }
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        source_mode: str | ReviewSourceMode,
+        topic: str,
+        selected_papers: Sequence[SelectedPaperIdentity],
+        index_policy: ReviewIndexPolicy,
+        analysis_policy: ReviewAnalysisPolicy,
+        dimensions: Sequence[str] | None = None,
+    ) -> GenerateReviewRequest:
+        try:
+            normalized_source = ReviewSourceMode(source_mode)
+        except ValueError as exc:
+            raise ValueError("source_mode must be fixed_local or arxiv") from exc
+        normalized_topic = unicodedata.normalize(
+            "NFC", _require_non_empty_string(topic, "topic").strip()
+        )
+        papers = tuple(
+            sorted(tuple(selected_papers), key=lambda paper: (paper.paper_id, paper.source_version))
+        )
+        normalized_dimensions = (
+            tuple(CANONICAL_DIMENSIONS)
+            if dimensions is None
+            else _canonical_dimensions(tuple(dimensions))
+        )
+        identity = {
+            "identity_type": "generate_review_request",
+            "identity_version": IDENTITY_VERSION,
+            "schema_version": cls.SCHEMA_VERSION,
+            "source_mode": normalized_source.value,
+            "topic": normalized_topic,
+            "selected_papers": [paper.to_dict() for paper in papers],
+            "dimensions": list(normalized_dimensions),
+            "index_policy_id": index_policy.policy_id,
+            "analysis_policy_id": analysis_policy.policy_id,
+        }
+        return cls(
+            schema_version=cls.SCHEMA_VERSION,
+            request_id=identity_digest(identity),
+            source_mode=normalized_source,
+            topic=normalized_topic,
+            selected_papers=papers,
+            dimensions=normalized_dimensions,
+            index_policy=index_policy,
+            analysis_policy=analysis_policy,
+        )
+
+    def to_dict(self) -> dict[str, JSONValue]:
+        return {
+            "schema_version": self.schema_version,
+            "request_id": self.request_id,
+            "source_mode": self.source_mode.value,
+            "topic": self.topic,
+            "selected_papers": [paper.to_dict() for paper in self.selected_papers],
+            "dimensions": list(self.dimensions),
+            "index_policy": self.index_policy.to_dict(),
+            "analysis_policy": self.analysis_policy.to_dict(),
+        }
+
+    def to_json(self) -> str:
+        return _json_text(self.to_dict())
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> GenerateReviewRequest:
+        required = {
+            "schema_version",
+            "request_id",
+            "source_mode",
+            "topic",
+            "selected_papers",
+            "dimensions",
+            "index_policy",
+            "analysis_policy",
+        }
+        _check_fields(value, required=required, name="GenerateReviewRequest")
+        if not isinstance(value["selected_papers"], list):
+            raise ValueError("GenerateReviewRequest.selected_papers must be a list")
+        if not isinstance(value["dimensions"], list):
+            raise ValueError("GenerateReviewRequest.dimensions must be a list")
+        if not isinstance(value["index_policy"], Mapping):
+            raise ValueError("GenerateReviewRequest.index_policy must be an object")
+        if not isinstance(value["analysis_policy"], Mapping):
+            raise ValueError("GenerateReviewRequest.analysis_policy must be an object")
+        return cls(
+            schema_version=value["schema_version"],
+            request_id=value["request_id"],
+            source_mode=value["source_mode"],
+            topic=value["topic"],
+            selected_papers=tuple(
+                SelectedPaperIdentity.from_dict(paper) for paper in value["selected_papers"]
+            ),
+            dimensions=tuple(value["dimensions"]),
+            index_policy=ReviewIndexPolicy.from_dict(value["index_policy"]),
+            analysis_policy=ReviewAnalysisPolicy.from_dict(value["analysis_policy"]),
+        )
+
+    @classmethod
+    def from_json(cls, text: str) -> GenerateReviewRequest:
+        return cls.from_dict(_load_json_object(text))
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewDimensionOutcome:
+    dimension: str
+    status: ReviewStatus
+    analysis_request_id: str
+    run_id: str | None
+    logical_run_key: str | None
+    reused: bool
+    warnings: tuple[str, ...] = ()
+    error_code: str | None = None
+    message: str | None = None
+    resumable: bool = False
+    failure: ApplicationErrorRecord | None = None
+
+    def __post_init__(self) -> None:
+        if self.dimension not in VALID_DIMENSIONS:
+            raise ValueError("dimension outcome must use a canonical dimension")
+        try:
+            status = ReviewStatus(self.status)
+        except ValueError as exc:
+            raise ValueError("dimension outcome status is invalid") from exc
+        object.__setattr__(self, "status", status)
+        object.__setattr__(
+            self,
+            "analysis_request_id",
+            _require_sha256(self.analysis_request_id, "analysis_request_id"),
+        )
+        if not isinstance(self.reused, bool) or not isinstance(self.resumable, bool):
+            raise ValueError("reused and resumable must be booleans")
+        warnings = _normalized_string_tuple(self.warnings, "warnings")
+        object.__setattr__(self, "warnings", warnings)
+        if (self.run_id is None) != (self.logical_run_key is None):
+            raise ValueError("run_id and logical_run_key must be present together")
+        if self.logical_run_key is not None:
+            _require_sha256(self.logical_run_key, "logical_run_key")
+            _require_non_empty_string(self.run_id, "run_id")
+        if status is not ReviewStatus.FAILED and self.run_id is None:
+            raise ValueError("non-failed dimension outcomes require an authoritative run")
+        if (
+            self.error_code is not None
+            and re.fullmatch(r"[a-z][a-z0-9_]{1,63}", self.error_code) is None
+        ):
+            raise ValueError("error_code must be a stable lowercase identifier")
+        if self.message is not None:
+            object.__setattr__(self, "message", _require_non_empty_string(self.message, "message"))
+        if self.run_id is None and (self.error_code is None or self.message is None):
+            raise ValueError("a failed dimension without a run requires a stable error record")
+        if self.failure is not None:
+            if not isinstance(self.failure, ApplicationErrorRecord):
+                raise TypeError("failure must be an ApplicationErrorRecord")
+            if self.error_code != self.failure.code or self.message != self.failure.user_action:
+                raise ValueError("failure record must match the public error code and action")
+
+    def to_dict(self) -> dict[str, JSONValue]:
+        return {
+            "dimension": self.dimension,
+            "status": self.status.value,
+            "analysis_request_id": self.analysis_request_id,
+            "run_id": self.run_id,
+            "logical_run_key": self.logical_run_key,
+            "reused": self.reused,
+            "warnings": list(self.warnings),
+            "error_code": self.error_code,
+            "message": self.message,
+            "resumable": self.resumable,
+            "failure": self.failure.to_dict() if self.failure is not None else None,
+        }
+
+    def identity_fields(self) -> dict[str, JSONValue]:
+        """Exclude only the execution disposition from normative result identity."""
+        value = self.to_dict()
+        value.pop("reused")
+        return value
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> ReviewDimensionOutcome:
+        required = {
+            "dimension",
+            "status",
+            "analysis_request_id",
+            "run_id",
+            "logical_run_key",
+            "reused",
+            "warnings",
+            "error_code",
+            "message",
+            "resumable",
+            "failure",
+        }
+        _check_fields(value, required=required, name="ReviewDimensionOutcome")
+        if not isinstance(value["warnings"], list):
+            raise ValueError("ReviewDimensionOutcome.warnings must be a list")
+        failure = value["failure"]
+        if failure is not None:
+            if not isinstance(failure, Mapping):
+                raise ValueError("ReviewDimensionOutcome.failure must be an object or null")
+            failure_fields = {
+                "stage",
+                "category",
+                "code",
+                "retry_safe",
+                "terminal",
+                "retry_exhausted",
+                "user_action",
+                "provider_status_code",
+                "provider_request_id",
+            }
+            _check_fields(failure, required=failure_fields, name="ApplicationErrorRecord")
+            if failure["stage"] not in {"client", "extraction", "synthesis", "repair"}:
+                raise ValueError("ApplicationErrorRecord.stage is invalid")
+            if failure["category"] not in {
+                "authentication",
+                "authorization",
+                "configuration",
+                "provider_request",
+                "provider_response",
+                "provider_server",
+                "provider_unknown",
+                "rate_limit",
+                "timeout",
+                "transport",
+            }:
+                raise ValueError("ApplicationErrorRecord.category is invalid")
+            if not isinstance(failure["retry_safe"], bool) or not isinstance(
+                failure["terminal"], bool
+            ):
+                raise ValueError("ApplicationErrorRecord boolean fields are invalid")
+            if failure["retry_exhausted"] is not None and not isinstance(
+                failure["retry_exhausted"], bool
+            ):
+                raise ValueError("ApplicationErrorRecord.retry_exhausted is invalid")
+            failure = ApplicationErrorRecord(**{key: failure[key] for key in failure_fields})
+        return cls(
+            dimension=value["dimension"],
+            status=value["status"],
+            analysis_request_id=value["analysis_request_id"],
+            run_id=value["run_id"],
+            logical_run_key=value["logical_run_key"],
+            reused=value["reused"],
+            warnings=tuple(value["warnings"]),
+            error_code=value["error_code"],
+            message=value["message"],
+            resumable=value["resumable"],
+            failure=failure,
+        )
+
+
+def review_status_for_outcomes(outcomes: Sequence[ReviewDimensionOutcome]) -> ReviewStatus:
+    statuses = tuple(outcome.status for outcome in outcomes)
+    if not statuses or all(status is ReviewStatus.FAILED for status in statuses):
+        return ReviewStatus.FAILED
+    if ReviewStatus.FAILED in statuses or ReviewStatus.PARTIAL in statuses:
+        return ReviewStatus.PARTIAL
+    if ReviewStatus.DEGRADED in statuses:
+        return ReviewStatus.DEGRADED
+    return ReviewStatus.SUCCESS
+
+
+@dataclass(frozen=True, slots=True)
+class GenerateReviewResult:
+    """Validated source-neutral result retaining authoritative internal evidence."""
+
+    schema_version: int
+    result_id: str
+    request: GenerateReviewRequest
+    status: ReviewStatus
+    corpus_id: str
+    index_id: str
+    index_generation: str
+    analysis_requests: tuple[AnalysisRequest, ...]
+    analysis_runs: tuple[AnalysisRun, ...]
+    dimension_outcomes: tuple[ReviewDimensionOutcome, ...]
+    matrix_sha256: str
+    workspace_export_sha256: str
+    workspace_export: WorkspaceExport
+    literature_review: str
+    literature_review_sha256: str
+    warnings: tuple[str, ...]
+    resume_dimensions: tuple[str, ...]
+
+    SCHEMA_VERSION: ClassVar[int] = GENERATE_REVIEW_RESULT_SCHEMA_VERSION
+
+    def __post_init__(self) -> None:
+        from src.output import (
+            canonical_workspace_json_bytes,
+            render_literature_review,
+            validate_workspace_export,
+            workspace_export_to_dict,
+        )
+
+        _require_schema_version(self.schema_version, self.SCHEMA_VERSION, "schema_version")
+        if not isinstance(self.request, GenerateReviewRequest):
+            raise TypeError("request must be a GenerateReviewRequest")
+        try:
+            status = ReviewStatus(self.status)
+        except ValueError as exc:
+            raise ValueError("review result status is invalid") from exc
+        object.__setattr__(self, "status", status)
+        object.__setattr__(self, "corpus_id", _require_sha256(self.corpus_id, "corpus_id"))
+        object.__setattr__(self, "index_id", _require_sha256(self.index_id, "index_id"))
+        object.__setattr__(
+            self,
+            "index_generation",
+            _require_non_empty_string(self.index_generation, "index_generation"),
+        )
+        requests = tuple(self.analysis_requests)
+        runs = tuple(self.analysis_runs)
+        outcomes = tuple(self.dimension_outcomes)
+        if any(not isinstance(item, AnalysisRequest) for item in requests):
+            raise TypeError("analysis_requests must contain only AnalysisRequest values")
+        if any(not isinstance(item, AnalysisRun) for item in runs):
+            raise TypeError("analysis_runs must contain only AnalysisRun values")
+        if any(not isinstance(item, ReviewDimensionOutcome) for item in outcomes):
+            raise TypeError("dimension_outcomes must contain only ReviewDimensionOutcome values")
+        object.__setattr__(self, "analysis_requests", requests)
+        object.__setattr__(self, "analysis_runs", runs)
+        object.__setattr__(self, "dimension_outcomes", outcomes)
+        if tuple(item.dimension for item in outcomes) != self.request.dimensions:
+            raise ValueError("dimension outcomes must cover the exact selected dimensions")
+        if tuple(item.dimension for item in requests) != self.request.dimensions:
+            raise ValueError("analysis requests must cover the exact selected dimensions")
+        request_by_id = {item.request_id: item for item in requests}
+        if len(request_by_id) != len(requests):
+            raise ValueError("analysis request IDs must be unique")
+        if any(outcome.analysis_request_id not in request_by_id for outcome in outcomes):
+            raise ValueError("dimension outcome refers to an unknown analysis request")
+        run_by_id = {run.run_id: run for run in runs}
+        if len(run_by_id) != len(runs):
+            raise ValueError("analysis run IDs must be unique")
+        selected_run_ids = {outcome.run_id for outcome in outcomes if outcome.run_id is not None}
+        if selected_run_ids != set(run_by_id):
+            raise ValueError("analysis_runs must be the exact authoritative outcome runs")
+        policy = self.request.analysis_policy
+        for analysis_request in requests:
+            if (
+                analysis_request.corpus_id != self.corpus_id
+                or analysis_request.index_id != self.index_id
+                or analysis_request.topic != self.request.topic
+                or analysis_request.top_k != policy.top_k
+                or analysis_request.search_k != policy.search_k
+                or analysis_request.retrieval_policy_version != policy.retrieval_policy_version
+                or analysis_request.extraction_policy_version != policy.extraction_policy_version
+                or analysis_request.synthesis_policy_version != policy.synthesis_policy_version
+            ):
+                raise ValueError("analysis request does not match the generation request")
+        for outcome in outcomes:
+            if request_by_id[outcome.analysis_request_id].dimension != outcome.dimension:
+                raise ValueError("dimension outcome request identity is mismatched")
+            if outcome.run_id is None:
+                continue
+            run = run_by_id[outcome.run_id]
+            if (
+                run.logical_run_key != outcome.logical_run_key
+                or run.request.request_id != outcome.analysis_request_id
+                or run.software_commit != policy.software_commit
+                or run.client_policy_id != policy.client_policy_id
+                or run.haiku_model != policy.haiku_model.to_dict()
+                or run.sonnet_model != policy.sonnet_model.to_dict()
+                or run.prompt_hashes != policy.prompt_hashes.to_dict()
+                or run.sprint2_result["status"] != outcome.status.value
+            ):
+                raise ValueError("dimension outcome does not match its authoritative run")
+        if review_status_for_outcomes(outcomes) is not status:
+            raise ValueError("review result status does not match dimension outcomes")
+        expected_resume = tuple(
+            dimension
+            for dimension in self.request.dimensions
+            if next(item for item in outcomes if item.dimension == dimension).resumable
+        )
+        if tuple(self.resume_dimensions) != expected_resume:
+            raise ValueError("resume_dimensions does not match resumable outcomes")
+        warnings = _normalized_string_tuple(self.warnings, "warnings")
+        object.__setattr__(self, "warnings", warnings)
+        if not isinstance(self.workspace_export, WorkspaceExport):
+            raise TypeError("workspace_export must be a WorkspaceExport")
+        validate_workspace_export(self.workspace_export)
+        if (
+            self.workspace_export.corpus_manifest.corpus_id != self.corpus_id
+            or self.workspace_export.index_id != self.index_id
+            or self.workspace_export.analysis_runs != runs
+        ):
+            raise ValueError("workspace export identity does not match the review result")
+        manifest_papers = tuple(
+            sorted(
+                (
+                    SelectedPaperIdentity.create(
+                        paper_id=str(paper["paper_id"]),
+                        source_version=str(paper["source_version"]),
+                    )
+                    for paper in self.workspace_export.corpus_manifest.papers
+                ),
+                key=lambda paper: (paper.paper_id, paper.source_version),
+            )
+        )
+        if manifest_papers != self.request.selected_papers:
+            raise ValueError("workspace corpus does not match the exact paper selection")
+        payload = workspace_export_to_dict(self.workspace_export)
+        matrix = payload["literature_matrix"]
+        expected_matrix_sha = _content_sha256(matrix)
+        if self.matrix_sha256 != expected_matrix_sha:
+            raise ValueError("matrix_sha256 does not match the canonical matrix")
+        expected_export_sha = hashlib.sha256(
+            canonical_workspace_json_bytes(self.workspace_export)
+        ).hexdigest()
+        if self.workspace_export_sha256 != expected_export_sha:
+            raise ValueError("workspace_export_sha256 does not match canonical JSON")
+        rendered = render_literature_review(self.workspace_export)
+        if self.literature_review != rendered:
+            raise ValueError("literature_review is not the deterministic canonical rendering")
+        expected_review_sha = hashlib.sha256(rendered.encode("utf-8")).hexdigest()
+        if self.literature_review_sha256 != expected_review_sha:
+            raise ValueError("literature_review_sha256 does not match the rendered review")
+        if self.result_id != identity_digest(self.identity_fields()):
+            raise ValueError("result_id does not match the generate-review result identity")
+
+    def identity_fields(self) -> dict[str, JSONValue]:
+        return {
+            "identity_type": "generate_review_result",
+            "identity_version": IDENTITY_VERSION,
+            "schema_version": self.schema_version,
+            "request_id": self.request.request_id,
+            "status": self.status.value,
+            "corpus_id": self.corpus_id,
+            "index_id": self.index_id,
+            "index_generation": self.index_generation,
+            "analysis_request_ids": [item.request_id for item in self.analysis_requests],
+            "dimension_outcomes": [item.identity_fields() for item in self.dimension_outcomes],
+            "matrix_sha256": self.matrix_sha256,
+            "workspace_export_sha256": self.workspace_export_sha256,
+            "literature_review_sha256": self.literature_review_sha256,
+            "warnings": list(self.warnings),
+            "resume_dimensions": list(self.resume_dimensions),
+        }
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        request: GenerateReviewRequest,
+        corpus_id: str,
+        index_id: str,
+        index_generation: str,
+        analysis_requests: Sequence[AnalysisRequest],
+        analysis_runs: Sequence[AnalysisRun],
+        dimension_outcomes: Sequence[ReviewDimensionOutcome],
+        workspace_export: WorkspaceExport,
+        literature_review: str,
+        warnings: Sequence[str],
+    ) -> GenerateReviewResult:
+        from src.output import canonical_workspace_json_bytes, workspace_export_to_dict
+
+        outcomes = tuple(dimension_outcomes)
+        matrix_sha256 = _content_sha256(
+            workspace_export_to_dict(workspace_export)["literature_matrix"]
+        )
+        workspace_export_sha256 = hashlib.sha256(
+            canonical_workspace_json_bytes(workspace_export)
+        ).hexdigest()
+        literature_review_sha256 = hashlib.sha256(literature_review.encode("utf-8")).hexdigest()
+        status = review_status_for_outcomes(outcomes)
+        resume_dimensions = tuple(item.dimension for item in outcomes if item.resumable)
+        values = {
+            "schema_version": cls.SCHEMA_VERSION,
+            "request": request,
+            "status": status,
+            "corpus_id": corpus_id,
+            "index_id": index_id,
+            "index_generation": index_generation,
+            "analysis_requests": tuple(analysis_requests),
+            "analysis_runs": tuple(analysis_runs),
+            "dimension_outcomes": outcomes,
+            "matrix_sha256": matrix_sha256,
+            "workspace_export_sha256": workspace_export_sha256,
+            "workspace_export": workspace_export,
+            "literature_review": literature_review,
+            "literature_review_sha256": literature_review_sha256,
+            "warnings": tuple(warnings),
+            "resume_dimensions": resume_dimensions,
+        }
+        result_identity = {
+            "identity_type": "generate_review_result",
+            "identity_version": IDENTITY_VERSION,
+            "schema_version": cls.SCHEMA_VERSION,
+            "request_id": request.request_id,
+            "status": status.value,
+            "corpus_id": corpus_id,
+            "index_id": index_id,
+            "index_generation": index_generation,
+            "analysis_request_ids": [item.request_id for item in analysis_requests],
+            "dimension_outcomes": [item.identity_fields() for item in outcomes],
+            "matrix_sha256": matrix_sha256,
+            "workspace_export_sha256": workspace_export_sha256,
+            "literature_review_sha256": literature_review_sha256,
+            "warnings": list(warnings),
+            "resume_dimensions": list(resume_dimensions),
+        }
+        return cls(result_id=identity_digest(result_identity), **values)
+
+    def to_dict(self) -> dict[str, JSONValue]:
+        from src.output import workspace_export_to_dict
+
+        return {
+            "schema_version": self.schema_version,
+            "result_id": self.result_id,
+            "request": self.request.to_dict(),
+            "status": self.status.value,
+            "corpus_id": self.corpus_id,
+            "index_id": self.index_id,
+            "index_generation": self.index_generation,
+            "analysis_requests": [item.to_dict() for item in self.analysis_requests],
+            "analysis_runs": [item.to_dict() for item in self.analysis_runs],
+            "dimension_outcomes": [item.to_dict() for item in self.dimension_outcomes],
+            "matrix_sha256": self.matrix_sha256,
+            "workspace_export_sha256": self.workspace_export_sha256,
+            "workspace_export": workspace_export_to_dict(self.workspace_export),
+            "literature_review": self.literature_review,
+            "literature_review_sha256": self.literature_review_sha256,
+            "warnings": list(self.warnings),
+            "resume_dimensions": list(self.resume_dimensions),
+        }
+
+    def to_json(self) -> str:
+        return _json_text(self.to_dict())
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> GenerateReviewResult:
+        from src.output import load_workspace_export
+
+        required = {
+            "schema_version",
+            "result_id",
+            "request",
+            "status",
+            "corpus_id",
+            "index_id",
+            "index_generation",
+            "analysis_requests",
+            "analysis_runs",
+            "dimension_outcomes",
+            "matrix_sha256",
+            "workspace_export_sha256",
+            "workspace_export",
+            "literature_review",
+            "literature_review_sha256",
+            "warnings",
+            "resume_dimensions",
+        }
+        _check_fields(value, required=required, name="GenerateReviewResult")
+        for name in ("request", "workspace_export"):
+            if not isinstance(value[name], Mapping):
+                raise ValueError(f"GenerateReviewResult.{name} must be an object")
+        for name in (
+            "analysis_requests",
+            "analysis_runs",
+            "dimension_outcomes",
+            "warnings",
+            "resume_dimensions",
+        ):
+            if not isinstance(value[name], list):
+                raise ValueError(f"GenerateReviewResult.{name} must be a list")
+        workspace_bytes = json.dumps(
+            value["workspace_export"],
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+        return cls(
+            schema_version=value["schema_version"],
+            result_id=value["result_id"],
+            request=GenerateReviewRequest.from_dict(value["request"]),
+            status=value["status"],
+            corpus_id=value["corpus_id"],
+            index_id=value["index_id"],
+            index_generation=value["index_generation"],
+            analysis_requests=tuple(
+                AnalysisRequest.from_dict(item) for item in value["analysis_requests"]
+            ),
+            analysis_runs=tuple(AnalysisRun.from_dict(item) for item in value["analysis_runs"]),
+            dimension_outcomes=tuple(
+                ReviewDimensionOutcome.from_dict(item) for item in value["dimension_outcomes"]
+            ),
+            matrix_sha256=value["matrix_sha256"],
+            workspace_export_sha256=value["workspace_export_sha256"],
+            workspace_export=load_workspace_export(workspace_bytes),
+            literature_review=value["literature_review"],
+            literature_review_sha256=value["literature_review_sha256"],
+            warnings=tuple(value["warnings"]),
+            resume_dimensions=tuple(value["resume_dimensions"]),
+        )
+
+    @classmethod
+    def from_json(cls, text: str) -> GenerateReviewResult:
         return cls.from_dict(_load_json_object(text))

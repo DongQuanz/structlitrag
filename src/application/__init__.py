@@ -45,15 +45,28 @@ from .index_manifest import (
 from .models import (
     ANALYSIS_RUN_SCHEMA_VERSION,
     CORPUS_MANIFEST_SCHEMA_VERSION,
+    GENERATE_REVIEW_REQUEST_SCHEMA_VERSION,
+    GENERATE_REVIEW_RESULT_SCHEMA_VERSION,
     IDENTITY_VERSION,
     WORKSPACE_SCHEMA_VERSION,
     AnalysisRequest,
     AnalysisRun,
     CorpusManifest,
+    GenerateReviewRequest,
+    GenerateReviewResult,
+    ReviewAnalysisPolicy,
+    ReviewDimensionOutcome,
+    ReviewIndexPolicy,
+    ReviewModelIdentity,
+    ReviewPromptHashes,
+    ReviewSourceMode,
+    ReviewStatus,
+    SelectedPaperIdentity,
     WorkspaceExport,
     canonical_json,
     canonical_records_digest,
     identity_digest,
+    review_status_for_outcomes,
 )
 from .progress import ProgressCallback, ProgressEvent, ProgressStage, ProgressState
 from .provenance import (
@@ -102,6 +115,16 @@ _INDEX_SERVICE_EXPORTS = {
     "build_or_load_index",
     "inspect_index",
 }
+_REVIEW_GENERATION_EXPORTS = {
+    "GenerateReviewProgressCallback",
+    "GenerateReviewProgressEvent",
+    "GenerateReviewProgressState",
+    "GenerateReviewStage",
+    "PreparedReviewSource",
+    "ReviewGenerationService",
+    "ReviewSourceAdapter",
+    "generate_review",
+}
 
 
 def __getattr__(name: str):
@@ -117,6 +140,10 @@ def __getattr__(name: str):
         from . import orchestrator
 
         return getattr(orchestrator, name)
+    if name in _REVIEW_GENERATION_EXPORTS:
+        from . import review_generation
+
+        return getattr(review_generation, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
@@ -180,21 +207,42 @@ __all__ = [
     "inspect_index",
     "ANALYSIS_RUN_SCHEMA_VERSION",
     "CORPUS_MANIFEST_SCHEMA_VERSION",
+    "GENERATE_REVIEW_REQUEST_SCHEMA_VERSION",
+    "GENERATE_REVIEW_RESULT_SCHEMA_VERSION",
     "IDENTITY_VERSION",
     "WORKSPACE_SCHEMA_VERSION",
     "AnalysisRequest",
     "AnalysisRun",
     "CorpusManifest",
+    "GenerateReviewRequest",
+    "GenerateReviewResult",
+    "ReviewAnalysisPolicy",
+    "ReviewDimensionOutcome",
+    "ReviewIndexPolicy",
+    "ReviewModelIdentity",
+    "ReviewPromptHashes",
+    "ReviewSourceMode",
+    "ReviewStatus",
+    "SelectedPaperIdentity",
     "WorkspaceExport",
     "canonical_json",
     "canonical_records_digest",
     "identity_digest",
+    "review_status_for_outcomes",
     "AnalysisWorkspace",
     "CompletedRerunAuthorization",
     "DuplicateAnalysisError",
     "analyze",
     "analyze_all",
     "run_dimension",
+    "GenerateReviewProgressCallback",
+    "GenerateReviewProgressEvent",
+    "GenerateReviewProgressState",
+    "GenerateReviewStage",
+    "PreparedReviewSource",
+    "ReviewGenerationService",
+    "ReviewSourceAdapter",
+    "generate_review",
     "ProgressCallback",
     "ProgressEvent",
     "ProgressStage",
