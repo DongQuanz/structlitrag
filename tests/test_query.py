@@ -12,15 +12,6 @@ def test_query_main_writes_sprint2_output_json(
     tmp_path: Path,
     capsys: Any,
 ) -> None:
-    chunks = [
-        {
-            "paper_id": "paper-1",
-            "title": "Patch Models",
-            "authors": "Smith",
-            "year": 2020,
-            "text": "chunk text",
-        }
-    ]
     paper_summaries = {
         "paper-1": {
             "summary": "Uses patch-based transformer modeling.",
@@ -38,6 +29,9 @@ def test_query_main_writes_sprint2_output_json(
         "fallback_reason": None,
         "warnings": [],
         "citations_validated": True,
+        "citation_registry": [
+            {"paper_id": "paper-1", "grounding_key": "Smith2020", "render_number": 1}
+        ],
         "validation_failures": [],
         "observed_word_count": 151,
         "observed_sentence_count": 4,
@@ -67,7 +61,40 @@ def test_query_main_writes_sprint2_output_json(
             },
         },
     }
-    retrieve_calls: list[dict[str, Any]] = []
+    service_result = {
+        "topic": "vision transformer",
+        "dimension": "Method",
+        "top_k": 5,
+        "n_papers": 1,
+        "provenance_status": "available",
+        "retrieval_snapshot": [
+            {
+                "retrieval_ref": "retrieval:0001:paper-1:0001",
+                "chunk_id": "paper-1:0001",
+                "paper_id": "paper-1",
+                "score": 0.9,
+                "text_ref": "chunk:paper-1:0001",
+                "char_offset": 12,
+            }
+        ],
+        "paper_summaries": paper_summaries,
+        "citation_registry": synthesis_outcome["citation_registry"],
+        "synthesis": synthesis,
+        "status": "success",
+        "generation_mode": "claude_sonnet",
+        "contract_compliant": True,
+        "fallback_reason": None,
+        "warnings": [],
+        "citations_validated": True,
+        "validation_failures": [],
+        "observed_word_count": 151,
+        "observed_sentence_count": 4,
+        "observed_citations": ["[Smith2020]"],
+        "unknown_citations": [],
+        "citation_validation_details": synthesis_outcome["citation_validation_details"],
+        "model_stages": synthesis_outcome["model_stages"],
+    }
+    service_calls: list[dict[str, Any]] = []
 
     monkeypatch.setattr(
         query,
@@ -86,26 +113,17 @@ def test_query_main_writes_sprint2_output_json(
         )(),
     )
 
-    def fake_retrieve(**kwargs: Any) -> list[dict[str, Any]]:
-        retrieve_calls.append(kwargs)
-        return chunks
+    def fake_run_dimension(**kwargs: Any) -> dict[str, Any]:
+        assert kwargs.pop("progress_callback") is query._print_progress
+        service_calls.append(kwargs)
+        return service_result
 
-    monkeypatch.setattr(query, "retrieve", fake_retrieve)
-    monkeypatch.setattr(
-        query,
-        "extract_per_paper",
-        lambda *_args, **_kwargs: paper_summaries,
-    )
-    monkeypatch.setattr(
-        query,
-        "synthesize_dimension",
-        lambda *_args, **_kwargs: synthesis_outcome,
-    )
+    monkeypatch.setattr(query, "run_dimension", fake_run_dimension)
 
     query.main()
 
     output = json.loads((tmp_path / "vision_transformer_Method.json").read_text(encoding="utf-8"))
-    assert retrieve_calls == [
+    assert service_calls == [
         {
             "topic": "vision transformer",
             "dimension": "Method",
@@ -114,27 +132,7 @@ def test_query_main_writes_sprint2_output_json(
             "top_k": 5,
         }
     ]
-    assert output == {
-        "topic": "vision transformer",
-        "dimension": "Method",
-        "top_k": 5,
-        "n_papers": 1,
-        "paper_summaries": paper_summaries,
-        "synthesis": synthesis,
-        "status": "success",
-        "generation_mode": "claude_sonnet",
-        "contract_compliant": True,
-        "fallback_reason": None,
-        "warnings": [],
-        "citations_validated": True,
-        "validation_failures": [],
-        "observed_word_count": 151,
-        "observed_sentence_count": 4,
-        "observed_citations": ["[Smith2020]"],
-        "unknown_citations": [],
-        "citation_validation_details": synthesis_outcome["citation_validation_details"],
-        "model_stages": synthesis_outcome["model_stages"],
-    }
+    assert output == service_result
     assert output["model_stages"]["synthesis"]["status"] == "success_after_repair"
     assert output["model_stages"]["synthesis"]["attempts"] == 2
     assert output["model_stages"]["synthesis"]["repair_attempted"] is True
@@ -167,6 +165,9 @@ def test_query_main_preserves_degraded_json_and_warns_on_stderr(
             "Claude synthesis was unavailable or failed validation; local fallback was returned."
         ],
         "citations_validated": False,
+        "citation_registry": [
+            {"paper_id": "paper-1", "grounding_key": "Smith2020", "render_number": 1}
+        ],
         "validation_failures": ["word_count_below_minimum"],
         "observed_word_count": 6,
         "observed_sentence_count": 1,
@@ -192,6 +193,39 @@ def test_query_main_preserves_degraded_json_and_warns_on_stderr(
             },
         },
     }
+    service_result = {
+        "topic": "vision transformer",
+        "dimension": "Method",
+        "top_k": 1,
+        "n_papers": 1,
+        "provenance_status": "available",
+        "retrieval_snapshot": [
+            {
+                "retrieval_ref": "retrieval:0001:paper-1:0001",
+                "chunk_id": "paper-1:0001",
+                "paper_id": "paper-1",
+                "score": 0.9,
+                "text_ref": "chunk:paper-1:0001",
+                "char_offset": None,
+            }
+        ],
+        "paper_summaries": paper_summaries,
+        "citation_registry": outcome["citation_registry"],
+        "synthesis": fallback_text,
+        "status": "degraded",
+        "generation_mode": "local_fallback",
+        "contract_compliant": False,
+        "fallback_reason": "synthesis_word_count_violation",
+        "warnings": outcome["warnings"],
+        "citations_validated": False,
+        "validation_failures": ["word_count_below_minimum"],
+        "observed_word_count": 6,
+        "observed_sentence_count": 1,
+        "observed_citations": ["[Smith2020]"],
+        "unknown_citations": [],
+        "citation_validation_details": outcome["citation_validation_details"],
+        "model_stages": outcome["model_stages"],
+    }
     monkeypatch.setattr(
         query,
         "parse_args",
@@ -208,21 +242,7 @@ def test_query_main_preserves_degraded_json_and_warns_on_stderr(
             },
         )(),
     )
-    monkeypatch.setattr(
-        query,
-        "retrieve",
-        lambda **_kwargs: [
-            {
-                "paper_id": "paper-1",
-                "title": "Patch Models",
-                "authors": "Smith",
-                "year": 2020,
-                "text": "chunk text",
-            }
-        ],
-    )
-    monkeypatch.setattr(query, "extract_per_paper", lambda *_args, **_kwargs: paper_summaries)
-    monkeypatch.setattr(query, "synthesize_dimension", lambda *_args, **_kwargs: outcome)
+    monkeypatch.setattr(query, "run_dimension", lambda **_kwargs: service_result)
 
     query.main()
 

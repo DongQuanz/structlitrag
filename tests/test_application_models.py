@@ -110,7 +110,7 @@ def _run(
         retrieval_policy_version="dimension-retrieval-v1",
         extraction_policy_version="haiku-extraction-v1",
         synthesis_policy_version="sonnet-synthesis-v1",
-        retrieval_snapshot=retrieval_snapshot or [],
+        retrieval_snapshot=retrieval_snapshot,
         usage={"input_tokens": 100, "output_tokens": 50},
         latency_ms=3000,
     )
@@ -193,6 +193,44 @@ def test_adapter_detaches_the_nested_sprint2_result() -> None:
 
     assert "new_additive_field" not in run.sprint2_result
     assert run.sprint2_result["paper_summaries"]["1809.04281v3"]["summary"] != "changed"
+
+
+def test_legacy_result_exposes_unavailable_provenance_without_fabricated_links() -> None:
+    run = _run(_load_fixture("success"))
+
+    evidence_records = run.evidence_records()
+
+    assert set(evidence_records) == {"1809.04281v3", "2002.00741v1"}
+    assert all(record["provenance_status"] == "unavailable" for record in evidence_records.values())
+    assert all(record["source_chunk_ids"] == [] for record in evidence_records.values())
+    assert all(record["retrieval_refs"] == [] for record in evidence_records.values())
+
+
+def test_adapter_captures_embedded_snapshot_and_resolves_current_evidence() -> None:
+    result = _load_fixture("success")
+    result["retrieval_snapshot"] = [
+        {
+            "retrieval_ref": "retrieval:0001:1809.04281v3:0001",
+            "chunk_id": "1809.04281v3:0001",
+            "paper_id": "1809.04281v3",
+            "score": 0.91,
+            "text_ref": "chunk:1809.04281v3:0001",
+            "char_offset": 120,
+        }
+    ]
+    result["paper_summaries"]["1809.04281v3"].update(
+        {
+            "paper_id": "1809.04281v3",
+            "provenance_status": "available",
+            "source_chunk_ids": ["1809.04281v3:0001"],
+            "retrieval_refs": ["retrieval:0001:1809.04281v3:0001"],
+        }
+    )
+
+    run = _run(result)
+
+    assert list(run.retrieval_snapshot) == result["retrieval_snapshot"]
+    assert run.evidence_records()["1809.04281v3"]["source_chunk_ids"] == ["1809.04281v3:0001"]
 
 
 def test_analysis_request_is_immutable_and_normalizes_topic() -> None:

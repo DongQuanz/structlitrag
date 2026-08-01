@@ -14,6 +14,8 @@ from typing import Any
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
+from src.dimensions import CANONICAL_DIMENSIONS
+
 try:
     from src.retrieval.indexer import MODEL_NAME, load_index
 except ModuleNotFoundError:
@@ -23,18 +25,24 @@ except ModuleNotFoundError:
 
 logger = logging.getLogger(__name__)
 
-DIMENSION_QUERIES: dict[str, str] = {
-    "Problem": "{topic}: research problem, challenge, motivation, gap in literature",
-    "Method": "{topic}: proposed method, model architecture, algorithm, approach",
-    "Dataset": "{topic}: dataset, benchmark, evaluation data, corpus, experimental setup",
-    "Results": (
-        "{topic}: experimental results, quantitative performance metrics, accuracy, "
-        "SOTA benchmark comparison, ablation study, improvement, outperforms baseline"
-    ),
-    "Limitations": "{topic}: limitations, future work, weaknesses, drawbacks, scope",
-}
+DIMENSION_QUERIES: dict[str, str] = dict(
+    zip(
+        CANONICAL_DIMENSIONS,
+        (
+            "{topic}: research problem, challenge, motivation, gap in literature",
+            "{topic}: proposed method, model architecture, algorithm, approach",
+            "{topic}: dataset, benchmark, evaluation data, corpus, experimental setup",
+            (
+                "{topic}: experimental results, quantitative performance metrics, accuracy, "
+                "SOTA benchmark comparison, ablation study, improvement, outperforms baseline"
+            ),
+            "{topic}: limitations, future work, weaknesses, drawbacks, scope",
+        ),
+        strict=True,
+    )
+)
 
-VALID_DIMENSIONS = list(DIMENSION_QUERIES.keys())
+VALID_DIMENSIONS = list(CANONICAL_DIMENSIONS)
 MAX_CHUNKS_PER_PAPER = 2
 DEFAULT_SEARCH_K = 50
 

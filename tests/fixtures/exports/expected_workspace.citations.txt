@@ -1,0 +1,36 @@
+StructLitRAG Citation Registry
+Citation format version: 1
+Canonical source: validated JSON WorkspaceExport; citation and BibTeX outputs are deterministic derived views.
+Limit: registry membership and render numbers do not establish claim support, confidence, publication validity, or entailment.
+
+[1]
+Paper ID: 1809.04281v3
+Grounding key: Smith2018
+Render number: 1
+BibTeX key: bib-smith-2018-synthetic
+Title: Synthetic Attention Study
+Authors: A. Smith
+Year: 2018
+Source: arxiv
+Source version: v3
+Acquisition URL: https://arxiv.org/abs/1809.04281v3
+License when known: Unavailable
+Rights status: review-required
+Registry observation: REGISTERED IN ANALYSIS
+Metadata diagnostics: Complete for bounded fields
+
+[2]
+Paper ID: 2002.00741v1
+Grounding key: Lee2020
+Render number: 2
+BibTeX key: bib-lee-2020-synthetic
+Title: Synthetic Temporal Study
+Authors: B. Lee
+Year: 2020
+Source: Unavailable
+Source version: v1
+Acquisition URL: Unavailable
+License when known: Unavailable
+Rights status: Unavailable
+Registry observation: REGISTERED IN ANALYSIS
+Metadata diagnostics: source unavailable; acquisition URL unavailable

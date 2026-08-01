@@ -4,8 +4,11 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+import anthropic
+import httpx
 import pytest
 
+from src.application.errors import ClientConfigurationError
 from src.synthesis import synthesizer
 
 
@@ -51,7 +54,9 @@ class _QueuedClient:
 
 class _FailingMessages:
     def create(self, **_kwargs: Any) -> Any:
-        raise OSError("network unavailable")
+        raise anthropic.APIConnectionError(
+            request=httpx.Request("POST", "https://api.anthropic.test/v1/messages")
+        )
 
 
 class _FailingClient:
@@ -226,6 +231,48 @@ def test_extract_per_paper_retains_na_summaries(monkeypatch: Any) -> None:
     assert result["paper-1"]["generation_mode"] == "claude_haiku"
     assert result["paper-1"]["fallback_reason"] is None
     assert result["paper-1"]["evidence_status"] == "unavailable"
+    assert result["paper-1"]["provenance_status"] == "unavailable"
+    assert result["paper-1"]["source_chunk_ids"] == []
+    assert result["paper-1"]["retrieval_refs"] == []
+
+
+def test_extract_per_paper_attaches_exact_retrieval_sources(monkeypatch: Any) -> None:
+    fake_client = _FakeClient("Uses explicit self-attention evidence.")
+    monkeypatch.setattr(synthesizer, "_make_client", lambda: fake_client)
+    chunks = [
+        {
+            "chunk_id": "paper-1:0001",
+            "paper_id": "paper-1",
+            "title": "Grounded Paper",
+            "authors": ["Jane Smith"],
+            "year": 2020,
+            "text": "First retrieved excerpt.",
+            "score": 0.9,
+            "char_offset": 10,
+        },
+        {
+            "chunk_id": "paper-1:0002",
+            "paper_id": "paper-1",
+            "title": "Grounded Paper",
+            "authors": ["Jane Smith"],
+            "year": 2020,
+            "text": "Second retrieved excerpt.",
+            "score": 0.8,
+            "char_offset": 40,
+        },
+    ]
+
+    result = synthesizer.extract_per_paper(chunks, dimension="Method")
+
+    assert result["paper-1"]["paper_id"] == "paper-1"
+    assert result["paper-1"]["provenance_status"] == "available"
+    assert result["paper-1"]["source_chunk_ids"] == ["paper-1:0001", "paper-1:0002"]
+    assert result["paper-1"]["retrieval_refs"] == [
+        "retrieval:0001:paper-1:0001",
+        "retrieval:0002:paper-1:0002",
+    ]
+    assert result["paper-1"]["grounding_key"] == "Smith2020"
+    assert result["paper-1"]["citation_render_number"] == 1
 
 
 @pytest.mark.parametrize(
@@ -281,7 +328,9 @@ def test_extract_per_paper_falls_back_when_client_creation_fails(monkeypatch: An
     monkeypatch.setattr(
         synthesizer,
         "_make_client",
-        lambda: (_ for _ in ()).throw(EnvironmentError("ANTHROPIC_API_KEY not set.")),
+        lambda: (_ for _ in ()).throw(
+            ClientConfigurationError("Anthropic API key is not configured")
+        ),
     )
 
     result = synthesizer.extract_per_paper(
@@ -303,7 +352,7 @@ def test_extract_per_paper_falls_back_when_client_creation_fails(monkeypatch: An
     assert result["paper-1"]["extraction_status"] == "degraded"
     assert result["paper-1"]["generation_mode"] == "local_fallback"
     assert result["paper-1"]["fallback_reason"] == "extraction_failure"
-    assert result["paper-1"]["error_type"] == "OSError"
+    assert result["paper-1"]["error_type"] == "ClientConfigurationError"
 
 
 def test_extract_per_paper_falls_back_when_message_creation_fails(monkeypatch: Any) -> None:
@@ -327,7 +376,7 @@ def test_extract_per_paper_falls_back_when_message_creation_fails(monkeypatch: A
     assert result["paper-1"]["extraction_status"] == "degraded"
     assert result["paper-1"]["generation_mode"] == "local_fallback"
     assert result["paper-1"]["fallback_reason"] == "extraction_failure"
-    assert result["paper-1"]["error_type"] == "OSError"
+    assert result["paper-1"]["error_type"] == "APIConnectionError"
 
 
 def test_synthesize_dimension_calls_sonnet_with_sprint2_prompt(monkeypatch: Any) -> None:
@@ -402,6 +451,44 @@ def test_synthesize_dimension_calls_sonnet_with_sprint2_prompt(monkeypatch: Any)
     assert "Do not include headings, bullets, numbered lists, Markdown" in prompt
     assert "unsupported claims, or padding" in prompt
     assert "Sentence 1 must describe PersAM" not in prompt
+
+
+def test_synthesize_dimension_uses_registry_keys_for_author_year_collisions(
+    monkeypatch: Any,
+) -> None:
+    collision_synthesis = _VALID_SYNTHESIS.replace("[Smith2020]", "[Smith2020a]").replace(
+        "[Lee2021]",
+        "[Smith2020b]",
+    )
+    fake_client = _FakeClient(collision_synthesis)
+    monkeypatch.setattr(synthesizer, "_make_client", lambda: fake_client)
+    summaries = _paper_summaries()
+    summaries["paper-2"]["authors"] = "Smith, Kai"
+    summaries["paper-2"]["year"] = 2020
+
+    result = synthesizer.synthesize_dimension(
+        summaries,
+        dimension="Method",
+        topic="vision transformer",
+    )
+
+    prompt = fake_client.messages.calls[0]["messages"][0]["content"]
+    assert result["status"] == "success"
+    assert result["unknown_citations"] == []
+    assert result["citation_registry"] == [
+        {
+            "paper_id": "paper-1",
+            "grounding_key": "Smith2020a",
+            "render_number": 1,
+        },
+        {
+            "paper_id": "paper-2",
+            "grounding_key": "Smith2020b",
+            "render_number": 2,
+        },
+    ]
+    assert "Allowed citation keys:\n- [Smith2020a]\n- [Smith2020b]" in prompt
+    assert "[Smith2020]" not in prompt
 
 
 def test_synthesize_dimension_normalizes_harmless_code_fence(monkeypatch: Any) -> None:
@@ -514,7 +601,7 @@ def test_synthesize_dimension_falls_back_when_message_creation_fails(monkeypatch
     assert result["generation_mode"] == "local_fallback"
     assert result["fallback_reason"] == "synthesis_api_error"
     assert result["contract_compliant"] is False
-    assert result["model_stages"]["synthesis"]["error_type"] == "OSError"
+    assert result["model_stages"]["synthesis"]["error_type"] == "APIConnectionError"
     assert result["validation_failures"] == []
     assert result["observed_word_count"] == 0
     assert "network unavailable" not in json.dumps(result)

@@ -5,6 +5,7 @@ Unit tests for pdf_downloader.py.
 Uses unittest.mock to mock requests.get — DOES NOT actually download during tests.
 """
 
+import logging
 import os
 import sys
 import tempfile
@@ -86,6 +87,21 @@ def test_skip_if_already_cached():
         mock_get.assert_not_called()
         assert results[0]["local_pdf_path"] == str(pdf_path.resolve())
         assert Path(results[0]["local_pdf_path"]).is_absolute()
+
+
+def test_cache_operations_do_not_log_absolute_cache_paths(caplog):
+    """Runtime API paths remain available to callers but stay out of log text."""
+    caplog.set_level(logging.DEBUG)
+    with tempfile.TemporaryDirectory() as cache_dir:
+        paper_id = SAMPLE_PAPERS[0]["id"]
+        pdf_path = Path(cache_dir) / f"{paper_id}.pdf"
+        pdf_path.write_bytes(_make_valid_pdf_content(20))
+
+        with patch("src.ingestion.pdf_downloader.requests.get") as mock_get:
+            download_pdfs([SAMPLE_PAPERS[0]], cache_dir=cache_dir)
+
+        mock_get.assert_not_called()
+        assert cache_dir not in caplog.text
 
 
 # ─────────────────────────────────────────────────────────────
