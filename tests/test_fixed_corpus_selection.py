@@ -180,6 +180,20 @@ def _file_snapshot(root: Path) -> dict[str, tuple[str, int]]:
     }
 
 
+def _tree_snapshot(root: Path) -> dict[str, tuple[str, str | None, int | None]]:
+    snapshot: dict[str, tuple[str, str | None, int | None]] = {}
+    for path in sorted(root.rglob("*")):
+        relative = str(path.relative_to(root))
+        if path.is_dir():
+            snapshot[relative] = ("directory", None, None)
+        elif path.is_file():
+            value = path.read_bytes()
+            snapshot[relative] = ("file", hashlib.sha256(value).hexdigest(), len(value))
+        else:
+            snapshot[relative] = ("other", None, None)
+    return snapshot
+
+
 def _index_policy(*, model: str = "offline-index-fixture") -> ReviewIndexPolicy:
     return ReviewIndexPolicy.create(
         provider="deterministic-offline-fixture",
@@ -493,6 +507,120 @@ def test_original_corpus_directory_cannot_be_used_as_derived_workspace(tmp_path:
             workspace_root=source.manifest_path.parent,
         )
     assert _file_snapshot(source.manifest_path.parent) == before
+
+
+@pytest.mark.parametrize(
+    "relative_workspace",
+    (
+        Path("derived-selections"),
+        Path("private/runtime/derived-selections"),
+    ),
+    ids=("immediate-descendant", "deeper-descendant"),
+)
+def test_workspace_nested_below_original_corpus_fails_before_any_creation_or_mutation(
+    tmp_path: Path,
+    relative_workspace: Path,
+) -> None:
+    source = _source_fixture(tmp_path)
+    source_root = source.manifest_path.parent
+    workspace_root = source_root / relative_workspace
+    manifest_bytes = source.manifest_path.read_bytes()
+    chunks_bytes = source.chunks_path.read_bytes()
+    files_before = _file_snapshot(source_root)
+    tree_before = _tree_snapshot(source_root)
+
+    with pytest.raises(FixedCorpusIntegrityError, match="must not be .*inside"):
+        prepare_selected_subcorpus(
+            manifest_path=source.manifest_path,
+            chunks_path=source.chunks_path,
+            selected_papers=(_identity("paper-alpha"), _identity("paper-beta")),
+            workspace_root=workspace_root,
+        )
+
+    assert not workspace_root.exists()
+    assert not (source_root / relative_workspace.parts[0]).exists()
+    for runtime_directory in ("corpora", "staging", "indexes"):
+        assert not tuple(source_root.rglob(runtime_directory))
+    assert source.manifest_path.read_bytes() == manifest_bytes
+    assert source.chunks_path.read_bytes() == chunks_bytes
+    assert _file_snapshot(source_root) == files_before
+    assert _tree_snapshot(source_root) == tree_before
+
+
+@pytest.mark.parametrize("artifact_parent", ("manifest", "chunks"))
+def test_workspace_nested_under_either_distinct_source_parent_fails_closed(
+    tmp_path: Path,
+    artifact_parent: str,
+) -> None:
+    source = _source_fixture(tmp_path)
+    chunks_root = tmp_path / "chunk-artifacts"
+    chunks_root.mkdir()
+    separate_chunks_path = chunks_root / "chunks.json"
+    source.chunks_path.replace(separate_chunks_path)
+    source = _SourceFixture(
+        source.manifest_path,
+        separate_chunks_path,
+        source.manifest,
+        source.chunks,
+    )
+    source_parents = (source.manifest_path.parent, source.chunks_path.parent)
+    target_parent = source_parents[0 if artifact_parent == "manifest" else 1]
+    workspace_root = target_parent / "private/runtime/derived-selections"
+    trees_before = {parent: _tree_snapshot(parent) for parent in source_parents}
+
+    with pytest.raises(FixedCorpusIntegrityError, match="must not be .*inside"):
+        prepare_selected_subcorpus(
+            manifest_path=source.manifest_path,
+            chunks_path=source.chunks_path,
+            selected_papers=(_identity("paper-alpha"), _identity("paper-beta")),
+            workspace_root=workspace_root,
+        )
+
+    assert source.manifest_path.parent != source.chunks_path.parent
+    assert not workspace_root.exists()
+    assert not (target_parent / "private").exists()
+    assert {parent: _tree_snapshot(parent) for parent in source_parents} == trees_before
+
+
+def test_resolved_workspace_path_cannot_disguise_original_corpus_descendant(
+    tmp_path: Path,
+) -> None:
+    source = _source_fixture(tmp_path)
+    source_root = source.manifest_path.parent
+    source_alias = tmp_path / "original-corpus-alias"
+    source_alias.symlink_to(source_root, target_is_directory=True)
+    tree_before = _tree_snapshot(source_root)
+
+    with pytest.raises(FixedCorpusIntegrityError, match="must not be .*inside"):
+        prepare_selected_subcorpus(
+            manifest_path=source.manifest_path,
+            chunks_path=source.chunks_path,
+            selected_papers=(_identity("paper-alpha"), _identity("paper-beta")),
+            workspace_root=source_alias / "derived-selections",
+        )
+
+    assert not (source_root / "derived-selections").exists()
+    assert _tree_snapshot(source_root) == tree_before
+
+
+def test_workspace_sibling_to_original_corpus_remains_valid(tmp_path: Path) -> None:
+    source = _source_fixture(tmp_path)
+    source_root = source.manifest_path.parent
+    workspace_root = tmp_path / "derived-selections"
+    source_before = _tree_snapshot(source_root)
+
+    prepared = prepare_selected_subcorpus(
+        manifest_path=source.manifest_path,
+        chunks_path=source.chunks_path,
+        selected_papers=(_identity("paper-alpha"), _identity("paper-beta")),
+        workspace_root=workspace_root,
+    )
+
+    assert workspace_root.parent == source_root.parent
+    assert not workspace_root.resolve().is_relative_to(source_root.resolve())
+    assert prepared.workspace_dir.is_dir()
+    assert prepared.workspace_dir.is_relative_to(workspace_root)
+    assert _tree_snapshot(source_root) == source_before
 
 
 def test_nonportable_source_configuration_cannot_enter_derived_manifest(tmp_path: Path) -> None:

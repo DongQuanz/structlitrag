@@ -822,9 +822,12 @@ def prepare_selected_subcorpus(
         Path(manifest_path).resolve().parent,
         Path(chunks_path).resolve().parent,
     }
-    if root in source_parents:
+    if any(
+        root == source_parent or root.is_relative_to(source_parent)
+        for source_parent in source_parents
+    ):
         raise FixedCorpusIntegrityError(
-            "derived workspace root must not be an original corpus artifact directory"
+            "derived workspace root must not be an original corpus artifact directory or inside one"
         )
     return persist_selected_subcorpus(selected, workspace_root)
 
