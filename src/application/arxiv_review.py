@@ -26,6 +26,7 @@ from .discovery import (
     SearchStatus,
     canonical_arxiv_id,
 )
+from .index_manifest import IndexBuildConfig, compute_index_id
 from .models import (
     AnalysisRun,
     GenerateReviewRequest,
@@ -203,6 +204,16 @@ def _manifest_identities(prepared: PreparedCorpus) -> tuple[SelectedPaperIdentit
     return tuple(sorted(identities, key=lambda paper: (paper.paper_id, paper.source_version)))
 
 
+def _compatible_analysis_runs(
+    runs: Sequence[AnalysisRun],
+    *,
+    corpus_id: str,
+    index_id: str,
+) -> tuple[AnalysisRun, ...]:
+    """Select compatible retained runs without mutating or deduplicating history."""
+    return tuple(run for run in runs if run.corpus_id == corpus_id and run.index_id == index_id)
+
+
 class ArxivReviewSourceAdapter:
     """Prepare exactly one retained arXiv selection for the unified review service."""
 
@@ -333,6 +344,25 @@ class ArxivReviewSourceAdapter:
         chunk_ids = {str(chunk.get("paper_id")) for chunk in prepared.chunks}
         if chunk_ids != requested_ids:
             raise _safe_preparation_failure(result)
+        index_policy = request.index_policy
+        index_config = IndexBuildConfig(
+            provider=index_policy.provider,
+            model=index_policy.model,
+            revision=index_policy.revision,
+            dimension=index_policy.dimension,
+            normalized=index_policy.normalized,
+            index_type=index_policy.index_type,
+            metadata_schema_version=index_policy.metadata_schema_version,
+        )
+        expected_index_id = compute_index_id(
+            corpus_id=prepared.manifest.corpus_id,
+            config=index_config,
+        )
+        compatible_runs = _compatible_analysis_runs(
+            self._analysis_runs,
+            corpus_id=prepared.manifest.corpus_id,
+            index_id=expected_index_id,
+        )
         return PreparedReviewSource(
             source_mode=ReviewSourceMode.ARXIV,
             selected_papers=request.selected_papers,
@@ -340,7 +370,7 @@ class ArxivReviewSourceAdapter:
             chunks=prepared.chunks,
             chunks_path=prepared.workspace_dir / "chunks.json",
             index_root=self.workspace_root / "indexes" / prepared.manifest.corpus_id,
-            existing_analysis_runs=self.existing_analysis_runs,
+            existing_analysis_runs=compatible_runs,
             persist_analysis_run=self._persist_analysis_run,
             embedder=self.embedder,
             index_created_at=self.index_created_at,

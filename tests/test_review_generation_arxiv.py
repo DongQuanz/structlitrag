@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from collections.abc import Callable, Sequence
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -37,7 +38,7 @@ from src.application.discovery import (
     SearchStatus,
     search_literature,
 )
-from src.application.index_manifest import IndexBuildConfig, IndexManifest
+from src.application.index_manifest import IndexBuildConfig, IndexManifest, compute_index_id
 from src.application.index_service import IndexHandle, IndexLifecycleState, IndexLifecycleStatus
 from src.application.models import (
     AnalysisRun,
@@ -65,6 +66,11 @@ LEGACY_PAPER = "hep-th/9901001v3"
 SOFTWARE_COMMIT = "610891a2d3b08e37d9c7ed69691b1abf6f9538cd"
 MODEL = ReviewModelIdentity("offline-fixture-model", "fixture-v1")
 PROMPTS = ReviewPromptHashes("d" * 64, "e" * 64, "f" * 64)
+PAPER_DETAILS = {
+    PAPER_ONE: ("Synthetic Attention Study", ["A. Smith"], 2018, "Smith2018"),
+    PAPER_TWO: ("Synthetic Temporal Study", ["B. Lee"], 2020, "Lee2020"),
+    PAPER_THREE: ("Synthetic Retrieval Study", ["C. Jones"], 2023, "Jones2023"),
+}
 
 
 @pytest.fixture(autouse=True)
@@ -75,15 +81,11 @@ def _clear_runtime_authority() -> None:
 
 
 def _metadata(paper_id: str, year: int, *, title: str | None = None) -> dict[str, Any]:
-    fixture_titles = {
-        PAPER_ONE: "Synthetic Attention Study",
-        PAPER_TWO: "Synthetic Temporal Study",
-    }
-    fixture_authors = {PAPER_ONE: ["A. Smith"], PAPER_TWO: ["B. Lee"]}
+    details = PAPER_DETAILS.get(paper_id)
     return {
         "id": paper_id,
-        "title": title or fixture_titles.get(paper_id, f"Study {paper_id}"),
-        "authors": fixture_authors.get(paper_id, [f"Author {paper_id}"]),
+        "title": title or (details[0] if details else f"Study {paper_id}"),
+        "authors": details[1] if details else [f"Author {paper_id}"],
         "year": year,
         "abstract": "Deterministic metadata for offline arXiv review preparation.",
         "categories": ["cs.IR"],
@@ -153,6 +155,18 @@ def _index_policy(*, model: str = "offline-arxiv-index") -> ReviewIndexPolicy:
     )
 
 
+def _index_config(policy: ReviewIndexPolicy) -> IndexBuildConfig:
+    return IndexBuildConfig(
+        provider=policy.provider,
+        model=policy.model,
+        revision=policy.revision,
+        dimension=policy.dimension,
+        normalized=policy.normalized,
+        index_type=policy.index_type,
+        metadata_schema_version=policy.metadata_schema_version,
+    )
+
+
 def _analysis_policy(*, top_k: int = 2) -> ReviewAnalysisPolicy:
     return ReviewAnalysisPolicy.create(
         software_commit=SOFTWARE_COMMIT,
@@ -174,6 +188,7 @@ def _request(
     *,
     source_mode: ReviewSourceMode | str = ReviewSourceMode.ARXIV,
     dimensions: tuple[str, ...] | None = ("Method",),
+    index_policy: ReviewIndexPolicy | None = None,
 ) -> GenerateReviewRequest:
     registry = {paper.paper_id: paper for paper in result.papers}
     return GenerateReviewRequest.create(
@@ -187,7 +202,7 @@ def _request(
             for paper_id in selected
         ),
         dimensions=dimensions,
-        index_policy=_index_policy(),
+        index_policy=index_policy or _index_policy(),
         analysis_policy=_analysis_policy(),
     )
 
@@ -266,6 +281,8 @@ def _adapter(
     downloader: Any = None,
     parser: Any = None,
     chunker: Any = None,
+    existing_analysis_runs: Sequence[AnalysisRun] = (),
+    persist_analysis_run: Callable[[AnalysisRun], None] | None = None,
 ) -> ArxivReviewSourceAdapter:
     return ArxivReviewSourceAdapter(
         result,
@@ -282,54 +299,68 @@ def _adapter(
         downloader=downloader or _OfflineDownloader(),
         parser=parser or _Parser(),
         chunker=chunker or _chunker,
+        existing_analysis_runs=existing_analysis_runs,
+        persist_analysis_run=persist_analysis_run,
         created_at="2026-08-01T12:00:00Z",
         index_created_at="2026-08-01T12:01:00Z",
     )
 
 
-def _analysis_result(dimension: str) -> dict[str, Any]:
+def _analysis_result(
+    dimension: str,
+    paper_ids: tuple[str, ...] = (PAPER_ONE, PAPER_TWO),
+) -> dict[str, Any]:
     result = json.loads(SUCCESS_FIXTURE.read_text(encoding="utf-8"))
-    result.update({"topic": TOPIC, "dimension": dimension, "top_k": 2})
-    result["paper_summaries"][PAPER_ONE].update(
-        {
-            "paper_id": PAPER_ONE,
-            "provenance_status": "available",
-            "grounding_key": "Smith2018",
-            "source_chunk_ids": [f"{PAPER_ONE}:0001"],
-            "retrieval_refs": [f"retrieval:0001:{PAPER_ONE}:0001"],
-        }
+    result.update({"topic": TOPIC, "dimension": dimension, "top_k": 2, "n_papers": 2})
+    templates = result["paper_summaries"]
+    summaries: dict[str, Any] = {}
+    retrieval_snapshot: list[dict[str, Any]] = []
+    citation_registry: list[dict[str, Any]] = []
+    grounding_keys: list[str] = []
+    for position, paper_id in enumerate(paper_ids, start=1):
+        title, authors, year, grounding_key = PAPER_DETAILS[paper_id]
+        summary = deepcopy(templates.get(paper_id, templates[PAPER_TWO]))
+        retrieval_ref = f"retrieval:{position:04d}:{paper_id}:0001"
+        summary.update(
+            {
+                "paper_id": paper_id,
+                "title": title,
+                "authors": ", ".join(authors),
+                "year": year,
+                "provenance_status": "available",
+                "grounding_key": grounding_key,
+                "source_chunk_ids": [f"{paper_id}:0001"],
+                "retrieval_refs": [retrieval_ref],
+            }
+        )
+        summaries[paper_id] = summary
+        retrieval_snapshot.append(
+            {
+                "retrieval_ref": retrieval_ref,
+                "chunk_id": f"{paper_id}:0001",
+                "paper_id": paper_id,
+                "score": 1.0 - position / 10,
+                "text_ref": f"chunk:{paper_id}:0001",
+                "char_offset": 0,
+            }
+        )
+        citation_registry.append(
+            {
+                "paper_id": paper_id,
+                "grounding_key": grounding_key,
+                "render_number": position,
+            }
+        )
+        grounding_keys.append(grounding_key)
+    result["paper_summaries"] = summaries
+    result["synthesis"] = (
+        "Both synthetic records report explicit attention mechanisms "
+        + " ".join(f"[{key}]" for key in grounding_keys)
+        + "."
     )
-    result["paper_summaries"][PAPER_TWO].update(
-        {
-            "paper_id": PAPER_TWO,
-            "provenance_status": "available",
-            "grounding_key": "Lee2020",
-            "source_chunk_ids": [f"{PAPER_TWO}:0001"],
-            "retrieval_refs": [f"retrieval:0002:{PAPER_TWO}:0001"],
-        }
-    )
-    result["retrieval_snapshot"] = [
-        {
-            "retrieval_ref": f"retrieval:0001:{PAPER_ONE}:0001",
-            "chunk_id": f"{PAPER_ONE}:0001",
-            "paper_id": PAPER_ONE,
-            "score": 0.9,
-            "text_ref": f"chunk:{PAPER_ONE}:0001",
-            "char_offset": 0,
-        },
-        {
-            "retrieval_ref": f"retrieval:0002:{PAPER_TWO}:0001",
-            "chunk_id": f"{PAPER_TWO}:0001",
-            "paper_id": PAPER_TWO,
-            "score": 0.8,
-            "text_ref": f"chunk:{PAPER_TWO}:0001",
-            "char_offset": 0,
-        },
-    ]
-    result["citation_registry"] = [
-        {"paper_id": PAPER_ONE, "grounding_key": "Smith2018", "render_number": 1},
-        {"paper_id": PAPER_TWO, "grounding_key": "Lee2020", "render_number": 2},
-    ]
+    result["observed_citations"] = [f"[{key}]" for key in grounding_keys]
+    result["retrieval_snapshot"] = retrieval_snapshot
+    result["citation_registry"] = citation_registry
     return result
 
 
@@ -337,12 +368,18 @@ class _Operations:
     def __init__(self) -> None:
         self.index_calls: list[dict[str, Any]] = []
         self.analysis_calls: list[str] = []
+        self.analysis_requests: list[tuple[str, str, str]] = []
+        self.corpus_paper_ids: dict[str, tuple[str, ...]] = {}
         self.run_count = 0
 
     def build_index(self, **kwargs: Any) -> IndexHandle:
         self.index_calls.append(kwargs)
+        corpus = kwargs["corpus_manifest"]
+        self.corpus_paper_ids[corpus.corpus_id] = tuple(
+            str(paper["paper_id"]) for paper in corpus.papers
+        )
         manifest = IndexManifest.create(
-            corpus=kwargs["corpus_manifest"],
+            corpus=corpus,
             config=kwargs["config"],
             created_at="2026-08-01T12:01:00Z",
             chunk_count=len(kwargs["chunks"]),
@@ -365,6 +402,7 @@ class _Operations:
     def analyze(self, request: Any, workspace: Any, client: Any, **kwargs: Any) -> AnalysisRun:
         del client, kwargs
         self.analysis_calls.append(request.dimension)
+        self.analysis_requests.append((request.corpus_id, request.index_id, request.dimension))
         logical_key = AnalysisRun.compute_logical_run_key(
             request_id=request.request_id,
             software_commit=workspace.software_commit,
@@ -378,7 +416,10 @@ class _Operations:
             self.run_count += 1
             timestamp = f"2026-08-01T12:02:{self.run_count:02d}Z"
             run = AnalysisRun.from_sprint2_result(
-                _analysis_result(request.dimension),
+                _analysis_result(
+                    request.dimension,
+                    self.corpus_paper_ids[request.corpus_id],
+                ),
                 corpus_id=request.corpus_id,
                 index_id=request.index_id,
                 software_commit=workspace.software_commit,
@@ -956,6 +997,173 @@ def test_compatible_completed_analysis_run_is_reused(tmp_path: Path) -> None:
     assert second.dimension_outcomes[0].reused is True
 
 
+def test_external_persistence_callback_keeps_new_run_available_for_reuse(tmp_path: Path) -> None:
+    result = _search_result()
+    externally_persisted: list[AnalysisRun] = []
+    adapter = _adapter(
+        result,
+        tmp_path,
+        persist_analysis_run=externally_persisted.append,
+    )
+    service, _, operations = _service(adapter)
+    request = _request(result)
+
+    first = service.generate(request, client=object())
+    second = service.generate(request, client=object())
+
+    assert externally_persisted == list(first.analysis_runs)
+    assert adapter.existing_analysis_runs == first.analysis_runs
+    assert second.analysis_runs == first.analysis_runs
+    assert second.dimension_outcomes[0].reused is True
+    assert operations.analysis_calls == ["Method"]
+
+
+def test_selection_changes_scope_retained_runs_and_switching_back_reuses(
+    tmp_path: Path,
+) -> None:
+    result = _search_result()
+    adapter = _adapter(result, tmp_path)
+    service, _, operations = _service(adapter)
+    request_a = _request(result, (PAPER_ONE, PAPER_TWO))
+    request_b = _request(result, (PAPER_ONE, PAPER_THREE))
+
+    first_a = service.generate(request_a, client=object())
+    first_b = service.generate(request_b, client=object())
+    second_a = service.generate(request_a, client=object())
+
+    run_a = first_a.analysis_runs[0]
+    run_b = first_b.analysis_runs[0]
+    assert operations.analysis_calls == ["Method", "Method"]
+    assert run_a.corpus_id != run_b.corpus_id
+    assert first_b.dimension_outcomes[0].reused is False
+    assert second_a.dimension_outcomes[0].reused is True
+    assert second_a.analysis_runs == (run_a,)
+    assert adapter.existing_analysis_runs == (run_a, run_b)
+    assert adapter.prepare(request_a).existing_analysis_runs == (run_a,)
+    assert adapter.prepare(request_b).existing_analysis_runs == (run_b,)
+
+
+def test_index_policy_changes_scope_retained_runs_and_switching_back_reuses(
+    tmp_path: Path,
+) -> None:
+    result = _search_result()
+    adapter = _adapter(result, tmp_path)
+    service, _, operations = _service(adapter)
+    policy_a = _index_policy(model="offline-arxiv-index-a")
+    policy_b = _index_policy(model="offline-arxiv-index-b")
+    request_a = _request(result, index_policy=policy_a)
+    request_b = _request(result, index_policy=policy_b)
+
+    first_a = service.generate(request_a, client=object())
+    first_b = service.generate(request_b, client=object())
+    second_a = service.generate(request_a, client=object())
+
+    run_a = first_a.analysis_runs[0]
+    run_b = first_b.analysis_runs[0]
+    assert operations.analysis_calls == ["Method", "Method"]
+    assert run_a.corpus_id == run_b.corpus_id
+    assert run_a.index_id != run_b.index_id
+    assert first_b.dimension_outcomes[0].reused is False
+    assert second_a.dimension_outcomes[0].reused is True
+    assert second_a.analysis_runs == (run_a,)
+    assert adapter.existing_analysis_runs == (run_a, run_b)
+    assert adapter.prepare(request_a).existing_analysis_runs == (run_a,)
+    assert adapter.prepare(request_b).existing_analysis_runs == (run_b,)
+
+
+def test_mixed_external_runs_are_scoped_without_mutation(tmp_path: Path) -> None:
+    result = _search_result()
+    source = _adapter(result, tmp_path / "source")
+    service, _, _ = _service(source)
+    request_a = _request(result, (PAPER_ONE, PAPER_TWO))
+    request_b = _request(result, (PAPER_ONE, PAPER_THREE))
+    other_policy = _request(
+        result,
+        (PAPER_ONE, PAPER_TWO),
+        index_policy=_index_policy(model="other-index-policy"),
+    )
+    matching = service.generate(request_a, client=object()).analysis_runs[0]
+    other_corpus = service.generate(request_b, client=object()).analysis_runs[0]
+    other_index = service.generate(other_policy, client=object()).analysis_runs[0]
+    external = [other_corpus, matching, other_index]
+    original = tuple(external)
+
+    adapter = _adapter(
+        result,
+        tmp_path / "scoped",
+        existing_analysis_runs=external,
+    )
+    prepared = adapter.prepare(request_a)
+
+    assert prepared.existing_analysis_runs == (matching,)
+    assert tuple(external) == original
+    assert adapter.existing_analysis_runs == original
+
+
+def test_duplicate_compatible_run_ids_remain_strictly_rejected(tmp_path: Path) -> None:
+    result = _search_result()
+    request = _request(result)
+    source = _adapter(result, tmp_path / "source")
+    source_service, _, _ = _service(source)
+    run = source_service.generate(request, client=object()).analysis_runs[0]
+    adapter = _adapter(
+        result,
+        tmp_path / "duplicate",
+        existing_analysis_runs=(run, run),
+    )
+    service, _, operations = _service(adapter)
+
+    with pytest.raises(ValueError, match="duplicate run IDs"):
+        service.generate(request, client=object())
+
+    assert adapter.prepare(request).existing_analysis_runs == (run, run)
+    assert operations.analysis_calls == []
+
+
+def test_failed_preparation_preserves_prior_compatible_reuse(tmp_path: Path) -> None:
+    result = _search_result()
+    downloader = _OfflineDownloader()
+    adapter = _adapter(result, tmp_path, downloader=downloader)
+    service, _, operations = _service(adapter)
+    request_a = _request(result, (PAPER_ONE, PAPER_TWO))
+    failing_request = _request(result, (PAPER_ONE, PAPER_THREE))
+    first = service.generate(request_a, client=object())
+    retained_before_failure = adapter.existing_analysis_runs
+    downloader.fail_ids.add(PAPER_THREE)
+
+    with pytest.raises(ArxivReviewError, match="unavailable"):
+        service.generate(failing_request, client=object())
+
+    second = service.generate(request_a, client=object())
+    assert adapter.existing_analysis_runs == retained_before_failure
+    assert adapter.existing_analysis_runs == first.analysis_runs
+    assert operations.analysis_calls == ["Method"]
+    assert second.analysis_runs == first.analysis_runs
+    assert second.dimension_outcomes[0].reused is True
+
+
+def test_expected_index_identity_is_pure_and_matches_manifest_lifecycle(tmp_path: Path) -> None:
+    result = _search_result()
+    request = _request(result)
+    adapter = _adapter(result, tmp_path)
+    prepared = adapter.prepare(request)
+    config = _index_config(request.index_policy)
+    expected = compute_index_id(
+        corpus_id=prepared.corpus_manifest.corpus_id,
+        config=config,
+    )
+    operations = _Operations()
+    handle = operations.build_index(
+        corpus_manifest=prepared.corpus_manifest,
+        chunks=list(prepared.chunks),
+        config=config,
+    )
+
+    assert expected == handle.manifest.index_id
+    assert adapter.prepare(request).existing_analysis_runs == ()
+    assert operations.analysis_calls == []
+
+
 def test_unselected_search_result_cannot_leak_into_any_result_surface(tmp_path: Path) -> None:
     result = _search_result()
     adapter = _adapter(result, tmp_path)
@@ -1036,8 +1244,9 @@ from pathlib import Path
 from app.components.workspace import new_workspace_state
 from app.runtime_cache import cache_topic_resource, clear_topic_resource_cache
 from app.topic_workflow import build_arxiv_review_request, retained_topic_search, select_papers
-from src.application.arxiv_review import ArxivReviewSourceAdapter
+from src.application.arxiv_review import ArxivReviewSourceAdapter, _compatible_analysis_runs
 from src.application.discovery import LiteratureSearchRequest, search_literature
+from src.application.index_manifest import IndexBuildConfig, compute_index_id
 from src.application.models import (ReviewAnalysisPolicy, ReviewIndexPolicy,
     ReviewModelIdentity, ReviewPromptHashes)
 
@@ -1088,6 +1297,10 @@ analysis = ReviewAnalysisPolicy.create(software_commit='610891a', top_k=2, searc
 assert retained_topic_search(workspace) is result
 generated = build_arxiv_review_request(workspace, index_policy=index, analysis_policy=analysis)
 adapter = ArxivReviewSourceAdapter(result, workspace_root=Path('never-used'))
+config = IndexBuildConfig(provider='offline', model='offline', revision='v1', dimension=4,
+    normalized=True, index_type='IndexFlatIP', metadata_schema_version=1)
+assert len(compute_index_id(corpus_id='a'*64, config=config)) == 64
+assert _compatible_analysis_runs((), corpus_id='a'*64, index_id='b'*64) == ()
 assert generated.source_mode.value == 'arxiv'
 assert adapter.last_plan is None and adapter.last_preparation_result is None
 """
