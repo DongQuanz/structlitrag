@@ -22,6 +22,8 @@ from app.simple_review import (
     clear_simple_review_runtime,
     drop_simple_review_runtime,
     generate_review,
+    initialize_simple_review_state,
+    new_simple_review_state,
     progress_label,
     resolve_arxiv_search,
     resolve_fixed_catalog,
@@ -687,8 +689,6 @@ def test_progress_mapping_exposes_only_four_public_labels() -> None:
 
 
 def test_guided_state_rejects_runtime_handles_and_paths() -> None:
-    from app.simple_review import new_simple_review_state
-
     state = new_simple_review_state()
     state["result_ref"] = {"service": object()}
     with pytest.raises((TypeError, ValueError), match="runtime|sensitive|forbidden"):
@@ -702,6 +702,162 @@ def test_guided_state_rejects_runtime_handles_and_paths() -> None:
     }
     with pytest.raises(ValueError, match="absolute path|safe"):
         validate_simple_review_state(state)
+
+
+def test_guided_state_rejects_posix_path_in_result_reference() -> None:
+    for unsafe_path in (
+        "/home/user/private/result.json",
+        "/tmp/workspace/chunks.json",
+    ):
+        state = new_simple_review_state()
+        state["result_ref"] = {"result_id": unsafe_path}
+
+        with pytest.raises(ValueError, match="unsafe local path.*result_id"):
+            validate_simple_review_state(state)
+
+
+@pytest.mark.parametrize(
+    "unsafe_path",
+    (r"C:\Users\private\catalog.json", "C:/Users/private/catalog.json"),
+)
+def test_guided_state_rejects_windows_path_in_fixed_catalog(unsafe_path: str) -> None:
+    state = new_simple_review_state()
+    state["fixed_catalog"] = {"catalog_id": unsafe_path, "papers": []}
+
+    with pytest.raises(ValueError, match="unsafe local path.*catalog_id"):
+        validate_simple_review_state(state)
+
+
+@pytest.mark.parametrize(
+    "unsafe_path",
+    (r"\\server\share\search.json", "//server/share/search.json"),
+)
+def test_guided_state_rejects_unc_path_in_retained_search(unsafe_path: str) -> None:
+    state = new_simple_review_state()
+    state["search"] = {"papers": [{"extensions": {"source_ref": unsafe_path}}]}
+
+    with pytest.raises(ValueError, match="unsafe local path.*source_ref"):
+        validate_simple_review_state(state)
+
+
+@pytest.mark.parametrize(
+    "unsafe_uri",
+    ("file:///home/user/private/paper.pdf", "file://C:/Users/private/paper.pdf"),
+)
+def test_guided_state_rejects_file_uri_in_paper_metadata(unsafe_uri: str) -> None:
+    state = new_simple_review_state()
+    state["fixed_catalog"] = {"papers": [{"source_uri": unsafe_uri}]}
+
+    with pytest.raises(ValueError, match="unsafe local path.*source_uri"):
+        validate_simple_review_state(state)
+
+
+def test_guided_state_rejects_path_in_deep_mapping_and_list() -> None:
+    state = new_simple_review_state()
+    state["search"] = {
+        "papers": [
+            {
+                "extensions": {
+                    "debug": [{"artifact_ref": "safe-id"}, {"artifact_ref": "/tmp/private.json"}]
+                }
+            }
+        ]
+    }
+
+    with pytest.raises(ValueError, match=r"unsafe local path.*debug\[1\]\.artifact_ref"):
+        validate_simple_review_state(state)
+
+
+def test_guided_state_accepts_urls_identifiers_and_portable_strings() -> None:
+    digest = "a" * 64
+    state = new_simple_review_state()
+    state["topic"] = "ordinary review topics"
+    state["selected_paper_ids"] = ["1809.04281v3", "hep-th/9901001v3"]
+    state["fixed_catalog"] = {
+        "catalog_id": digest,
+        "papers": [
+            {
+                "title": "A paper title",
+                "authors": ["A. Author"],
+                "source_version": "1809.04281v3",
+                "abstract_url": "https://arxiv.org/abs/1809.04281v3",
+                "pdf_url": "https://arxiv.org/pdf/1809.04281v3.pdf",
+            },
+            {
+                "title": "Another paper title",
+                "authors": ["B. Author"],
+                "source_version": "hep-th/9901001v3",
+            },
+        ],
+    }
+    state["search"] = {
+        "request_id": "portable-request-id",
+        "source_version": "canonical-source-version",
+    }
+    state["result_ref"] = {
+        "result_id": "portable-result-id",
+        "request_id": "portable-request-id",
+        "digest": digest,
+    }
+    state["notice"] = {
+        "level": "info",
+        "code": "safe_status",
+        "message": "Safe status messages remain portable.",
+    }
+
+    validate_simple_review_state(state)
+
+
+@pytest.mark.parametrize(
+    "forbidden_key",
+    ("service", "client", "handle", "chunks", "provider_payload"),
+)
+def test_guided_state_retains_forbidden_key_rejection(forbidden_key: str) -> None:
+    state = new_simple_review_state()
+    state["result_ref"] = {forbidden_key: "portable-looking-value"}
+
+    with pytest.raises(ValueError, match="runtime or sensitive key is forbidden"):
+        validate_simple_review_state(state)
+
+
+def test_guided_state_retains_runtime_object_rejection_under_permitted_key() -> None:
+    state = new_simple_review_state()
+    state["result_ref"] = {"runtime_value": object()}
+
+    with pytest.raises(TypeError, match="runtime value is forbidden"):
+        validate_simple_review_state(state)
+
+
+def test_unsafe_preexisting_state_resets_without_operations_or_disclosure(
+    tmp_path: Path,
+) -> None:
+    fixture = _guided_fixture(tmp_path)
+    unsafe_path = "/home/user/private/result.json"
+    unsafe_state = new_simple_review_state()
+    unsafe_state["result_ref"] = {
+        "result_id": "portable-result-id",
+        "metadata": {"private_ref": unsafe_path},
+    }
+
+    direct_session: dict[str, Any] = {SIMPLE_REVIEW_SESSION_KEY: unsafe_state}
+    initialized = initialize_simple_review_state(direct_session)
+    validate_simple_review_state(initialized)
+    assert initialized == new_simple_review_state()
+    assert unsafe_path not in json.dumps(direct_session, sort_keys=True)
+    assert initialized["notice"] is None
+
+    set_simple_review_services_for_testing(fixture.services)
+    app = AppTest.from_file(str(APP_PATH), default_timeout=20)
+    app.session_state[SIMPLE_REVIEW_SESSION_KEY] = unsafe_state
+    app.run()
+
+    assert not app.exception, [item.value for item in app.exception]
+    recovered = app.session_state[SIMPLE_REVIEW_SESSION_KEY]
+    validate_simple_review_state(recovered)
+    assert unsafe_path not in json.dumps(recovered, sort_keys=True)
+    assert unsafe_path not in _rendered_text(app)
+    assert fixture.calls["search"] == 0
+    assert fixture.calls["generation"] == 0
 
 
 def test_cold_fresh_process_and_passive_controls_hit_no_operation_tripwire() -> None:
@@ -756,7 +912,20 @@ client_policy.build_anthropic_client = reject
 client_policy.call_messages = reject
 client_policy.resolve_client = reject
 
-app = AppTest.from_file({str(APP_PATH)!r}, default_timeout=10).run()
+unsafe_path = "/home/user/private/result.json"
+app = AppTest.from_file({str(APP_PATH)!r}, default_timeout=10)
+app.session_state[{SIMPLE_REVIEW_SESSION_KEY!r}] = {{
+    "schema_version": 1,
+    "source_mode": "fixed_local",
+    "topic": "",
+    "fixed_catalog": None,
+    "search": None,
+    "selected_paper_ids": [],
+    "dimensions": ["Problem", "Method", "Dataset", "Results", "Limitations"],
+    "result_ref": {{"result_id": "portable-id", "metadata": {{"ref": unsafe_path}}}},
+    "notice": None,
+}}
+app.run()
 assert not app.exception, [item.value for item in app.exception]
 app.run()
 assert not app.exception, [item.value for item in app.exception]
@@ -767,6 +936,7 @@ app.run()
 assert not app.exception, [item.value for item in app.exception]
 state = app.session_state[{SIMPLE_REVIEW_SESSION_KEY!r}]
 json.dumps(state, ensure_ascii=False, sort_keys=True)
+assert unsafe_path not in json.dumps(state, ensure_ascii=False, sort_keys=True)
 assert state["search"] is None
 assert state["result_ref"] is None
 assert not app.tabs and not app.expander and not app.sidebar.children

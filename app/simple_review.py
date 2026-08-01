@@ -137,7 +137,13 @@ def new_simple_review_state() -> dict[str, Any]:
 
 
 def _walk_portable(value: Any, location: str = "$") -> None:
-    if value is None or isinstance(value, bool | int | str):
+    if value is None or isinstance(value, bool | int):
+        return
+    if isinstance(value, str):
+        from app.readiness import is_path_safe_text
+
+        if not is_path_safe_text(value):
+            raise ValueError(f"portable state contains an unsafe local path at {location}")
         return
     if isinstance(value, float):
         raise ValueError(f"floating-point session value is forbidden at {location}")
