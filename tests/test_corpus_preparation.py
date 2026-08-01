@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -49,6 +50,14 @@ def _write_pdf(path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"%PDF-1.7\n" + b"x" * (10 * 1024))
     return path
+
+
+def _artifact_snapshot(path: Path) -> dict[str, tuple[str, int]]:
+    return {
+        item.name: (hashlib.sha256(item.read_bytes()).hexdigest(), item.stat().st_mtime_ns)
+        for item in sorted(path.iterdir())
+        if item.is_file()
+    }
 
 
 def _downloader(
@@ -333,6 +342,7 @@ def test_exact_finalized_corpus_is_reused_without_repeating_pipeline(tmp_path: P
     def forbidden(*_):
         raise AssertionError("pipeline must not run for exact finalized reuse")
 
+    progress: list[tuple[str, PaperPreparationState]] = []
     second = execute_corpus_plan(
         plan,
         confirmed_plan_id=plan.plan_id,
@@ -340,13 +350,209 @@ def test_exact_finalized_corpus_is_reused_without_repeating_pipeline(tmp_path: P
         downloader=forbidden,
         parser=forbidden,
         chunker=forbidden,
+        progress_callback=lambda paper_id, state: progress.append((paper_id, state)),
         created_at="2026-07-31T02:00:00Z",
     )
 
     assert second.status is CorpusPreparationStatus.REUSED
+    assert second.plan_id == plan.plan_id
     assert second.prepared_corpus is not None
     assert first.prepared_corpus is not None
     assert second.prepared_corpus.manifest.corpus_id == first.prepared_corpus.manifest.corpus_id
+    assert progress == [
+        (paper_id, state)
+        for paper_id in plan.selected_paper_ids
+        for state in (
+            PaperPreparationState.SELECTED,
+            PaperPreparationState.CACHED,
+            PaperPreparationState.CHUNKED,
+        )
+    ]
+
+
+def test_download_then_cache_plan_reuses_identical_finalized_corpus(tmp_path: Path) -> None:
+    selected = ("2501.00001v1", "2501.00002v2")
+    first_plan = _plan(selected, cache_available={paper_id: False for paper_id in selected})
+    assert all(
+        action is ExpectedAcquisitionAction.DOWNLOAD for _, action in first_plan.expected_actions
+    )
+    first = execute_corpus_plan(
+        first_plan,
+        confirmed_plan_id=first_plan.plan_id,
+        workspace_root=tmp_path,
+        downloader=_downloader,
+        parser=_parser,
+        chunker=_chunker,
+        created_at="2026-07-31T01:00:00Z",
+    )
+    assert first.status is CorpusPreparationStatus.READY
+    assert first.prepared_corpus is not None
+    historical_plan_id = first.prepared_corpus.manifest.extensions["preparation_plan_id"]
+    before = _artifact_snapshot(first.prepared_corpus.workspace_dir)
+
+    assert all(
+        corpus_preparation._pdf_valid(tmp_path / "pdf-cache" / f"{paper_id}.pdf")
+        for paper_id in selected
+    )
+    second_plan = _plan(selected, cache_available={paper_id: True for paper_id in selected})
+    assert all(
+        action is ExpectedAcquisitionAction.CACHE_REUSE
+        for _, action in second_plan.expected_actions
+    )
+    assert second_plan.plan_id != first_plan.plan_id
+    calls = {"downloader": 0, "parser": 0, "chunker": 0}
+
+    def forbidden(boundary):
+        def invoke(*_args):
+            calls[boundary] += 1
+            raise AssertionError(f"{boundary} must not run for validated corpus reuse")
+
+        return invoke
+
+    progress: list[tuple[str, PaperPreparationState]] = []
+    second = execute_corpus_plan(
+        second_plan,
+        confirmed_plan_id=second_plan.plan_id,
+        workspace_root=tmp_path,
+        downloader=forbidden("downloader"),
+        parser=forbidden("parser"),
+        chunker=forbidden("chunker"),
+        progress_callback=lambda paper_id, state: progress.append((paper_id, state)),
+        created_at="2026-07-31T02:00:00Z",
+    )
+
+    assert second.status is CorpusPreparationStatus.REUSED
+    assert second.plan_id == second_plan.plan_id
+    assert second.prepared_corpus is not None
+    assert second.prepared_corpus.manifest.corpus_id == first.prepared_corpus.manifest.corpus_id
+    assert second.prepared_corpus.manifest.extensions["preparation_plan_id"] == historical_plan_id
+    assert historical_plan_id == first_plan.plan_id
+    assert calls == {"downloader": 0, "parser": 0, "chunker": 0}
+    assert progress == [
+        (paper_id, state)
+        for paper_id in selected
+        for state in (
+            PaperPreparationState.SELECTED,
+            PaperPreparationState.CACHED,
+            PaperPreparationState.CHUNKED,
+        )
+    ]
+    assert _artifact_snapshot(first.prepared_corpus.workspace_dir) == before
+
+
+def test_active_workspace_change_reuses_same_normative_corpus(tmp_path: Path) -> None:
+    selected = ("2501.00001v1", "2501.00002v2")
+    first_plan = _plan(selected)
+    first = execute_corpus_plan(
+        first_plan,
+        confirmed_plan_id=first_plan.plan_id,
+        workspace_root=tmp_path,
+        downloader=_downloader,
+        parser=_parser,
+        chunker=_chunker,
+    )
+    assert first.prepared_corpus is not None
+    changed_context_plan = _plan(
+        selected,
+        cache_available={paper_id: True for paper_id in selected},
+        active_corpus_id="a" * 64,
+        active_index_id="b" * 64,
+    )
+    assert changed_context_plan.plan_id != first_plan.plan_id
+    progress: list[tuple[str, PaperPreparationState]] = []
+
+    def forbidden(*_args):
+        raise AssertionError("the preparation pipeline must not run for validated reuse")
+
+    reused = execute_corpus_plan(
+        changed_context_plan,
+        confirmed_plan_id=changed_context_plan.plan_id,
+        workspace_root=tmp_path,
+        downloader=forbidden,
+        parser=forbidden,
+        chunker=forbidden,
+        progress_callback=lambda paper_id, state: progress.append((paper_id, state)),
+    )
+
+    assert reused.status is CorpusPreparationStatus.REUSED
+    assert reused.plan_id == changed_context_plan.plan_id
+    assert reused.prepared_corpus is not None
+    assert reused.prepared_corpus.manifest.corpus_id == first.prepared_corpus.manifest.corpus_id
+    assert [state for _, state in progress] == [
+        state
+        for _paper_id in selected
+        for state in (
+            PaperPreparationState.SELECTED,
+            PaperPreparationState.CACHED,
+            PaperPreparationState.CHUNKED,
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    "corruption",
+    [
+        "malformed_manifest",
+        "missing_manifest",
+        "invalid_chunks",
+        "missing_chunks",
+        "stored_content_hash_mismatch",
+        "manifest_corpus_id_mismatch",
+    ],
+)
+def test_corrupted_finalized_corpus_fails_closed_without_overwrite(
+    tmp_path: Path,
+    corruption: str,
+) -> None:
+    plan = _plan()
+    first = execute_corpus_plan(
+        plan,
+        confirmed_plan_id=plan.plan_id,
+        workspace_root=tmp_path,
+        downloader=_downloader,
+        parser=_parser,
+        chunker=_chunker,
+    )
+    assert first.prepared_corpus is not None
+    final_path = first.prepared_corpus.workspace_dir
+    manifest_path = final_path / "manifest.json"
+    chunks_path = final_path / "chunks.json"
+    if corruption == "malformed_manifest":
+        manifest_path.write_text("{\n", encoding="utf-8")
+    elif corruption == "missing_manifest":
+        manifest_path.unlink()
+    elif corruption == "invalid_chunks":
+        chunks = json.loads(chunks_path.read_text(encoding="utf-8"))
+        chunks[0]["text"] = "corrupted finalized chunk"
+        chunks_path.write_text(json.dumps(chunks), encoding="utf-8")
+    elif corruption == "missing_chunks":
+        chunks_path.unlink()
+    else:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if corruption == "stored_content_hash_mismatch":
+            manifest["papers"][0]["content_sha256"] = "0" * 64
+        else:
+            manifest["corpus_id"] = "f" * 64
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    before = _artifact_snapshot(final_path)
+    active_marker = tmp_path / "active-corpus.json"
+    active_marker.write_text('{"corpus_id":"existing"}\n', encoding="utf-8")
+
+    failed = execute_corpus_plan(
+        plan,
+        confirmed_plan_id=plan.plan_id,
+        workspace_root=tmp_path,
+        downloader=_downloader,
+        parser=_parser,
+        chunker=_chunker,
+    )
+
+    assert failed.status is CorpusPreparationStatus.FAILED
+    assert failed.error_code == "finalized_corpus_invalid"
+    assert failed.prepared_corpus is None
+    assert _artifact_snapshot(final_path) == before
+    assert active_marker.read_text(encoding="utf-8") == '{"corpus_id":"existing"}\n'
+    assert not any((tmp_path / "staging").iterdir())
 
 
 def test_changed_selection_changes_plan_and_corpus_identity(tmp_path: Path) -> None:

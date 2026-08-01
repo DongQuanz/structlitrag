@@ -60,6 +60,14 @@ class CorpusPreparationStatus(str, Enum):
     FAILED = "failed"
 
 
+class _CorpusIdentityCollision(ValueError):
+    """A finalized path is occupied by a different normative corpus."""
+
+
+class _FinalizedCorpusInvalid(ValueError):
+    """A finalized path exists but its accepted artifacts do not validate."""
+
+
 DownloadBoundary: TypeAlias = Callable[
     [LiteraturePaper, Path, ExpectedAcquisitionAction], "DownloadArtifact | Path | str | None"
 ]
@@ -528,7 +536,7 @@ def _safe_cleanup(staging: Path, staging_root: Path) -> None:
     shutil.rmtree(resolved)
 
 
-def _load_finalized(path: Path, *, plan_id: str | None = None) -> PreparedCorpus:
+def _load_finalized(path: Path) -> PreparedCorpus:
     if path.is_symlink() or not path.is_dir():
         raise ValueError("finalized corpus workspace is invalid")
     manifest = load_corpus_manifest(path / MANIFEST_FILE)
@@ -538,21 +546,138 @@ def _load_finalized(path: Path, *, plan_id: str | None = None) -> PreparedCorpus
     validate_corpus_manifest(manifest, chunks_value)
     if path.name != manifest.corpus_id:
         raise ValueError("finalized workspace name does not match corpus identity")
-    if plan_id is not None and manifest.extensions.get("preparation_plan_id") != plan_id:
-        raise ValueError("finalized workspace does not match the preparation plan")
     return PreparedCorpus(manifest=manifest, chunks=tuple(chunks_value), workspace_dir=path)
 
 
-def _find_reusable(corpora_root: Path, plan_id: str) -> PreparedCorpus | None:
+def _manifest_matches_plan(
+    prepared: PreparedCorpus,
+    plan: CorpusPreparationPlan,
+    *,
+    require_all_selected: bool,
+) -> bool:
+    manifest = prepared.manifest
+    expected_parser = {
+        "implementation_version": plan.config.parser_implementation_version,
+        "config": dict(plan.config.parser_config),
+    }
+    expected_chunking = {
+        "implementation_version": plan.config.chunker_implementation_version,
+        "tokenizer_id": plan.config.tokenizer_id,
+        "chunk_size": plan.config.chunk_size,
+        "overlap": plan.config.overlap,
+    }
+    if manifest.parser != expected_parser or manifest.chunking != expected_chunking:
+        return False
+
+    selected = {paper.paper_id: paper for paper in plan.selected_papers}
+    manifested = {str(paper["paper_id"]): paper for paper in manifest.papers}
+    if not set(manifested).issubset(selected):
+        return False
+    if require_all_selected and set(manifested) != set(selected):
+        return False
+    return all(
+        paper["source"] == "arxiv" and paper["source_version"] == selected[paper_id].source_version
+        for paper_id, paper in manifested.items()
+    )
+
+
+def _cached_candidate_corpus_id(
+    prepared: PreparedCorpus,
+    plan: CorpusPreparationPlan,
+    cache_root: Path,
+) -> str | None:
+    if not _manifest_matches_plan(prepared, plan, require_all_selected=True):
+        return None
+    manifested = {str(paper["paper_id"]): paper for paper in prepared.manifest.papers}
+    identity_papers: list[dict[str, JSONValue]] = []
+    for paper in plan.selected_papers:
+        cache_path = cache_root / f"{paper.paper_id}.pdf"
+        if not _pdf_valid(cache_path):
+            return None
+        digest = _sha256_file(cache_path)
+        manifest_paper = manifested[paper.paper_id]
+        if manifest_paper["content_sha256"] != digest:
+            return None
+        local_digest = manifest_paper["pdf_sha256_when_local"]
+        if local_digest is not None and local_digest != digest:
+            return None
+        identity_papers.append(
+            {
+                "paper_id": paper.paper_id,
+                "source_version": paper.source_version,
+                "content_sha256": digest,
+            }
+        )
+    return identity_digest(
+        {
+            "identity_type": "corpus",
+            "identity_version": IDENTITY_VERSION,
+            "papers": sorted(identity_papers, key=lambda item: str(item["paper_id"])),
+            "parser": prepared.manifest.parser,
+            "chunking": prepared.manifest.chunking,
+            "chunks_digest": prepared.manifest.chunks_digest,
+        }
+    )
+
+
+def _find_reusable(
+    corpora_root: Path,
+    cache_root: Path,
+    plan: CorpusPreparationPlan,
+) -> PreparedCorpus | None:
     if not corpora_root.exists():
         return None
     for child in sorted(corpora_root.iterdir(), key=lambda item: item.name):
         try:
-            prepared = _load_finalized(child, plan_id=plan_id)
+            prepared = _load_finalized(child)
         except (OSError, TypeError, ValueError, json.JSONDecodeError):
             continue
-        return prepared
+        if not _manifest_matches_plan(prepared, plan, require_all_selected=False):
+            continue
+        if prepared.manifest.extensions.get("preparation_plan_id") == plan.plan_id:
+            return prepared
+        candidate_corpus_id = _cached_candidate_corpus_id(prepared, plan, cache_root)
+        if candidate_corpus_id == prepared.manifest.corpus_id:
+            return prepared
     return None
+
+
+def _reuse_result(
+    plan: CorpusPreparationPlan,
+    prepared: PreparedCorpus,
+    progress_callback: PreparationProgress | None,
+    *,
+    message: str,
+) -> CorpusPreparationResult:
+    manifested_ids = {str(paper["paper_id"]) for paper in prepared.manifest.papers}
+    records: list[PaperPreparationRecord] = []
+    for paper in plan.selected_papers:
+        if paper.paper_id not in manifested_ids:
+            continue
+        states = (
+            PaperPreparationState.SELECTED,
+            PaperPreparationState.CACHED,
+            PaperPreparationState.CHUNKED,
+        )
+        for state in states:
+            _emit(progress_callback, paper.paper_id, state)
+        records.append(
+            PaperPreparationRecord(
+                paper_id=paper.paper_id,
+                states=states,
+                chunk_count=sum(
+                    1 for chunk in prepared.chunks if chunk["paper_id"] == paper.paper_id
+                ),
+            )
+        )
+    return CorpusPreparationResult(
+        schema_version=CORPUS_PREPARATION_SCHEMA_VERSION,
+        plan_id=plan.plan_id,
+        status=CorpusPreparationStatus.REUSED,
+        paper_records=tuple(records),
+        prepared_corpus=prepared,
+        message=message,
+    )
 
 
 def _failure_record(
@@ -596,30 +721,13 @@ def execute_corpus_plan(
     corpora_root.mkdir(exist_ok=True)
     staging_root.mkdir(exist_ok=True)
 
-    reusable = _find_reusable(corpora_root, plan.plan_id)
+    reusable = _find_reusable(corpora_root, cache_root, plan)
     if reusable is not None:
-        records = tuple(
-            PaperPreparationRecord(
-                paper_id=paper.paper_id,
-                states=(
-                    PaperPreparationState.SELECTED,
-                    PaperPreparationState.CACHED,
-                    PaperPreparationState.CHUNKED,
-                ),
-                chunk_count=sum(
-                    1 for chunk in reusable.chunks if chunk["paper_id"] == paper.paper_id
-                ),
-            )
-            for paper in plan.selected_papers
-            if any(chunk["paper_id"] == paper.paper_id for chunk in reusable.chunks)
-        )
-        return CorpusPreparationResult(
-            schema_version=CORPUS_PREPARATION_SCHEMA_VERSION,
-            plan_id=plan.plan_id,
-            status=CorpusPreparationStatus.REUSED,
-            paper_records=records,
-            prepared_corpus=reusable,
-            message="The exact finalized corpus was reused.",
+        return _reuse_result(
+            plan,
+            reusable,
+            progress_callback,
+            message="A validated identical finalized corpus was reused.",
         )
 
     staging = Path(tempfile.mkdtemp(dir=staging_root, prefix=f".prepare-{plan.plan_id[:12]}-"))
@@ -810,7 +918,12 @@ def execute_corpus_plan(
         staged = _load_finalized_for_staging(staging, manifest.corpus_id, plan.plan_id)
         final_path = corpora_root / manifest.corpus_id
         if final_path.exists():
-            existing = _load_finalized(final_path, plan_id=plan.plan_id)
+            try:
+                existing = _load_finalized(final_path)
+            except Exception as exc:
+                raise _FinalizedCorpusInvalid from exc
+            if existing.manifest.corpus_id != staged.manifest.corpus_id:
+                raise _CorpusIdentityCollision
             return CorpusPreparationResult(
                 schema_version=CORPUS_PREPARATION_SCHEMA_VERSION,
                 plan_id=plan.plan_id,
@@ -832,6 +945,24 @@ def execute_corpus_plan(
             paper_records=tuple(records),
             prepared_corpus=finalized,
             message="The selected corpus was validated and finalized.",
+        )
+    except _CorpusIdentityCollision:
+        return CorpusPreparationResult(
+            schema_version=CORPUS_PREPARATION_SCHEMA_VERSION,
+            plan_id=plan.plan_id,
+            status=CorpusPreparationStatus.FAILED,
+            paper_records=tuple(records),
+            error_code="corpus_identity_collision",
+            message="The finalized corpus path contains a different normative corpus.",
+        )
+    except _FinalizedCorpusInvalid:
+        return CorpusPreparationResult(
+            schema_version=CORPUS_PREPARATION_SCHEMA_VERSION,
+            plan_id=plan.plan_id,
+            status=CorpusPreparationStatus.FAILED,
+            paper_records=tuple(records),
+            error_code="finalized_corpus_invalid",
+            message="The finalized corpus path failed validation and was left unchanged.",
         )
     except Exception:
         return CorpusPreparationResult(
