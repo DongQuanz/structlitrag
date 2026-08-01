@@ -552,9 +552,11 @@ def _load_finalized(path: Path) -> PreparedCorpus:
 def _manifest_matches_plan(
     prepared: PreparedCorpus,
     plan: CorpusPreparationPlan,
+    cache_root: Path,
     *,
     require_all_selected: bool,
 ) -> bool:
+    """Check every current normative input available before processing."""
     manifest = prepared.manifest
     expected_parser = {
         "implementation_version": plan.config.parser_implementation_version,
@@ -566,7 +568,12 @@ def _manifest_matches_plan(
         "chunk_size": plan.config.chunk_size,
         "overlap": plan.config.overlap,
     }
-    if manifest.parser != expected_parser or manifest.chunking != expected_chunking:
+    if (
+        manifest.schema_version != CorpusManifest.SCHEMA_VERSION
+        or manifest.parser != expected_parser
+        or manifest.chunking != expected_chunking
+        or manifest.extensions.get("redistribution_policy") != plan.config.redistribution_policy
+    ):
         return False
 
     selected = {paper.paper_id: paper for paper in plan.selected_papers}
@@ -575,49 +582,32 @@ def _manifest_matches_plan(
         return False
     if require_all_selected and set(manifested) != set(selected):
         return False
-    return all(
-        paper["source"] == "arxiv" and paper["source_version"] == selected[paper_id].source_version
-        for paper_id, paper in manifested.items()
-    )
 
-
-def _cached_candidate_corpus_id(
-    prepared: PreparedCorpus,
-    plan: CorpusPreparationPlan,
-    cache_root: Path,
-) -> str | None:
-    if not _manifest_matches_plan(prepared, plan, require_all_selected=True):
-        return None
-    manifested = {str(paper["paper_id"]): paper for paper in prepared.manifest.papers}
-    identity_papers: list[dict[str, JSONValue]] = []
-    for paper in plan.selected_papers:
-        cache_path = cache_root / f"{paper.paper_id}.pdf"
-        if not _pdf_valid(cache_path):
-            return None
-        digest = _sha256_file(cache_path)
-        manifest_paper = manifested[paper.paper_id]
-        if manifest_paper["content_sha256"] != digest:
-            return None
-        local_digest = manifest_paper["pdf_sha256_when_local"]
-        if local_digest is not None and local_digest != digest:
-            return None
-        identity_papers.append(
-            {
-                "paper_id": paper.paper_id,
-                "source_version": paper.source_version,
-                "content_sha256": digest,
-            }
-        )
-    return identity_digest(
-        {
-            "identity_type": "corpus",
-            "identity_version": IDENTITY_VERSION,
-            "papers": sorted(identity_papers, key=lambda item: str(item["paper_id"])),
-            "parser": prepared.manifest.parser,
-            "chunking": prepared.manifest.chunking,
-            "chunks_digest": prepared.manifest.chunks_digest,
+    for paper_id, manifest_paper in manifested.items():
+        selected_paper = selected[paper_id]
+        expected_metadata = {
+            "paper_id": selected_paper.paper_id,
+            "source": "arxiv",
+            "source_version": selected_paper.source_version,
+            "title": selected_paper.title,
+            "authors": list(selected_paper.authors),
+            "year": selected_paper.year,
+            "acquisition_url": selected_paper.source_url,
+            "license_when_known": None,
+            "rights_status": "review-required",
         }
-    )
+        if any(manifest_paper.get(key) != value for key, value in expected_metadata.items()):
+            return False
+
+        cache_path = cache_root / f"{paper_id}.pdf"
+        if not _pdf_valid(cache_path):
+            return False
+        digest = _sha256_file(cache_path)
+        if manifest_paper["content_sha256"] != digest:
+            return False
+        if manifest_paper["pdf_sha256_when_local"] != digest:
+            return False
+    return True
 
 
 def _find_reusable(
@@ -632,12 +622,13 @@ def _find_reusable(
             prepared = _load_finalized(child)
         except (OSError, TypeError, ValueError, json.JSONDecodeError):
             continue
-        if not _manifest_matches_plan(prepared, plan, require_all_selected=False):
-            continue
-        if prepared.manifest.extensions.get("preparation_plan_id") == plan.plan_id:
-            return prepared
-        candidate_corpus_id = _cached_candidate_corpus_id(prepared, plan, cache_root)
-        if candidate_corpus_id == prepared.manifest.corpus_id:
+        same_plan = prepared.manifest.extensions.get("preparation_plan_id") == plan.plan_id
+        if _manifest_matches_plan(
+            prepared,
+            plan,
+            cache_root,
+            require_all_selected=not same_plan,
+        ):
             return prepared
     return None
 
@@ -922,7 +913,14 @@ def execute_corpus_plan(
                 existing = _load_finalized(final_path)
             except Exception as exc:
                 raise _FinalizedCorpusInvalid from exc
-            if existing.manifest.corpus_id != staged.manifest.corpus_id:
+            if existing.manifest.corpus_id != staged.manifest.corpus_id or not (
+                _manifest_matches_plan(
+                    existing,
+                    plan,
+                    cache_root,
+                    require_all_selected=False,
+                )
+            ):
                 raise _CorpusIdentityCollision
             return CorpusPreparationResult(
                 schema_version=CORPUS_PREPARATION_SCHEMA_VERSION,

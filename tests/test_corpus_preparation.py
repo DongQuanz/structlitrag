@@ -22,6 +22,7 @@ from src.application.corpus_preparation import (
 )
 from src.application.discovery import LiteratureSearchRequest, search_literature
 from src.application.index_manifest import IndexBuildConfig
+from src.application.models import IDENTITY_VERSION, identity_digest
 
 
 def _metadata(paper_id: str, year: int) -> dict[str, object]:
@@ -104,6 +105,84 @@ def _chunker(parsed, metadata, chunk_size, overlap):
 def _plan(ids: tuple[str, ...] = ("2501.00001v1", "2501.00002v2"), **kwargs):
     result = _search_result()
     return prepare_corpus_plan(result, ids, CorpusPreparationConfig(), **kwargs)
+
+
+def _search_result_with_metadata(
+    *,
+    title_label: str | None = None,
+    authors_label: str | None = None,
+    year_offset: int = 0,
+    source_host: str = "arxiv.org",
+    result_limit: int = 10,
+):
+    ids = ("2501.00001v1", "2501.00002v2")
+    request = LiteratureSearchRequest.create(
+        topic="finalized compatibility",
+        result_limit=result_limit,
+    )
+    rows = []
+    for index, paper_id in enumerate(ids):
+        row = _metadata(paper_id, 2025 - index + year_offset)
+        if title_label is not None:
+            row["title"] = f"Study {index} {title_label}"
+        if authors_label is not None:
+            row["authors"] = [f"Author {index} {authors_label}"]
+        row["source_url"] = f"https://{source_host}/abs/{paper_id}"
+        rows.append(row)
+    return search_literature(request, search_backend=lambda *_: rows)
+
+
+def _plan_for_result(
+    result,
+    *,
+    config: CorpusPreparationConfig | None = None,
+    cached: bool,
+    **kwargs,
+):
+    ids = tuple(paper.paper_id for paper in result.papers)
+    return prepare_corpus_plan(
+        result,
+        ids,
+        config or CorpusPreparationConfig(),
+        cache_available={paper_id: cached for paper_id in ids},
+        **kwargs,
+    )
+
+
+def _execute(plan, workspace_root: Path, **kwargs):
+    return execute_corpus_plan(
+        plan,
+        confirmed_plan_id=plan.plan_id,
+        workspace_root=workspace_root,
+        downloader=kwargs.pop("downloader", _downloader),
+        parser=kwargs.pop("parser", _parser),
+        chunker=kwargs.pop("chunker", _chunker),
+        created_at=kwargs.pop("created_at", "2026-08-01T00:00:00Z"),
+        **kwargs,
+    )
+
+
+def _legacy_circular_candidate_id(prepared, plan, cache_root: Path) -> str:
+    papers = []
+    for paper in plan.selected_papers:
+        digest = hashlib.sha256((cache_root / f"{paper.paper_id}.pdf").read_bytes()).hexdigest()
+        papers.append(
+            {
+                "paper_id": paper.paper_id,
+                "source_version": paper.source_version,
+                "content_sha256": digest,
+            }
+        )
+    return identity_digest(
+        {
+            "identity_type": "corpus",
+            "identity_version": IDENTITY_VERSION,
+            "papers": sorted(papers, key=lambda item: item["paper_id"]),
+            "parser": prepared.manifest.parser,
+            "chunking": prepared.manifest.chunking,
+            "chunks_digest": prepared.manifest.chunks_digest,
+        }
+    )
 
 
 def test_exact_plan_freezes_order_metadata_config_actions_and_active_readiness() -> None:
@@ -487,6 +566,265 @@ def test_active_workspace_change_reuses_same_normative_corpus(tmp_path: Path) ->
             PaperPreparationState.CHUNKED,
         )
     ]
+
+
+def test_title_change_prepares_current_corpus_and_rejects_circular_old_digest(
+    tmp_path: Path,
+) -> None:
+    first_plan = _plan_for_result(_search_result_with_metadata(title_label="T1"), cached=False)
+    first = _execute(first_plan, tmp_path)
+    assert first.status is CorpusPreparationStatus.READY
+    assert first.prepared_corpus is not None
+    old = first.prepared_corpus
+    old_snapshot = _artifact_snapshot(old.workspace_dir)
+
+    current_plan = _plan_for_result(
+        _search_result_with_metadata(title_label="T2"),
+        cached=True,
+    )
+    assert current_plan.plan_id != first_plan.plan_id
+    assert (
+        _legacy_circular_candidate_id(old, current_plan, tmp_path / "pdf-cache")
+        == old.manifest.corpus_id
+    )
+
+    current = _execute(current_plan, tmp_path)
+
+    assert current.status is CorpusPreparationStatus.READY
+    assert current.plan_id == current_plan.plan_id
+    assert current.prepared_corpus is not None
+    assert current.prepared_corpus.manifest.corpus_id != old.manifest.corpus_id
+    assert {paper["title"] for paper in current.prepared_corpus.manifest.papers} == {
+        "Study 0 T2",
+        "Study 1 T2",
+    }
+    assert {chunk["title"] for chunk in current.prepared_corpus.chunks} == {
+        "Study 0 T2",
+        "Study 1 T2",
+    }
+    assert _artifact_snapshot(old.workspace_dir) == old_snapshot
+    assert len(tuple((tmp_path / "corpora").iterdir())) == 2
+
+
+@pytest.mark.parametrize(
+    ("field_name", "metadata_change"),
+    [
+        ("authors", {"authors_label": "A2"}),
+        ("year", {"year_offset": -1}),
+    ],
+)
+def test_author_or_year_change_prepares_current_metadata(
+    tmp_path: Path,
+    field_name: str,
+    metadata_change: dict[str, object],
+) -> None:
+    first_plan = _plan_for_result(_search_result_with_metadata(), cached=False)
+    first = _execute(first_plan, tmp_path)
+    assert first.prepared_corpus is not None
+    old = first.prepared_corpus
+    old_snapshot = _artifact_snapshot(old.workspace_dir)
+    current_plan = _plan_for_result(
+        _search_result_with_metadata(**metadata_change),
+        cached=True,
+    )
+
+    current = _execute(current_plan, tmp_path)
+
+    assert current.status is CorpusPreparationStatus.READY
+    assert current.prepared_corpus is not None
+    assert current.prepared_corpus.manifest.corpus_id != old.manifest.corpus_id
+    expected = current_plan.selected_papers[0]
+    expected_value = list(expected.authors) if field_name == "authors" else expected.year
+    assert current.prepared_corpus.manifest.papers[0][field_name] == expected_value
+    assert current.prepared_corpus.chunks[0][field_name] == expected_value
+    assert _artifact_snapshot(old.workspace_dir) == old_snapshot
+
+
+def test_redistribution_policy_change_fails_collision_without_reusing_or_overwriting(
+    tmp_path: Path,
+) -> None:
+    first_config = CorpusPreparationConfig(redistribution_policy="P1 local-only")
+    current_config = CorpusPreparationConfig(redistribution_policy="P2 portable")
+    first_plan = _plan_for_result(
+        _search_result_with_metadata(),
+        config=first_config,
+        cached=False,
+    )
+    first = _execute(first_plan, tmp_path)
+    assert first.prepared_corpus is not None
+    old = first.prepared_corpus
+    old_snapshot = _artifact_snapshot(old.workspace_dir)
+    current_plan = _plan_for_result(
+        _search_result_with_metadata(),
+        config=current_config,
+        cached=True,
+    )
+
+    current = _execute(current_plan, tmp_path)
+
+    assert current.status is CorpusPreparationStatus.FAILED
+    assert current.plan_id == current_plan.plan_id
+    assert current.error_code == "corpus_identity_collision"
+    assert current.prepared_corpus is None
+    assert old.manifest.extensions["redistribution_policy"] == "P1 local-only"
+    assert _artifact_snapshot(old.workspace_dir) == old_snapshot
+    assert len(tuple((tmp_path / "corpora").iterdir())) == 1
+    assert not any((tmp_path / "staging").iterdir())
+
+
+def test_equivalent_source_url_alias_uses_current_canonical_provenance(
+    tmp_path: Path,
+) -> None:
+    first_result = _search_result_with_metadata(source_host="arxiv.org")
+    current_result = _search_result_with_metadata(source_host="www.arxiv.org")
+    assert first_result.papers[0].source_url == current_result.papers[0].source_url
+    first_plan = _plan_for_result(first_result, cached=False)
+    first = _execute(first_plan, tmp_path)
+    assert first.prepared_corpus is not None
+    before = _artifact_snapshot(first.prepared_corpus.workspace_dir)
+    current_plan = _plan_for_result(current_result, cached=True)
+    calls = {"downloader": 0, "parser": 0, "chunker": 0}
+
+    def forbidden(boundary):
+        def invoke(*_args):
+            calls[boundary] += 1
+            raise AssertionError(f"{boundary} must not run for canonical provenance reuse")
+
+        return invoke
+
+    current = _execute(
+        current_plan,
+        tmp_path,
+        downloader=forbidden("downloader"),
+        parser=forbidden("parser"),
+        chunker=forbidden("chunker"),
+    )
+
+    assert current.status is CorpusPreparationStatus.REUSED
+    assert current.prepared_corpus is not None
+    assert current.prepared_corpus.manifest.papers[0]["acquisition_url"] == (
+        current_result.papers[0].source_url
+    )
+    assert calls == {"downloader": 0, "parser": 0, "chunker": 0}
+    assert _artifact_snapshot(first.prepared_corpus.workspace_dir) == before
+
+
+def test_incompatible_finalized_provenance_fails_closed_without_stale_reuse(
+    tmp_path: Path,
+) -> None:
+    plan = _plan_for_result(_search_result_with_metadata(), cached=False)
+    first = _execute(plan, tmp_path)
+    assert first.prepared_corpus is not None
+    manifest_path = first.prepared_corpus.workspace_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["papers"][0]["acquisition_url"] = "https://www.arxiv.org/abs/2501.00001v1"
+    manifest_path.write_text(json.dumps(manifest) + "\n", encoding="utf-8")
+    before = _artifact_snapshot(first.prepared_corpus.workspace_dir)
+
+    current = _execute(plan, tmp_path)
+
+    assert current.status is CorpusPreparationStatus.FAILED
+    assert current.error_code == "corpus_identity_collision"
+    assert current.prepared_corpus is None
+    assert _artifact_snapshot(first.prepared_corpus.workspace_dir) == before
+
+
+def test_multiple_metadata_changes_prepare_all_current_canonical_values(
+    tmp_path: Path,
+) -> None:
+    first_plan = _plan_for_result(
+        _search_result_with_metadata(
+            title_label="T1",
+            authors_label="A1",
+            source_host="arxiv.org",
+        ),
+        cached=False,
+    )
+    first = _execute(first_plan, tmp_path)
+    assert first.prepared_corpus is not None
+    old = first.prepared_corpus
+    old_snapshot = _artifact_snapshot(old.workspace_dir)
+    current_plan = _plan_for_result(
+        _search_result_with_metadata(
+            title_label="T2",
+            authors_label="A2",
+            year_offset=-1,
+            source_host="www.arxiv.org",
+        ),
+        cached=True,
+    )
+
+    current = _execute(current_plan, tmp_path)
+
+    assert current.status is CorpusPreparationStatus.READY
+    assert current.prepared_corpus is not None
+    assert current.prepared_corpus.manifest.corpus_id != old.manifest.corpus_id
+    for selected, manifested in zip(
+        current_plan.selected_papers,
+        current.prepared_corpus.manifest.papers,
+        strict=True,
+    ):
+        assert manifested["title"] == selected.title
+        assert manifested["authors"] == list(selected.authors)
+        assert manifested["year"] == selected.year
+        assert manifested["acquisition_url"] == selected.source_url
+    assert _artifact_snapshot(old.workspace_dir) == old_snapshot
+
+
+def test_search_request_identity_change_reuses_same_normative_corpus(tmp_path: Path) -> None:
+    for paper_id in ("2501.00001v1", "2501.00002v2"):
+        _write_pdf(tmp_path / "pdf-cache" / f"{paper_id}.pdf")
+    first_plan = _plan_for_result(
+        _search_result_with_metadata(result_limit=10),
+        cached=True,
+    )
+    current_plan = _plan_for_result(
+        _search_result_with_metadata(result_limit=11),
+        cached=True,
+    )
+    assert first_plan.expected_actions == current_plan.expected_actions
+    assert first_plan.selected_papers == current_plan.selected_papers
+    assert first_plan.plan_id != current_plan.plan_id
+    first = _execute(first_plan, tmp_path)
+    assert first.prepared_corpus is not None
+    before = _artifact_snapshot(first.prepared_corpus.workspace_dir)
+
+    def forbidden(*_args):
+        raise AssertionError("search identity alone must not rerun the pipeline")
+
+    current = _execute(
+        current_plan,
+        tmp_path,
+        downloader=forbidden,
+        parser=forbidden,
+        chunker=forbidden,
+    )
+
+    assert current.status is CorpusPreparationStatus.REUSED
+    assert current.plan_id == current_plan.plan_id
+    assert current.prepared_corpus is not None
+    assert current.prepared_corpus.manifest.corpus_id == first.prepared_corpus.manifest.corpus_id
+    assert _artifact_snapshot(first.prepared_corpus.workspace_dir) == before
+
+
+def test_finalized_paper_chunk_metadata_disagreement_fails_without_repair(
+    tmp_path: Path,
+) -> None:
+    plan = _plan_for_result(_search_result_with_metadata(), cached=False)
+    first = _execute(plan, tmp_path)
+    assert first.prepared_corpus is not None
+    manifest_path = first.prepared_corpus.workspace_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["papers"][0]["title"] = "Manifest title disagrees with chunks"
+    manifest_path.write_text(json.dumps(manifest) + "\n", encoding="utf-8")
+    before = _artifact_snapshot(first.prepared_corpus.workspace_dir)
+
+    current = _execute(plan, tmp_path)
+
+    assert current.status is CorpusPreparationStatus.FAILED
+    assert current.error_code == "finalized_corpus_invalid"
+    assert current.prepared_corpus is None
+    assert _artifact_snapshot(first.prepared_corpus.workspace_dir) == before
 
 
 @pytest.mark.parametrize(
