@@ -1,0 +1,132 @@
+# Evaluation evidence protocol
+
+StructLitRAG retains evaluation evidence through an internal, UI-neutral boundary. The
+protocol is designed to make a future execution reproducible and retrospectively
+diagnosable without retaining secrets, raw provider envelopes, prompts, paper text, or
+machine-specific paths.
+
+## Identities and schema versions
+
+Evaluation manifests use schema version 1 and the application's canonical JSON and SHA-256
+identity conventions. A manifest ID binds the normative evaluation case: code revision,
+source mode, selected versioned papers, corpus and chunk identities, index generation and
+artifact hashes, dimensions, policies, models, prompt hashes, client policy, execution mode,
+safe environment fingerprint, expected artifact roles, pricing-policy identity when used,
+and resume-policy version. Timestamps and output locations are not manifest identity inputs.
+
+The identities serve different purposes:
+
+- A corpus identity binds authoritative paper, parser, chunking, and chunk-set facts.
+- An index identity binds a corpus to one embedding and index configuration.
+- A request identity binds one topic, dimension, corpus, index, and analysis-policy request.
+- A logical run key adds software, model, prompt, and client-policy identities to a request.
+- A run ID identifies one execution instance of a logical run.
+- An evaluation manifest identifies the complete normative evaluation case across its runs
+  and retained artifacts.
+
+Supported source modes are `fixed_local` and `topic_selected`. Fixed-local evaluations use a
+validated rights-safe local corpus. Topic-selected evaluations bind the exact selected paper
+identities and versions; a dynamic search ranking is not benchmark truth.
+
+## Safe environment fingerprint
+
+The manifest may record the Python implementation and version, operating-system family,
+machine architecture, selected installed package versions, and application schema or policy
+versions. Package metadata is read locally. Values are normalized and sorted.
+
+Usernames, hostnames, IP addresses, environment-variable values, credentials, absolute or
+parent-relative paths, shell state, and full package-freeze output are forbidden. The
+fingerprint is intended to be portable and reviewable, not a machine identifier.
+
+## Retained dimension evidence
+
+A dimension evidence record binds a manifest, request, logical run, execution instance,
+corpus, index, topic, and canonical dimension. Its sanitized projection retains:
+
+- retrieval status and retrieval-reference, chunk, paper, and rank identities;
+- retrieved and usable paper counts;
+- per-paper extraction status, source chunk IDs, retrieval references, bounded warnings, and
+  stable fallback reasons;
+- synthesis status, generation mode, fallback reason, contract state, deterministic
+  validation failures, and observed word and sentence counts;
+- citation-validation state, cited-paper identities, missing-citation sentence indexes,
+  unknown keys, and malformed-citation count;
+- repair eligibility, attempt state, provider completion state, validation outcome, and
+  repair validation failures;
+- stable provider category, stage, attempt number, latency, retryability, and completion
+  state; and
+- final outcome, retrospective classification, usage, and portable artifact hashes.
+
+The classification contract distinguishes insufficient evidence, extraction degradation,
+synthesis validation failure, citation-contract failure, repair failure, provider failure,
+normal successful synthesis, and successful synthesis after repair. Provider diagnostics
+use stable categories rather than exception text.
+
+Raw request or response envelopes, prompt text, credential-shaped fields, full paper text,
+source passages, exceptions, tracebacks, stack traces, unsanitized messages, and absolute
+paths are rejected.
+
+## Usage, tokens, elapsed time, and cost
+
+Usage status is explicit:
+
+- `not_executed` records null measurements; zero values are not used as pretend observations.
+- `observed` requires consistent positive provider work, attempts, token totals, elapsed time,
+  currency, and non-placeholder observed cost.
+- `conservatively_computed` has the same complete measurements and requires a deterministic
+  frozen pricing-policy identity with explicit input and output rates and token units.
+- `unavailable` truthfully marks incomplete operational accounting and cannot pass as measured
+  evidence.
+
+Tokens are nonnegative integers and totals must equal input plus output. Currency values use
+deterministic decimal strings rather than binary floating-point identity. Values must be
+finite and internally consistent. Pricing is never looked up from the network or inferred
+from a current provider price.
+
+## Artifact inventory and retention
+
+An artifact inventory binds one manifest to an exact closed set of portable roles, logical
+references or direct retained filenames, byte sizes, and SHA-256 hashes. Retained files are
+rehashed during validation. Missing, changed, duplicate, unexpected, or manifest-disagreeing
+artifacts fail validation. Index binaries may be represented by their already-supplied
+manifest hashes; the evidence layer does not rebuild an index.
+
+The retention store has no default output location. A caller must supply an explicit private
+root. JSON is serialized as deterministic UTF-8 canonical JSON and written through a
+same-directory temporary file, flushed, and atomically replaced. Reload validation follows
+every typed write. An exact repeated write is idempotent; different content at an existing
+identity fails closed. Direct-child filenames, symlink traversal, and path traversal are
+strictly checked. Incompatible retained evidence is never deleted or silently overwritten.
+
+One manifest directory contains an immutable manifest, optional per-dimension records, the
+closed inventory, and result or export artifacts declared by that manifest. Runtime evidence
+belongs in a private external execution location, not tracked product data.
+
+## Resume compatibility
+
+Resume requires exact agreement on manifest schema and ID, software revision, source mode,
+papers and versions, corpus and chunks, index and generation, dimensions, policy versions,
+models and revisions, prompt hashes, client policy, environment compatibility, pricing policy
+when applicable, and resume-policy version. The closed inventory and all retained file hashes
+are revalidated before reuse. A stable `resume_incompatible:<field>` failure identifies the
+first normative mismatch without exposing private content. Records from different manifests
+cannot be mixed.
+
+## Offline dry-run gate
+
+The dry-run gate accepts fully supplied synthetic identities, builds and atomically retains a
+manifest, reloads it, writes a manifest-only result, creates and validates a closed inventory,
+accepts exact resume, and proves that a deliberate code-identity change rejects resume. Its
+provider usage is `not_executed`, and its operation proof explicitly records that network,
+provider, model, download, embedding, and index-build work did not run.
+
+The dry run proves only the evidence and compatibility infrastructure. It is not a benchmark,
+human evaluation, semantic-score run, provider execution, review-quality result, or claim of
+output superiority or reliability.
+
+## Default UI boundary
+
+Evaluation manifests, internal records, IDs, diagnostics, inventories, and benchmark controls
+are not imported or displayed by the default Streamlit experience. Later internal benchmark
+or debugging callers may use the retention boundary directly while the default user interface
+continues to show only presentation-safe review outcomes and downloads.
