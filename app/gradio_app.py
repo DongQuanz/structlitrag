@@ -8,6 +8,7 @@ from typing import Any
 
 import gradio as gr
 
+from app.components.gradio_configuration import configuration_view, configure_review
 from app.components.gradio_papers import (
     Pane1Services,
     add_discovery_papers,
@@ -23,6 +24,7 @@ from app.gradio_state import (
     basket_ready,
     migrate_gradio_state,
     navigate_relative,
+    navigate_to,
     set_appearance,
     set_locale,
 )
@@ -37,13 +39,18 @@ _PANE_KEYS = {
 
 
 def component_inventory() -> dict[str, Any]:
-    """Return the JSON-safe contract inventory for the T02 workspace."""
+    """Return the JSON-safe contract inventory for the T03 workspace."""
     return {
         "schema_version": 1,
         "framework": "gradio",
         "primary_panes": [
             {"id": "papers", "position": 1, "operational_controls": ["search"]},
-            {"id": "configuration", "position": 2, "operational_controls": []},
+            {
+                "id": "configuration",
+                "position": 2,
+                "operational_controls": [],
+                "configuration_fields": ["main_review_topic", "canonical_dimensions"],
+            },
             {"id": "review", "position": 3, "operational_controls": []},
         ],
         "passive_controls": [
@@ -55,9 +62,19 @@ def component_inventory() -> dict[str, Any]:
             "basket_add",
             "basket_remove",
             "basket_reorder",
+            "configuration_edit",
+            "return_to_papers",
         ],
         "operational_actions": ["explicit_arxiv_search"],
         "source_modes": ["fixed_local", "arxiv"],
+        "canonical_dimensions": [
+            "Problem",
+            "Method",
+            "Dataset",
+            "Results",
+            "Limitations",
+        ],
+        "public_backend_controls": [],
     }
 
 
@@ -78,6 +95,12 @@ def shell_view(
         }
         for pane, key in _PANE_KEYS.items()
     }
+    papers_view = pane1_view(current, paper_services)
+    configuration = configuration_view(
+        current,
+        basket_markdown=papers_view["basket_markdown"],
+        basket_runtime_ready=papers_view["basket_runtime_ready"],
+    )
     view = {
         "state": current,
         "title": message(locale, "app.title"),
@@ -100,9 +123,17 @@ def shell_view(
         "next_label": message(locale, "nav.next"),
         "back_visible": pane_index > 0,
         "next_visible": pane_index < len(PANE_IDS) - 1,
+        "next_interactive": (
+            basket_ready(current)
+            if active_pane == "papers"
+            else configuration["ready"]
+            if active_pane == "configuration"
+            else False
+        ),
         "appearance_style": appearance_style(current["appearance"]),
+        "configuration_view": configuration,
     }
-    view["papers_view"] = pane1_view(current, paper_services)
+    view["papers_view"] = papers_view
     return view
 
 
@@ -139,12 +170,17 @@ def passive_navigation_transition(
             notice=message(current["locale"], "papers.basket.advance_required"),
         )
         return view
+    if offset == 1 and current["active_pane"] == "configuration":
+        view = shell_view(current, paper_services)
+        if not view["configuration_view"]["ready"]:
+            return view
     return shell_view(navigate_relative(current, offset), paper_services)
 
 
 def _updates(view: Mapping[str, Any]) -> tuple[Any, ...]:
     panes = view["panes"]
     papers = view["papers_view"]
+    configuration = view["configuration_view"]
     discovery_selection_update = {
         "choices": papers["discovery_choices"],
         "label": papers["discovery_heading"],
@@ -185,7 +221,11 @@ def _updates(view: Mapping[str, Any]) -> tuple[Any, ...]:
         gr.update(value=f"## {panes['review']['title']}"),
         gr.update(value=panes["review"]["description"]),
         gr.update(value=view["back_label"], visible=view["back_visible"]),
-        gr.update(value=view["next_label"], visible=view["next_visible"]),
+        gr.update(
+            value=view["next_label"],
+            visible=view["next_visible"],
+            interactive=view["next_interactive"],
+        ),
         gr.update(
             label=papers["source_label"],
             choices=papers["source_choices"],
@@ -211,6 +251,22 @@ def _updates(view: Mapping[str, Any]) -> tuple[Any, ...]:
         gr.update(value=papers["move_up_label"]),
         gr.update(value=papers["move_down_label"]),
         gr.update(value=papers["basket_status"]),
+        gr.update(
+            label=configuration["topic_label"],
+            placeholder=configuration["topic_placeholder"],
+            info=configuration["topic_info"],
+            value=view["state"]["review_configuration"]["topic"],
+        ),
+        gr.update(
+            label=configuration["dimension_label"],
+            info=configuration["dimension_info"],
+            choices=configuration["dimension_choices"],
+            value=view["state"]["review_configuration"]["dimensions"],
+        ),
+        gr.update(value=f"### {configuration['basket_heading']}"),
+        gr.update(value=configuration["basket_markdown"]),
+        gr.update(value=configuration["return_label"]),
+        gr.update(value=configuration["status"]),
     )
 
 
@@ -280,6 +336,31 @@ def _move_callback(
     services: Pane1Services,
 ) -> tuple[Any, ...]:
     return _paper_updates(move_selected_paper(selection_index, offset, state, services), services)
+
+
+def _configuration_callback(
+    topic: str,
+    dimensions: list[str] | None,
+    state: Mapping[str, Any],
+    services: Pane1Services,
+) -> tuple[Any, ...]:
+    papers = pane1_view(state, services)
+    configuration = configure_review(
+        topic,
+        dimensions,
+        state,
+        basket_markdown=papers["basket_markdown"],
+        basket_runtime_ready=papers["basket_runtime_ready"],
+    )
+    view = shell_view(configuration["state"], services)
+    view["configuration_view"] = configuration
+    return _updates(view)
+
+
+def _return_to_papers_callback(
+    state: Mapping[str, Any], services: Pane1Services
+) -> tuple[Any, ...]:
+    return _updates(shell_view(navigate_to(state, "papers"), services))
 
 
 def build_app(
@@ -393,6 +474,34 @@ def build_app(
             ) as configuration_group:
                 configuration_title = gr.Markdown(f"## {panes['configuration']['title']}")
                 configuration_description = gr.Markdown(panes["configuration"]["description"])
+                configuration = view["configuration_view"]
+                review_topic = gr.Textbox(
+                    value=view["state"]["review_configuration"]["topic"],
+                    label=configuration["topic_label"],
+                    placeholder=configuration["topic_placeholder"],
+                    info=configuration["topic_info"],
+                    elem_id="structlitrag-review-topic",
+                )
+                review_dimensions = gr.CheckboxGroup(
+                    choices=configuration["dimension_choices"],
+                    value=view["state"]["review_configuration"]["dimensions"],
+                    label=configuration["dimension_label"],
+                    info=configuration["dimension_info"],
+                    elem_id="structlitrag-review-dimensions",
+                )
+                configuration_basket_heading = gr.Markdown(f"### {configuration['basket_heading']}")
+                configuration_basket = gr.Markdown(
+                    configuration["basket_markdown"],
+                    elem_id="structlitrag-configuration-basket",
+                )
+                return_to_papers = gr.Button(
+                    configuration["return_label"],
+                    elem_id="structlitrag-return-to-papers",
+                )
+                configuration_status = gr.Markdown(
+                    configuration["status"],
+                    elem_id="structlitrag-configuration-status",
+                )
 
             with gr.Group(
                 visible=panes["review"]["visible"],
@@ -451,6 +560,12 @@ def build_app(
             move_up,
             move_down,
             basket_status,
+            review_topic,
+            review_dimensions,
+            configuration_basket_heading,
+            configuration_basket,
+            return_to_papers,
+            configuration_status,
         ]
         locale.change(
             partial(_locale_callback, services=services),
@@ -527,6 +642,30 @@ def build_app(
         move_down.click(
             partial(_move_callback, 1, services=services),
             inputs=[basket_selection, state],
+            outputs=outputs,
+            queue=False,
+            show_progress="hidden",
+            api_visibility="private",
+        )
+        review_topic.change(
+            partial(_configuration_callback, services=services),
+            inputs=[review_topic, review_dimensions, state],
+            outputs=outputs,
+            queue=False,
+            show_progress="hidden",
+            api_visibility="private",
+        )
+        review_dimensions.change(
+            partial(_configuration_callback, services=services),
+            inputs=[review_topic, review_dimensions, state],
+            outputs=outputs,
+            queue=False,
+            show_progress="hidden",
+            api_visibility="private",
+        )
+        return_to_papers.click(
+            partial(_return_to_papers_callback, services=services),
+            inputs=[state],
             outputs=outputs,
             queue=False,
             show_progress="hidden",

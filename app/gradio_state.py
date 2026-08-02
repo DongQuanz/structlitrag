@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from collections.abc import Mapping
 from typing import Any
 
@@ -190,8 +191,8 @@ def _validate_configuration(value: Any) -> None:
     if not isinstance(dimensions, list) or any(not isinstance(item, str) for item in dimensions):
         raise TypeError("review_configuration.dimensions must be a list of text values")
     canonical = [dimension for dimension in CANONICAL_DIMENSIONS if dimension in dimensions]
-    if not dimensions or dimensions != canonical or len(dimensions) != len(set(dimensions)):
-        raise ValueError("review_configuration.dimensions must be a non-empty canonical subset")
+    if dimensions != canonical or len(dimensions) != len(set(dimensions)):
+        raise ValueError("review_configuration.dimensions must be a canonical subset")
 
 
 def _validate_result_reference(value: Any) -> None:
@@ -416,6 +417,47 @@ def basket_ready(state: Mapping[str, Any]) -> bool:
     return MIN_SELECTED_PAPERS <= len(current["basket_identities"]) <= MAX_SELECTED_PAPERS
 
 
+def normalize_review_topic(topic: str) -> str:
+    """Normalize the required review topic without deriving it from discovery history."""
+    if not isinstance(topic, str):
+        raise TypeError("review topic must be text")
+    return unicodedata.normalize("NFC", topic.strip())
+
+
+def normalize_review_dimensions(dimensions: Any) -> list[str]:
+    """Normalize a user selection to the shared canonical dimension order."""
+    if not isinstance(dimensions, (list, tuple)) or any(
+        not isinstance(item, str) for item in dimensions
+    ):
+        raise TypeError("review dimensions must be a sequence of text values")
+    supplied = tuple(dimensions)
+    if len(supplied) != len(set(supplied)):
+        raise ValueError("review dimensions must be unique")
+    unknown = set(supplied) - set(CANONICAL_DIMENSIONS)
+    if unknown:
+        raise ValueError("review dimensions contain an unknown canonical value")
+    return [dimension for dimension in CANONICAL_DIMENSIONS if dimension in supplied]
+
+
+def set_review_configuration(
+    state: Mapping[str, Any],
+    *,
+    topic: str,
+    dimensions: Any,
+) -> dict[str, Any]:
+    """Replace the draft review configuration and revoke only stale result authority."""
+    current = migrate_gradio_state(state)
+    configuration = {
+        "topic": normalize_review_topic(topic),
+        "dimensions": normalize_review_dimensions(dimensions),
+    }
+    if configuration != current["review_configuration"]:
+        current["review_configuration"] = configuration
+        current["result_reference"] = None
+    validate_gradio_state(current)
+    return current
+
+
 def set_locale(state: Mapping[str, Any], locale: str) -> dict[str, Any]:
     """Change presentation language while preserving every other state field."""
     if locale not in LOCALES:
@@ -476,11 +518,14 @@ __all__ = [
     "navigate_relative",
     "navigate_to",
     "new_gradio_state",
+    "normalize_review_dimensions",
+    "normalize_review_topic",
     "portable_json",
     "move_basket_identity",
     "remove_basket_identity",
     "set_appearance",
     "set_locale",
+    "set_review_configuration",
     "set_source_mode",
     "validate_gradio_state",
 ]

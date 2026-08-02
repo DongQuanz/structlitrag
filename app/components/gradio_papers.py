@@ -229,6 +229,7 @@ def pane1_view(
     active_services = services or default_pane1_services()
     locale = current["locale"]
     runtime_missing = False
+    basket_runtime_missing = False
     try:
         discovery_cards = _active_cards(current, active_services)
     except RuntimeAuthorityMissing:
@@ -238,7 +239,8 @@ def pane1_view(
         selected_cards = _basket_cards(current, active_services)
     except RuntimeAuthorityMissing:
         selected_cards = tuple(None for _ in current["basket_identities"])
-        runtime_missing = bool(current["basket_identities"]) or runtime_missing
+        basket_runtime_missing = bool(current["basket_identities"])
+        runtime_missing = basket_runtime_missing or runtime_missing
 
     basket_lines: list[str] = []
     basket_choices: list[tuple[str, str]] = []
@@ -290,6 +292,8 @@ def pane1_view(
             minimum=MIN_SELECTED_PAPERS,
             maximum=MAX_SELECTED_PAPERS,
         ),
+        "basket_runtime_ready": not basket_runtime_missing
+        and all(card is not None for card in selected_cards),
         "clear_discovery_selection": clear_discovery_selection,
         "clear_basket_selection": clear_basket_selection,
     }

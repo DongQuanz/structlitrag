@@ -66,7 +66,12 @@ def test_empty_shell_inventory_has_exactly_three_primary_panes() -> None:
         "framework": "gradio",
         "primary_panes": [
             {"id": "papers", "position": 1, "operational_controls": ["search"]},
-            {"id": "configuration", "position": 2, "operational_controls": []},
+            {
+                "id": "configuration",
+                "position": 2,
+                "operational_controls": [],
+                "configuration_fields": ["main_review_topic", "canonical_dimensions"],
+            },
             {"id": "review", "position": 3, "operational_controls": []},
         ],
         "passive_controls": [
@@ -78,9 +83,19 @@ def test_empty_shell_inventory_has_exactly_three_primary_panes() -> None:
             "basket_add",
             "basket_remove",
             "basket_reorder",
+            "configuration_edit",
+            "return_to_papers",
         ],
         "operational_actions": ["explicit_arxiv_search"],
         "source_modes": ["fixed_local", "arxiv"],
+        "canonical_dimensions": [
+            "Problem",
+            "Method",
+            "Dataset",
+            "Results",
+            "Limitations",
+        ],
+        "public_backend_controls": [],
     }
     json.dumps(inventory, allow_nan=False, sort_keys=True)
 
@@ -101,13 +116,13 @@ def test_gradio_component_tree_contains_exact_primary_pane_contract() -> None:
         "structlitrag-pane-review",
     ]
     assert [component["props"]["visible"] for component in primary] == [True, False, False]
-    assert len(demo.config["dependencies"]) == 10
+    assert len(demo.config["dependencies"]) == 13
     assert [dependency["show_progress"] for dependency in demo.config["dependencies"]].count(
         "minimal"
     ) == 1
     assert [dependency["show_progress"] for dependency in demo.config["dependencies"]].count(
         "hidden"
-    ) == 9
+    ) == 12
 
 
 def test_locale_appearance_and_navigation_callbacks_preserve_business_state() -> None:
@@ -131,8 +146,8 @@ def test_locale_appearance_and_navigation_callbacks_preserve_business_state() ->
     assert configured["state"]["active_pane"] == "configuration"
     assert configured["panes"]["configuration"]["visible"] is True
     reviewed = passive_navigation_transition(1, configured["state"])
-    assert reviewed["state"]["active_pane"] == "review"
-    assert reviewed["next_visible"] is False
+    assert reviewed["state"]["active_pane"] == "configuration"
+    assert reviewed["next_interactive"] is False
     assert state == original
 
 
@@ -215,6 +230,7 @@ def test_adapter_imports_only_gradio_and_pure_shell_contracts() -> None:
         "app.i18n",
         "app.theme",
         "app.components.gradio_papers",
+        "app.components.gradio_configuration",
         "functools",
     }
 
@@ -271,4 +287,4 @@ print(json.dumps({"loaded": loaded, "pane": state["active_pane"], "components": 
     )
     assert completed.returncode == 0, completed.stderr
     result = json.loads(completed.stdout.strip().splitlines()[-1])
-    assert result == {"loaded": [], "pane": "papers", "components": 44}
+    assert result == {"loaded": [], "pane": "papers", "components": 51}
