@@ -412,7 +412,8 @@ def test_fixed_corpus_journey_uses_exact_selection_and_unified_service(tmp_path:
     assert public_progress == list(labels)
     assert len(app.status) == 1
     assert app.status[0].label == "Writing review"
-    assert "Literature Review" in _rendered_text(app)
+    assert "## Problem" in _rendered_text(app)
+    assert "## Results" in _rendered_text(app)
     assert app.session_state[SIMPLE_REVIEW_SESSION_KEY]["result_ref"] is not None
     _assert_portable_state(app)
 
@@ -452,7 +453,7 @@ def test_arxiv_journey_searches_only_on_click_and_keeps_exact_authority(tmp_path
     assert request.dimensions == CANONICAL_DIMENSIONS
     assert fixture.calls["service_authorities"][0] is retained
     assert fixture.calls["service_selections"][0] == request.selected_papers
-    assert "Literature Review" in _rendered_text(app)
+    assert "## Problem" in _rendered_text(app)
     _assert_portable_state(app)
 
     app.run()

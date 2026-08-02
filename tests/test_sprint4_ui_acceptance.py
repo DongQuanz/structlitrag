@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,9 @@ from app.review_result import (
     REVIEW_MARKDOWN_FILENAME,
     REVIEW_MARKDOWN_MIME,
     PublicReviewResultError,
+    build_public_review_markdown,
     build_public_review_result,
+    convert_public_citations,
     format_public_reference,
 )
 from app.simple_review import (
@@ -63,6 +66,33 @@ from tests.test_streamlit_simple_review import (
 
 REPO_ROOT = Path(__file__).parents[1]
 UNSELECTED_TITLE = "Excluded Control Paper"
+EXPECTED_SYNTHESIS = (
+    "Both synthetic records report explicit attention mechanisms [Smith2018] [Lee2020]."
+)
+EXPECTED_PUBLIC_SYNTHESIS = "Both synthetic records report explicit attention mechanisms [1] [2]."
+EXPECTED_REVIEW_SHA256 = "15351a10f0a85493a57ff63ceef14ac3f96ce8c3d2762c9ee87ef29de701e718"
+EXPECTED_BIBTEX_SHA256 = "fc77b0e0de1929c3dd415f73eb1782428031ee0f88dfca401ee25bccc1db0249"
+PUBLIC_REVIEW_FORBIDDEN = (
+    "Canonical source of truth",
+    "WorkspaceExport",
+    "Review format version",
+    "Evidence Matrix",
+    "Validation state:",
+    "> Warning:",
+    "## References",
+    "grounding_key",
+    "retrieval",
+    "run_id",
+    "corpus_id",
+    "index_id",
+    "index generation",
+    "1809.04281v3",
+    "2002.00741v1",
+    "Smith2018",
+    "Lee2020",
+    HUMAN_VERIFICATION_DISCLAIMER,
+    QUALITY_NOTICE,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -147,8 +177,36 @@ def _public_inventory(app: Any) -> dict[str, Any]:
     }
 
 
+def _review_markdown(app: Any) -> str:
+    candidates = [
+        item.value
+        for item in app.markdown
+        if isinstance(item.value, str)
+        and any(f"## {dimension}" in item.value for dimension in CANONICAL_DIMENSIONS)
+    ]
+    assert len(candidates) == 1
+    return candidates[0]
+
+
+def _assert_public_review_markdown(markdown: str, dimensions: tuple[str, ...]) -> None:
+    headings = tuple(
+        line.removeprefix("## ") for line in markdown.splitlines() if line.startswith("## ")
+    )
+    assert headings == dimensions
+    assert EXPECTED_SYNTHESIS not in markdown
+    assert all(
+        f"## {dimension}" not in markdown
+        for dimension in CANONICAL_DIMENSIONS
+        if dimension not in dimensions
+    )
+    folded = markdown.casefold()
+    assert not any(token.casefold() in folded for token in PUBLIC_REVIEW_FORBIDDEN)
+    assert "[1]" in markdown and "[2]" in markdown
+
+
 def _assert_result_order(app: Any, *, quality_notice: bool = False) -> None:
     children = list(app.main.children.values())
+    review_markdown = _review_markdown(app)
 
     def position(predicate: Any) -> int:
         return next(index for index, child in enumerate(children) if predicate(child))
@@ -156,11 +214,7 @@ def _assert_result_order(app: Any, *, quality_notice: bool = False) -> None:
     result_heading = position(
         lambda child: child.type == "header" and child.value == "Literature review"
     )
-    review = position(
-        lambda child: (
-            child.type == "markdown" and str(child.value).startswith("# Literature Review:")
-        )
-    )
+    review = position(lambda child: child.type == "markdown" and child.value == review_markdown)
     disclaimer = position(
         lambda child: child.type == "caption" and child.value == HUMAN_VERIFICATION_DISCLAIMER
     )
@@ -229,6 +283,123 @@ def test_repeated_pure_derivation_is_byte_and_hash_identical(tmp_path: Path) -> 
     assert first.bibtex_bytes == second.bibtex_bytes
     assert first.review_markdown_sha256 == hashlib.sha256(first.review_markdown_bytes).hexdigest()
     assert second.bibtex_sha256 == hashlib.sha256(second.bibtex_bytes).hexdigest()
+
+
+@pytest.mark.parametrize(
+    "dimensions",
+    [
+        CANONICAL_DIMENSIONS,
+        ("Method",),
+        ("Problem", "Results"),
+    ],
+    ids=("all-five", "one", "two-non-adjacent"),
+)
+def test_public_review_projection_uses_only_selected_structured_syntheses(
+    tmp_path: Path,
+    dimensions: tuple[str, ...],
+) -> None:
+    result = _result(tmp_path, dimensions=dimensions)
+    records = build_workspace_citation_records(result.workspace_export)
+
+    first = build_public_review_result(result)
+    second = build_public_review_markdown(result, records)
+    expected = (
+        "\n\n".join(f"## {dimension}\n\n{EXPECTED_PUBLIC_SYNTHESIS}" for dimension in dimensions)
+        + "\n"
+    )
+
+    assert first.review_display_markdown == second == expected
+    _assert_public_review_markdown(first.review_display_markdown, dimensions)
+    for dimension in dimensions:
+        synthesis = next(
+            run.sprint2_result["synthesis"]
+            for run in result.analysis_runs
+            if run.request.dimension == dimension
+        )
+        assert synthesis == EXPECTED_SYNTHESIS
+
+
+def test_public_citation_conversion_is_exact_repeated_unicode_safe_and_token_aware(
+    tmp_path: Path,
+) -> None:
+    result = _result(tmp_path, dimensions=("Problem",))
+    records = build_workspace_citation_records(result.workspace_export)
+    source = (
+        "Café evidence [Smith2018] repeats [Smith2018] and extends [Lee2020]; "
+        "see [Table 1], [Section 2], [optional], and [2024]."
+    )
+
+    assert convert_public_citations(source, records) == (
+        "Café evidence [1] repeats [1] and extends [2]; "
+        "see [Table 1], [Section 2], [optional], and [2024]."
+    )
+
+
+def test_public_citation_conversion_rejects_unknown_duplicate_and_malformed_authority(
+    tmp_path: Path,
+) -> None:
+    result = _result(tmp_path, dimensions=("Problem",))
+    records = build_workspace_citation_records(result.workspace_export)
+    duplicate_key = (records[0], replace(records[1], grounding_key=records[0].grounding_key))
+    duplicate_number = (records[0], replace(records[1], render_number=records[0].render_number))
+    malformed = deepcopy(records[0])
+    object.__setattr__(malformed, "render_number", 0)
+
+    cases = (
+        ("Unknown authority [Other2024].", records, "citation_unknown"),
+        (EXPECTED_SYNTHESIS, duplicate_key, "citation_authority_invalid"),
+        (EXPECTED_SYNTHESIS, duplicate_number, "citation_authority_invalid"),
+        ("Known [Smith2018].", (malformed, records[1]), "citation_authority_invalid"),
+    )
+    for text, authority, code in cases:
+        with pytest.raises(PublicReviewResultError) as failure:
+            convert_public_citations(text, authority)
+        assert failure.value.code == code
+        assert text not in str(failure.value)
+
+    noncanonical = (replace(records[0], grounding_key="Other2018"), records[1])
+    with pytest.raises(PublicReviewResultError) as mismatch:
+        build_public_review_markdown(result, noncanonical)
+    assert mismatch.value.code == "citation_authority_mismatch"
+
+
+@pytest.mark.parametrize("status", ("degraded", "partial", "failed"))
+def test_incomplete_public_projection_keeps_narrative_without_backend_diagnostics(
+    tmp_path: Path,
+    status: str,
+) -> None:
+    result = _result(
+        tmp_path,
+        statuses={"Results": status},
+        dimensions=("Problem", "Results"),
+    )
+    public = build_public_review_result(result)
+    records = build_workspace_citation_records(result.workspace_export)
+
+    assert public.quality_notice == QUALITY_NOTICE
+    _assert_public_review_markdown(public.review_display_markdown, ("Problem", "Results"))
+    runs = {run.run_id: run for run in result.analysis_runs}
+    expected_sections = []
+    for outcome in result.dimension_outcomes:
+        assert outcome.run_id is not None
+        narrative = convert_public_citations(
+            str(runs[outcome.run_id].sprint2_result["synthesis"]), records
+        )
+        expected_sections.append(f"## {outcome.dimension}\n\n{narrative}")
+    assert public.review_display_markdown == "\n\n".join(expected_sections) + "\n"
+    assert status not in public.review_display_markdown.casefold()
+    assert "dimension_failed" not in public.review_display_markdown
+    assert "provider" not in public.review_display_markdown.casefold()
+    assert "exception" not in public.review_display_markdown.casefold()
+
+
+def test_public_projection_preserves_original_candidate_download_hashes(tmp_path: Path) -> None:
+    harness = _harness(tmp_path)
+    result = harness.service.generate(_request(FIXED_SOURCE), client=object())
+    public = build_public_review_result(result)
+
+    assert hashlib.sha256(public.review_markdown_bytes).hexdigest() == EXPECTED_REVIEW_SHA256
+    assert hashlib.sha256(public.bibtex_bytes).hexdigest() == EXPECTED_BIBTEX_SHA256
 
 
 def test_selected_only_authority_excludes_unselected_paper_from_every_public_view(
@@ -361,6 +532,7 @@ def test_fixed_corpus_full_review_first_journey_and_reset(tmp_path: Path) -> Non
 
     _element(app.text_input, "Topic").input(TOPIC).run()
     _choose_two_papers(app)
+    app.multiselect[0].set_value(["Problem", "Results"]).run()
     _element(app.button, "Generate literature review").click().run()
     assert not app.exception
     assert fixture.calls["generation"] == 1
@@ -369,8 +541,16 @@ def test_fixed_corpus_full_review_first_journey_and_reset(tmp_path: Path) -> Non
     result = resolve_review_result(state)
     assert type(result) is GenerateReviewResult
     public = build_public_review_result(result)
+    review_markdown = _review_markdown(app)
+    assert review_markdown == public.review_display_markdown.rstrip("\n")
+    _assert_public_review_markdown(review_markdown, ("Problem", "Results"))
     assert [item.value for item in app.text[:2]] == list(public.selected_titles)
     assert [item.value for item in app.text[2:]] == list(public.references)
+    assert [item.value for item in app.subheader].count("References") == 1
+    assert all(review_markdown.count(reference) == 0 for reference in public.references)
+    assert all(
+        [item.value for item in app.text].count(reference) == 1 for reference in public.references
+    )
     assert [item.proto.label for item in _download_elements(app)] == [
         "Download review Markdown",
         "Download BibTeX",
@@ -429,6 +609,7 @@ def test_arxiv_full_review_first_journey_never_repeats_search_and_resets(
     assert fixture.calls["search"] == 1
     search_id = app.session_state[SIMPLE_REVIEW_SESSION_KEY]["search"]["result_id"]
     _choose_two_papers(app)
+    app.multiselect[0].set_value(["Problem", "Results"]).run()
     _element(app.button, "Generate literature review").click().run()
 
     assert not app.exception
@@ -437,8 +618,16 @@ def test_arxiv_full_review_first_journey_never_repeats_search_and_resets(
     result = resolve_review_result(state)
     assert type(result) is GenerateReviewResult
     public = build_public_review_result(result)
+    review_markdown = _review_markdown(app)
+    assert review_markdown == public.review_display_markdown.rstrip("\n")
+    _assert_public_review_markdown(review_markdown, ("Problem", "Results"))
     assert [item.value for item in app.text[:2]] == list(public.selected_titles)
     assert [item.value for item in app.text[2:]] == list(public.references)
+    assert [item.value for item in app.subheader].count("References") == 1
+    assert all(review_markdown.count(reference) == 0 for reference in public.references)
+    assert all(
+        [item.value for item in app.text].count(reference) == 1 for reference in public.references
+    )
     _assert_result_order(app)
     urls = [item.proto.url for item in _download_elements(app)]
     old_paper_keys = {key for key in _session_keys(app) if key.startswith("simple_review_paper_")}
@@ -544,6 +733,10 @@ def test_degraded_apptest_has_one_notice_and_one_disclaimer(tmp_path: Path) -> N
     assert inventory["quality_warning_count"] == 1
     assert inventory["disclaimer_count"] == 1
     assert [item.value for item in app.warning] == [QUALITY_NOTICE]
+    review_markdown = _review_markdown(app)
+    _assert_public_review_markdown(review_markdown, ("Method",))
+    assert "degraded" not in review_markdown.casefold()
+    assert "validation state" not in review_markdown.casefold()
     _assert_result_order(app, quality_notice=True)
 
 
