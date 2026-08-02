@@ -366,6 +366,17 @@ def test_corpus_manifest_atomic_persistence_round_trip(tmp_path):
     assert not list(tmp_path.glob("*.tmp"))
 
 
+def test_corpus_manifest_persistence_uses_canonical_lf_bytes(tmp_path):
+    manifest = make_corpus()
+    chunks = make_chunks()
+    path = tmp_path / "corpus.json"
+
+    persist_corpus_manifest(manifest, path, chunks=chunks)
+
+    assert path.read_bytes() == (manifest.to_json() + "\n").encode("utf-8")
+    assert b"\r\n" not in path.read_bytes()
+
+
 def test_corpus_manifest_persistence_revalidates_chunks(tmp_path):
     manifest = make_corpus()
     chunks = make_chunks()

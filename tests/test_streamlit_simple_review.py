@@ -437,7 +437,7 @@ def test_arxiv_journey_searches_only_on_click_and_keeps_exact_authority(tmp_path
     _element(app.button, "Search papers").click().run()
     assert fixture.calls["search"] == 1
     retained = fixture.calls["search_results"][0]
-    assert [item.label for item in app.checkbox] == [SAFE_TITLES[1], SAFE_TITLES[0]]
+    assert [item.label for item in app.checkbox] == [SAFE_TITLES[0], SAFE_TITLES[1]]
     app.run()
     assert fixture.calls["search"] == 1
 

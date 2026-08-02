@@ -687,7 +687,7 @@ def test_cross_mode_public_inventory_is_source_neutral_and_has_no_backend_contro
             "visible_inputs": {
                 "radio": ["Source"],
                 "text_input": ["Topic"],
-                "checkbox": list(SAFE_TITLES if mode == FIXED_SOURCE else reversed(SAFE_TITLES)),
+                "checkbox": list(SAFE_TITLES),
                 "multiselect": ["Canonical dimensions"],
             },
             "visible_actions": (

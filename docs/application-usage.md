@@ -39,6 +39,32 @@ inspect or build an index. arXiv search is metadata-only and occurs only after t
 Search action. Generate is the sole action that enters source preparation, compatible-index,
 analysis, and review-generation services.
 
+## Deterministic arXiv discovery policy
+
+Discovery policy `arxiv-discovery-v1` converts each normalized natural-language topic into a
+pure query plan. It extracts a bounded, ordered set of literal terms and builds a primary
+title-or-abstract query that requires the retained terms. The terms are quoted, so user text is
+never treated as arXiv query syntax. The plan contains at most one deterministic relaxed query.
+That query runs only when the primary pools contain fewer than two valid papers, and it does not
+run after a transient pool failure such as rate limiting.
+
+Each attempted query requests one bounded arXiv relevance pool and one bounded recent-submission
+pool. Reciprocal-rank fusion with constant `60` combines the exact backend ranks; publication
+year never replaces relevance order. The portable result retains each returned paper's relevance
+rank, recent rank, and exact fractional fusion score. Exact versioned paper IDs remain canonical,
+identical duplicates are deterministic, and conflicting metadata for one versioned ID is rejected.
+
+One process-wide arXiv 4.0.0 client owns transport retry and spacing for every pool. It uses the
+installed client's conservative three-second delay and one retry; discovery adds no nested retry
+loop. Pool requests do not ask for extra raw results beyond their bounded pool limit. Search
+results distinguish success, usable partial results, no results, temporary unavailability, and
+general failure without retaining raw feeds or exception text.
+
+Request identity includes the policy version and query-plan identity. Result identity additionally
+binds attempted query identities, fallback use, pool attempt/failure counts, ordered portable paper
+metadata, and rank contributions. Schema-version-1 request/result records migrate deterministically
+to the current authority; their obsolete identities are never reused as current identities.
+
 ## Read the review-first result
 
 The generated review draft is the primary result. It appears before the selected-paper list,

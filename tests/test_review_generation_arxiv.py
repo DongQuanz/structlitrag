@@ -615,6 +615,25 @@ def test_unavailable_and_failed_searches_translate_to_safe_errors(
     assert "private" not in str(captured.value)
 
 
+def test_no_results_remains_distinct_at_review_authority_boundary() -> None:
+    workspace = new_workspace_state()
+
+    def backend(request: LiteratureSearchRequest) -> LiteratureSearchResult:
+        return search_literature(request, search_backend=lambda *_: [])
+
+    result = search_topic(
+        workspace,
+        topic=TOPIC,
+        result_limit=10,
+        search_service=backend,
+    )
+
+    assert result.status is SearchStatus.NO_RESULTS
+    with pytest.raises(ArxivReviewError) as captured:
+        retained_topic_search(workspace)
+    assert captured.value.code == "no_search_results"
+
+
 def test_partial_result_preserves_discovery_duplicate_and_conflict_authority() -> None:
     result = _partial_search_result()
     assert result.status is SearchStatus.PARTIAL
