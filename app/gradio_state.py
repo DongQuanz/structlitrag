@@ -16,6 +16,8 @@ LOCALES = ("en", "vi")
 APPEARANCE_MODES = ("system", "light", "dark")
 PANE_IDS = ("papers", "configuration", "review")
 SOURCE_MODES = ("fixed_local", "arxiv")
+MIN_SELECTED_PAPERS = 2
+MAX_SELECTED_PAPERS = 10
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _WINDOWS_PATH_RE = re.compile(r"^[A-Za-z]:[\\/]")
@@ -162,6 +164,8 @@ def _validate_search_summaries(value: Any) -> None:
 def _validate_basket(value: Any) -> None:
     if not isinstance(value, list):
         raise TypeError("basket_identities must be a list")
+    if len(value) > MAX_SELECTED_PAPERS:
+        raise ValueError("basket_identities exceeds the accepted maximum")
     fields = frozenset({"paper_id", "source_version"})
     seen: set[tuple[str, str]] = set()
     for index, paper in enumerate(value):
@@ -297,6 +301,121 @@ def _replace(state: Mapping[str, Any], key: str, value: Any) -> dict[str, Any]:
     return updated
 
 
+class SourceSwitchConfirmationRequired(ValueError):
+    """Raised when changing source authority would clear a non-empty basket."""
+
+
+def set_source_mode(
+    state: Mapping[str, Any],
+    source_mode: str,
+    *,
+    confirm_clear: bool = False,
+) -> dict[str, Any]:
+    """Deliberately change the single basket authority, clearing only with confirmation."""
+    if source_mode not in SOURCE_MODES:
+        raise ValueError("unsupported source mode")
+    current = migrate_gradio_state(state)
+    if source_mode == current["source_mode"]:
+        return current
+    if current["basket_identities"] and not confirm_clear:
+        raise SourceSwitchConfirmationRequired(
+            "changing paper source requires confirmation to clear the selected basket"
+        )
+    current["source_mode"] = source_mode
+    current["basket_identities"] = []
+    current["result_reference"] = None
+    validate_gradio_state(current)
+    return current
+
+
+def append_search_summary(
+    state: Mapping[str, Any],
+    summary: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Retain one portable explicit-search summary in submission order."""
+    current = migrate_gradio_state(state)
+    candidate = json.loads(json.dumps(summary, ensure_ascii=False, allow_nan=False))
+    _validate_search_summaries([candidate])
+    if any(item["search_id"] == candidate["search_id"] for item in current["search_summaries"]):
+        return current
+    current["search_summaries"].append(candidate)
+    validate_gradio_state(current)
+    return current
+
+
+def add_basket_identity(
+    state: Mapping[str, Any],
+    *,
+    source_mode: str,
+    paper_id: str,
+    source_version: str,
+) -> dict[str, Any]:
+    """Append one exact paper identity without changing existing deterministic order."""
+    current = migrate_gradio_state(state)
+    if source_mode != current["source_mode"]:
+        raise ValueError("paper authority differs from the active basket source")
+    candidate = {
+        "paper_id": _require_text(paper_id, "paper_id"),
+        "source_version": _require_text(source_version, "source_version"),
+    }
+    if candidate in current["basket_identities"]:
+        return current
+    if len(current["basket_identities"]) >= MAX_SELECTED_PAPERS:
+        raise ValueError("selected-paper basket reached the accepted maximum")
+    current["basket_identities"].append(candidate)
+    current["result_reference"] = None
+    validate_gradio_state(current)
+    return current
+
+
+def remove_basket_identity(state: Mapping[str, Any], selection_index: int) -> dict[str, Any]:
+    """Remove one paper by its deterministic basket position."""
+    current = migrate_gradio_state(state)
+    if (
+        isinstance(selection_index, bool)
+        or not isinstance(selection_index, int)
+        or not 0 <= selection_index < len(current["basket_identities"])
+    ):
+        raise ValueError("basket selection index is invalid")
+    current["basket_identities"].pop(selection_index)
+    current["result_reference"] = None
+    validate_gradio_state(current)
+    return current
+
+
+def move_basket_identity(
+    state: Mapping[str, Any],
+    selection_index: int,
+    offset: int,
+) -> dict[str, Any]:
+    """Move one selected paper by one position while retaining exact identities."""
+    current = migrate_gradio_state(state)
+    if isinstance(offset, bool) or offset not in {-1, 1}:
+        raise ValueError("basket move offset must be -1 or 1")
+    if (
+        isinstance(selection_index, bool)
+        or not isinstance(selection_index, int)
+        or not 0 <= selection_index < len(current["basket_identities"])
+    ):
+        raise ValueError("basket selection index is invalid")
+    target = selection_index + offset
+    if not 0 <= target < len(current["basket_identities"]):
+        return current
+    current["basket_identities"][selection_index], current["basket_identities"][target] = (
+        current["basket_identities"][target],
+        current["basket_identities"][selection_index],
+    )
+    current["result_reference"] = None
+    validate_gradio_state(current)
+    return current
+
+
+def basket_ready(state: Mapping[str, Any]) -> bool:
+    """Return whether the selected basket satisfies the accepted generation bounds."""
+    current = migrate_gradio_state(state)
+    return MIN_SELECTED_PAPERS <= len(current["basket_identities"]) <= MAX_SELECTED_PAPERS
+
+
 def set_locale(state: Mapping[str, Any], locale: str) -> dict[str, Any]:
     """Change presentation language while preserving every other state field."""
     if locale not in LOCALES:
@@ -345,14 +464,23 @@ __all__ = [
     "GRADIO_STATE_SCHEMA_VERSION",
     "LEGACY_GRADIO_STATE_SCHEMA_VERSION",
     "LOCALES",
+    "MAX_SELECTED_PAPERS",
+    "MIN_SELECTED_PAPERS",
     "PANE_IDS",
     "SOURCE_MODES",
+    "SourceSwitchConfirmationRequired",
+    "add_basket_identity",
+    "append_search_summary",
+    "basket_ready",
     "migrate_gradio_state",
     "navigate_relative",
     "navigate_to",
     "new_gradio_state",
     "portable_json",
+    "move_basket_identity",
+    "remove_basket_identity",
     "set_appearance",
     "set_locale",
+    "set_source_mode",
     "validate_gradio_state",
 ]

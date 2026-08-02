@@ -65,13 +65,22 @@ def test_empty_shell_inventory_has_exactly_three_primary_panes() -> None:
         "schema_version": 1,
         "framework": "gradio",
         "primary_panes": [
-            {"id": "papers", "position": 1, "operational_controls": []},
+            {"id": "papers", "position": 1, "operational_controls": ["search"]},
             {"id": "configuration", "position": 2, "operational_controls": []},
             {"id": "review", "position": 3, "operational_controls": []},
         ],
-        "passive_controls": ["locale", "appearance", "back", "next"],
-        "operational_actions": [],
-        "source_modes_reserved": ["fixed_local", "arxiv"],
+        "passive_controls": [
+            "locale",
+            "appearance",
+            "back",
+            "next",
+            "source_switch",
+            "basket_add",
+            "basket_remove",
+            "basket_reorder",
+        ],
+        "operational_actions": ["explicit_arxiv_search"],
+        "source_modes": ["fixed_local", "arxiv"],
     }
     json.dumps(inventory, allow_nan=False, sort_keys=True)
 
@@ -92,10 +101,13 @@ def test_gradio_component_tree_contains_exact_primary_pane_contract() -> None:
         "structlitrag-pane-review",
     ]
     assert [component["props"]["visible"] for component in primary] == [True, False, False]
-    assert len(demo.config["dependencies"]) == 4
-    assert all(
-        dependency["show_progress"] == "hidden" for dependency in demo.config["dependencies"]
-    )
+    assert len(demo.config["dependencies"]) == 10
+    assert [dependency["show_progress"] for dependency in demo.config["dependencies"]].count(
+        "minimal"
+    ) == 1
+    assert [dependency["show_progress"] for dependency in demo.config["dependencies"]].count(
+        "hidden"
+    ) == 9
 
 
 def test_locale_appearance_and_navigation_callbacks_preserve_business_state() -> None:
@@ -202,6 +214,8 @@ def test_adapter_imports_only_gradio_and_pure_shell_contracts() -> None:
         "app.gradio_state",
         "app.i18n",
         "app.theme",
+        "app.components.gradio_papers",
+        "functools",
     }
 
 
@@ -257,4 +271,4 @@ print(json.dumps({"loaded": loaded, "pane": state["active_pane"], "components": 
     )
     assert completed.returncode == 0, completed.stderr
     result = json.loads(completed.stdout.strip().splitlines()[-1])
-    assert result == {"loaded": [], "pane": "configuration", "components": 22}
+    assert result == {"loaded": [], "pane": "papers", "components": 44}

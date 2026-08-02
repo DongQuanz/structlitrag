@@ -3,12 +3,24 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from functools import partial
 from typing import Any
 
 import gradio as gr
 
+from app.components.gradio_papers import (
+    Pane1Services,
+    add_discovery_papers,
+    default_pane1_services,
+    move_selected_paper,
+    pane1_view,
+    remove_selected_paper,
+    submit_arxiv_search,
+    switch_paper_source,
+)
 from app.gradio_state import (
     PANE_IDS,
+    basket_ready,
     migrate_gradio_state,
     navigate_relative,
     set_appearance,
@@ -25,22 +37,34 @@ _PANE_KEYS = {
 
 
 def component_inventory() -> dict[str, Any]:
-    """Return the JSON-safe contract inventory for the intentionally empty shell."""
+    """Return the JSON-safe contract inventory for the T02 workspace."""
     return {
         "schema_version": 1,
         "framework": "gradio",
         "primary_panes": [
-            {"id": "papers", "position": 1, "operational_controls": []},
+            {"id": "papers", "position": 1, "operational_controls": ["search"]},
             {"id": "configuration", "position": 2, "operational_controls": []},
             {"id": "review", "position": 3, "operational_controls": []},
         ],
-        "passive_controls": ["locale", "appearance", "back", "next"],
-        "operational_actions": [],
-        "source_modes_reserved": ["fixed_local", "arxiv"],
+        "passive_controls": [
+            "locale",
+            "appearance",
+            "back",
+            "next",
+            "source_switch",
+            "basket_add",
+            "basket_remove",
+            "basket_reorder",
+        ],
+        "operational_actions": ["explicit_arxiv_search"],
+        "source_modes": ["fixed_local", "arxiv"],
     }
 
 
-def shell_view(state: Mapping[str, Any]) -> dict[str, Any]:
+def shell_view(
+    state: Mapping[str, Any],
+    paper_services: Pane1Services | None = None,
+) -> dict[str, Any]:
     """Build a pure localized presentation view from portable state."""
     current = migrate_gradio_state(state)
     locale = current["locale"]
@@ -54,7 +78,7 @@ def shell_view(state: Mapping[str, Any]) -> dict[str, Any]:
         }
         for pane, key in _PANE_KEYS.items()
     }
-    return {
+    view = {
         "state": current,
         "title": message(locale, "app.title"),
         "subtitle": message(locale, "app.subtitle"),
@@ -78,25 +102,61 @@ def shell_view(state: Mapping[str, Any]) -> dict[str, Any]:
         "next_visible": pane_index < len(PANE_IDS) - 1,
         "appearance_style": appearance_style(current["appearance"]),
     }
+    view["papers_view"] = pane1_view(current, paper_services)
+    return view
 
 
-def passive_locale_transition(locale: str, state: Mapping[str, Any]) -> dict[str, Any]:
+def passive_locale_transition(
+    locale: str,
+    state: Mapping[str, Any],
+    paper_services: Pane1Services | None = None,
+) -> dict[str, Any]:
     """Pure locale callback boundary with no operational authority."""
-    return shell_view(set_locale(state, locale))
+    return shell_view(set_locale(state, locale), paper_services)
 
 
-def passive_appearance_transition(appearance: str, state: Mapping[str, Any]) -> dict[str, Any]:
+def passive_appearance_transition(
+    appearance: str,
+    state: Mapping[str, Any],
+    paper_services: Pane1Services | None = None,
+) -> dict[str, Any]:
     """Pure appearance callback boundary with no operational authority."""
-    return shell_view(set_appearance(state, appearance))
+    return shell_view(set_appearance(state, appearance), paper_services)
 
 
-def passive_navigation_transition(offset: int, state: Mapping[str, Any]) -> dict[str, Any]:
+def passive_navigation_transition(
+    offset: int,
+    state: Mapping[str, Any],
+    paper_services: Pane1Services | None = None,
+) -> dict[str, Any]:
     """Pure pane-navigation callback boundary with no operational authority."""
-    return shell_view(navigate_relative(state, offset))
+    current = migrate_gradio_state(state)
+    if offset == 1 and current["active_pane"] == "papers" and not basket_ready(current):
+        view = shell_view(current, paper_services)
+        view["papers_view"] = pane1_view(
+            current,
+            paper_services,
+            notice=message(current["locale"], "papers.basket.advance_required"),
+        )
+        return view
+    return shell_view(navigate_relative(current, offset), paper_services)
 
 
 def _updates(view: Mapping[str, Any]) -> tuple[Any, ...]:
     panes = view["panes"]
+    papers = view["papers_view"]
+    discovery_selection_update = {
+        "choices": papers["discovery_choices"],
+        "label": papers["discovery_heading"],
+    }
+    if papers["clear_discovery_selection"]:
+        discovery_selection_update["value"] = []
+    basket_selection_update = {
+        "choices": papers["basket_choices"],
+        "label": papers["basket_heading"],
+    }
+    if papers["clear_basket_selection"]:
+        basket_selection_update["value"] = None
     return (
         view["state"],
         view["appearance_style"],
@@ -126,29 +186,112 @@ def _updates(view: Mapping[str, Any]) -> tuple[Any, ...]:
         gr.update(value=panes["review"]["description"]),
         gr.update(value=view["back_label"], visible=view["back_visible"]),
         gr.update(value=view["next_label"], visible=view["next_visible"]),
+        gr.update(
+            label=papers["source_label"],
+            choices=papers["source_choices"],
+            value=view["state"]["source_mode"],
+        ),
+        gr.update(label=papers["confirm_label"], value=False),
+        gr.update(value=papers["switch_label"]),
+        gr.update(
+            label=papers["query_label"],
+            placeholder=papers["query_placeholder"],
+            visible=papers["search_visible"],
+        ),
+        gr.update(value=papers["search_label"], visible=papers["search_visible"]),
+        gr.update(value=papers["status"]),
+        gr.update(value=f"### {papers['discovery_heading']}"),
+        gr.update(value=papers["discovery_markdown"]),
+        gr.update(**discovery_selection_update),
+        gr.update(value=papers["add_label"]),
+        gr.update(value=f"### {papers['basket_heading']}"),
+        gr.update(value=papers["basket_markdown"]),
+        gr.update(**basket_selection_update),
+        gr.update(value=papers["remove_label"]),
+        gr.update(value=papers["move_up_label"]),
+        gr.update(value=papers["move_down_label"]),
+        gr.update(value=papers["basket_status"]),
     )
 
 
-def _locale_callback(locale: str, state: Mapping[str, Any]) -> tuple[Any, ...]:
-    return _updates(passive_locale_transition(locale, state))
+def _locale_callback(
+    locale: str, state: Mapping[str, Any], services: Pane1Services
+) -> tuple[Any, ...]:
+    return _updates(passive_locale_transition(locale, state, services))
 
 
-def _appearance_callback(appearance: str, state: Mapping[str, Any]) -> tuple[Any, ...]:
-    return _updates(passive_appearance_transition(appearance, state))
+def _appearance_callback(
+    appearance: str, state: Mapping[str, Any], services: Pane1Services
+) -> tuple[Any, ...]:
+    return _updates(passive_appearance_transition(appearance, state, services))
 
 
-def _back_callback(state: Mapping[str, Any]) -> tuple[Any, ...]:
-    return _updates(passive_navigation_transition(-1, state))
+def _back_callback(state: Mapping[str, Any], services: Pane1Services) -> tuple[Any, ...]:
+    return _updates(passive_navigation_transition(-1, state, services))
 
 
-def _next_callback(state: Mapping[str, Any]) -> tuple[Any, ...]:
-    return _updates(passive_navigation_transition(1, state))
+def _next_callback(state: Mapping[str, Any], services: Pane1Services) -> tuple[Any, ...]:
+    return _updates(passive_navigation_transition(1, state, services))
 
 
-def build_app(initial_state: Mapping[str, Any] | None = None) -> gr.Blocks:
-    """Construct the passive Gradio shell without touching application services."""
-    view = shell_view(migrate_gradio_state(initial_state))
+def _paper_updates(papers: Mapping[str, Any], services: Pane1Services) -> tuple[Any, ...]:
+    view = shell_view(papers["state"], services)
+    view["papers_view"] = papers
+    return _updates(view)
+
+
+def _source_callback(
+    source_mode: str,
+    confirm_clear: bool,
+    state: Mapping[str, Any],
+    services: Pane1Services,
+) -> tuple[Any, ...]:
+    return _paper_updates(
+        switch_paper_source(source_mode, confirm_clear, state, services), services
+    )
+
+
+def _search_callback(
+    query: str, state: Mapping[str, Any], services: Pane1Services
+) -> tuple[Any, ...]:
+    return _paper_updates(submit_arxiv_search(query, state, services), services)
+
+
+def _add_callback(
+    selection_indexes: list[str] | None,
+    state: Mapping[str, Any],
+    services: Pane1Services,
+) -> tuple[Any, ...]:
+    return _paper_updates(add_discovery_papers(selection_indexes or (), state, services), services)
+
+
+def _remove_callback(
+    selection_index: str | None,
+    state: Mapping[str, Any],
+    services: Pane1Services,
+) -> tuple[Any, ...]:
+    return _paper_updates(remove_selected_paper(selection_index, state, services), services)
+
+
+def _move_callback(
+    offset: int,
+    selection_index: str | None,
+    state: Mapping[str, Any],
+    services: Pane1Services,
+) -> tuple[Any, ...]:
+    return _paper_updates(move_selected_paper(selection_index, offset, state, services), services)
+
+
+def build_app(
+    initial_state: Mapping[str, Any] | None = None,
+    *,
+    paper_services: Pane1Services | None = None,
+) -> gr.Blocks:
+    """Construct the Gradio workspace without executing an operational action."""
+    services = paper_services or default_pane1_services()
+    view = shell_view(migrate_gradio_state(initial_state), services)
     panes = view["panes"]
+    papers = view["papers_view"]
 
     with gr.Blocks(analytics_enabled=False, title="StructLitRAG") as demo:
         state = gr.State(value=view["state"])
@@ -187,6 +330,61 @@ def build_app(initial_state: Mapping[str, Any] | None = None) -> gr.Blocks:
             ) as papers_group:
                 papers_title = gr.Markdown(f"## {panes['papers']['title']}")
                 papers_description = gr.Markdown(panes["papers"]["description"])
+                source_mode = gr.Radio(
+                    choices=papers["source_choices"],
+                    value=view["state"]["source_mode"],
+                    label=papers["source_label"],
+                    interactive=True,
+                    elem_id="structlitrag-paper-source",
+                )
+                confirm_clear = gr.Checkbox(
+                    value=False,
+                    label=papers["confirm_label"],
+                    elem_id="structlitrag-source-confirm",
+                )
+                switch_source = gr.Button(
+                    papers["switch_label"], elem_id="structlitrag-source-apply"
+                )
+                query = gr.Textbox(
+                    label=papers["query_label"],
+                    placeholder=papers["query_placeholder"],
+                    visible=papers["search_visible"],
+                    elem_id="structlitrag-search-query",
+                )
+                search = gr.Button(
+                    papers["search_label"],
+                    visible=papers["search_visible"],
+                    variant="primary",
+                    elem_id="structlitrag-search-submit",
+                )
+                paper_status = gr.Markdown(papers["status"], elem_classes=["slr-muted"])
+                discovery_heading = gr.Markdown(f"### {papers['discovery_heading']}")
+                discovery_cards = gr.Markdown(
+                    papers["discovery_markdown"],
+                    elem_id="structlitrag-discovery-cards",
+                )
+                discovery_choices = gr.CheckboxGroup(
+                    choices=papers["discovery_choices"],
+                    label=papers["discovery_heading"],
+                    elem_id="structlitrag-discovery-selection",
+                )
+                add_to_basket = gr.Button(papers["add_label"], elem_id="structlitrag-basket-add")
+                basket_heading = gr.Markdown(f"### {papers['basket_heading']}")
+                basket_cards = gr.Markdown(
+                    papers["basket_markdown"], elem_id="structlitrag-basket-cards"
+                )
+                basket_selection = gr.Radio(
+                    choices=papers["basket_choices"],
+                    label=papers["basket_heading"],
+                    elem_id="structlitrag-basket-selection",
+                )
+                with gr.Row():
+                    remove_from_basket = gr.Button(papers["remove_label"])
+                    move_up = gr.Button(papers["move_up_label"])
+                    move_down = gr.Button(papers["move_down_label"])
+                basket_status = gr.Markdown(
+                    papers["basket_status"], elem_id="structlitrag-basket-status"
+                )
 
             with gr.Group(
                 visible=panes["configuration"]["visible"],
@@ -236,9 +434,26 @@ def build_app(initial_state: Mapping[str, Any] | None = None) -> gr.Blocks:
             review_description,
             back,
             next_button,
+            source_mode,
+            confirm_clear,
+            switch_source,
+            query,
+            search,
+            paper_status,
+            discovery_heading,
+            discovery_cards,
+            discovery_choices,
+            add_to_basket,
+            basket_heading,
+            basket_cards,
+            basket_selection,
+            remove_from_basket,
+            move_up,
+            move_down,
+            basket_status,
         ]
         locale.change(
-            _locale_callback,
+            partial(_locale_callback, services=services),
             inputs=[locale, state],
             outputs=outputs,
             queue=False,
@@ -246,7 +461,7 @@ def build_app(initial_state: Mapping[str, Any] | None = None) -> gr.Blocks:
             api_visibility="private",
         )
         appearance.change(
-            _appearance_callback,
+            partial(_appearance_callback, services=services),
             inputs=[appearance, state],
             outputs=outputs,
             queue=False,
@@ -254,7 +469,7 @@ def build_app(initial_state: Mapping[str, Any] | None = None) -> gr.Blocks:
             api_visibility="private",
         )
         back.click(
-            _back_callback,
+            partial(_back_callback, services=services),
             inputs=[state],
             outputs=outputs,
             queue=False,
@@ -262,8 +477,56 @@ def build_app(initial_state: Mapping[str, Any] | None = None) -> gr.Blocks:
             api_visibility="private",
         )
         next_button.click(
-            _next_callback,
+            partial(_next_callback, services=services),
             inputs=[state],
+            outputs=outputs,
+            queue=False,
+            show_progress="hidden",
+            api_visibility="private",
+        )
+        switch_source.click(
+            partial(_source_callback, services=services),
+            inputs=[source_mode, confirm_clear, state],
+            outputs=outputs,
+            queue=False,
+            show_progress="hidden",
+            api_visibility="private",
+        )
+        search.click(
+            partial(_search_callback, services=services),
+            inputs=[query, state],
+            outputs=outputs,
+            queue=False,
+            show_progress="minimal",
+            api_visibility="private",
+        )
+        add_to_basket.click(
+            partial(_add_callback, services=services),
+            inputs=[discovery_choices, state],
+            outputs=outputs,
+            queue=False,
+            show_progress="hidden",
+            api_visibility="private",
+        )
+        remove_from_basket.click(
+            partial(_remove_callback, services=services),
+            inputs=[basket_selection, state],
+            outputs=outputs,
+            queue=False,
+            show_progress="hidden",
+            api_visibility="private",
+        )
+        move_up.click(
+            partial(_move_callback, -1, services=services),
+            inputs=[basket_selection, state],
+            outputs=outputs,
+            queue=False,
+            show_progress="hidden",
+            api_visibility="private",
+        )
+        move_down.click(
+            partial(_move_callback, 1, services=services),
+            inputs=[basket_selection, state],
             outputs=outputs,
             queue=False,
             show_progress="hidden",

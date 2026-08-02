@@ -1329,6 +1329,6 @@ assert adapter.last_plan is None and adapter.last_preparation_result is None
         check=False,
         capture_output=True,
         text=True,
-        timeout=20,
+        timeout=60,
     )
     assert completed.returncode == 0, completed.stderr

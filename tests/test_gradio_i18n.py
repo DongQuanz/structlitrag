@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from string import Formatter
+
 import pytest
 
 from app.i18n import (
@@ -17,7 +19,7 @@ def test_english_and_vietnamese_catalogs_are_complete_and_stable() -> None:
     validate_catalogs()
     assert SUPPORTED_LOCALES == ("en", "vi")
     assert set(CATALOGS["en"]) == set(CATALOGS["vi"])
-    assert len(CATALOGS["en"]) == 23
+    assert len(CATALOGS["en"]) == 61
     assert all(key == key.strip() and "." in key for key in CATALOGS["en"])
     assert all(value.strip() for catalog in CATALOGS.values() for value in catalog.values())
 
@@ -25,10 +27,20 @@ def test_english_and_vietnamese_catalogs_are_complete_and_stable() -> None:
 @pytest.mark.parametrize("locale", SUPPORTED_LOCALES)
 def test_every_shell_message_resolves_for_every_locale(locale: str) -> None:
     for key in CATALOGS[locale]:
-        if key == "step.indicator":
-            rendered = message(locale, key, current=1, total=3, name="Papers")
-        else:
-            rendered = message(locale, key)
+        fields = {
+            field_name
+            for _, field_name, _, _ in Formatter().parse(CATALOGS[locale][key])
+            if field_name is not None
+        }
+        values = {
+            "current": 1,
+            "total": 3,
+            "name": "Papers",
+            "count": 2,
+            "minimum": 2,
+            "maximum": 10,
+        }
+        rendered = message(locale, key, **{field: values[field] for field in fields})
         assert rendered
         assert "{" not in rendered
 
