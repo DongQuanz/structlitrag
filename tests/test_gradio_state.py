@@ -13,6 +13,7 @@ from app.gradio_state import (
     navigate_to,
     new_gradio_state,
     portable_json,
+    reset_guided_review,
     set_appearance,
     set_locale,
     validate_gradio_state,
@@ -65,6 +66,7 @@ def test_default_state_is_complete_versioned_json_safe_and_detached() -> None:
             "dimensions": list(CANONICAL_DIMENSIONS),
         },
         "result_reference": None,
+        "result_status": "empty",
     }
     assert first is not second
     assert first["review_configuration"] is not second["review_configuration"]
@@ -109,6 +111,23 @@ def test_relative_navigation_is_bounded_and_deterministic() -> None:
     assert PANE_IDS == ("papers", "configuration", "review")
 
 
+def test_reset_guided_review_preserves_only_locale_and_appearance() -> None:
+    state = _populated_state()
+    state["locale"] = "vi"
+    state["appearance"] = "dark"
+    state["active_pane"] = "review"
+
+    reset = reset_guided_review(state)
+
+    expected = new_gradio_state()
+    expected["locale"] = "vi"
+    expected["appearance"] = "dark"
+    assert reset == expected
+    assert state["basket_identities"]
+    assert state["result_reference"] is not None
+    validate_gradio_state(reset)
+
+
 def test_schema_zero_migrates_without_losing_portable_authority() -> None:
     current = _populated_state()
     legacy = {
@@ -134,18 +153,32 @@ def test_schema_zero_migrates_without_losing_portable_authority() -> None:
     assert migrated["basket_identities"] == current["basket_identities"]
     assert migrated["review_configuration"] == current["review_configuration"]
     assert migrated["result_reference"] == current["result_reference"]
+    assert migrated["result_status"] == "ready"
     assert migrated["basket_identities"] is not legacy["basket_identities"]
+
+
+def test_schema_one_migrates_with_content_free_result_status() -> None:
+    previous = _populated_state()
+    previous.pop("result_status")
+    previous["schema_version"] = 1
+
+    migrated = migrate_gradio_state(previous)
+
+    assert migrated["schema_version"] == GRADIO_STATE_SCHEMA_VERSION
+    assert migrated["result_status"] == "ready"
+    assert migrated["result_reference"] == previous["result_reference"]
 
 
 @pytest.mark.parametrize(
     "mutation",
     [
         lambda state: state.update({"client": object()}),
-        lambda state: state.update({"schema_version": 2}),
+        lambda state: state.update({"schema_version": 3}),
         lambda state: state.update({"locale": "fr"}),
         lambda state: state.update({"appearance": "sepia"}),
         lambda state: state.update({"active_pane": "operations"}),
         lambda state: state.update({"source_mode": "mixed"}),
+        lambda state: state.update({"result_status": "private_failure"}),
         lambda state: state["review_configuration"].update({"prompt": "hidden"}),
         lambda state: state["review_configuration"].update({"citation_objects": []}),
         lambda state: state["review_configuration"].update({"model_payload": {}}),

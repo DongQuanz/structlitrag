@@ -254,6 +254,10 @@ def test_duplicate_delivery_replays_exact_cache_and_passive_actions_never_genera
     localized = passive_locale_transition("vi", generated["state"], papers, services)
     themed = passive_appearance_transition("dark", localized["state"], papers, services)
     passive_navigation_transition(-1, themed["state"], papers, services)
+    assert _downloads(localized["result_view"]) == _downloads(generated)
+    assert "Tải bản tổng quan Markdown" in localized["result_view"]["downloads_html"]
+    assert localized["state"]["result_status"] == "ready"
+    assert themed["state"]["result_status"] == "ready"
     assert calls == {"generate": 1}
 
 

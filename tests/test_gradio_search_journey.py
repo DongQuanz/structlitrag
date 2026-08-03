@@ -75,6 +75,8 @@ def test_repeated_explicit_queries_accumulate_exact_cross_query_basket() -> None
 
     first = submit_arxiv_search("first discovery topic", state, services)
     assert calls == {"search": 1}
+    assert " — " in first["discovery_choices"][0][0]
+    assert "â€”" not in first["discovery_choices"][0][0]
     first_key = first["discovery_choices"][0][1]
     selected_first = add_discovery_papers([first_key], first["state"], services)
     assert [item["paper_id"] for item in selected_first["state"]["basket_identities"]] == [
@@ -159,7 +161,7 @@ def test_locale_theme_navigation_and_app_construction_preserve_authority_without
     assert state["appearance"] == "dark"
     assert state["active_pane"] == "configuration"
     assert len(state["basket_identities"]) == 2
-    assert len(demo.config["dependencies"]) == 14
+    assert len(demo.config["dependencies"]) == 17
 
 
 def test_lost_runtime_authority_fails_safely_and_never_silently_researches() -> None:
@@ -187,7 +189,7 @@ def test_search_cards_are_bounded_safe_and_hide_backend_authority() -> None:
     assert 'href="https://arxiv.org/abs/2401.00001v1"' in rendered
     assert "cs.AI, cs.CL, cs.IR" in rendered
     assert "cs.LG" not in rendered
-    assert "â€¦" in rendered
+    assert "…" in rendered
     for hidden in (
         "metadata_id",
         "request_id",

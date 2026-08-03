@@ -10,7 +10,8 @@ from typing import Any
 
 from src.dimensions import CANONICAL_DIMENSIONS
 
-GRADIO_STATE_SCHEMA_VERSION = 1
+GRADIO_STATE_SCHEMA_VERSION = 2
+PREVIOUS_GRADIO_STATE_SCHEMA_VERSION = 1
 LEGACY_GRADIO_STATE_SCHEMA_VERSION = 0
 
 LOCALES = ("en", "vi")
@@ -19,6 +20,14 @@ PANE_IDS = ("papers", "configuration", "review")
 SOURCE_MODES = ("fixed_local", "arxiv")
 MIN_SELECTED_PAPERS = 2
 MAX_SELECTED_PAPERS = 10
+RESULT_STATUSES = (
+    "empty",
+    "ready",
+    "configuration_invalid",
+    "generation_failed",
+    "runtime_missing",
+    "projection_failed",
+)
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _WINDOWS_PATH_RE = re.compile(r"^[A-Za-z]:[\\/]")
@@ -60,8 +69,11 @@ _STATE_FIELDS = frozenset(
         "basket_identities",
         "review_configuration",
         "result_reference",
+        "result_status",
     }
 )
+
+_PREVIOUS_STATE_FIELDS = _STATE_FIELDS - {"result_status"}
 
 _LEGACY_FIELDS = frozenset(
     {
@@ -220,6 +232,7 @@ def new_gradio_state() -> dict[str, Any]:
             "dimensions": list(CANONICAL_DIMENSIONS),
         },
         "result_reference": None,
+        "result_status": "empty",
     }
 
 
@@ -242,6 +255,10 @@ def validate_gradio_state(state: Mapping[str, Any]) -> None:
     _validate_basket(state["basket_identities"])
     _validate_configuration(state["review_configuration"])
     _validate_result_reference(state["result_reference"])
+    if state["result_status"] not in RESULT_STATUSES:
+        raise ValueError("unsupported result status")
+    if state["result_status"] == "ready" and state["result_reference"] is None:
+        raise ValueError("ready result status requires an exact result reference")
     _walk_json_safe(state)
     json.dumps(state, ensure_ascii=False, allow_nan=False, sort_keys=True)
 
@@ -264,6 +281,16 @@ def _validate_legacy_state(state: Mapping[str, Any]) -> None:
     _walk_json_safe(state)
 
 
+def _validate_previous_state(state: Mapping[str, Any]) -> None:
+    _require_exact_fields(state, _PREVIOUS_STATE_FIELDS, "schema-1 Gradio state")
+    if state["schema_version"] != PREVIOUS_GRADIO_STATE_SCHEMA_VERSION:
+        raise ValueError("unsupported schema-1 Gradio state version")
+    candidate = dict(state)
+    candidate["schema_version"] = GRADIO_STATE_SCHEMA_VERSION
+    candidate["result_status"] = "ready" if candidate["result_reference"] is not None else "empty"
+    validate_gradio_state(candidate)
+
+
 def migrate_gradio_state(value: Mapping[str, Any] | None) -> dict[str, Any]:
     """Return a validated detached current record, migrating schema 0 deterministically."""
     if value is None:
@@ -272,6 +299,11 @@ def migrate_gradio_state(value: Mapping[str, Any] | None) -> dict[str, Any]:
         raise TypeError("portable Gradio state must be an object")
     elif value.get("schema_version") == GRADIO_STATE_SCHEMA_VERSION:
         state = json.loads(json.dumps(value, ensure_ascii=False, allow_nan=False))
+    elif value.get("schema_version") == PREVIOUS_GRADIO_STATE_SCHEMA_VERSION:
+        _validate_previous_state(value)
+        state = json.loads(json.dumps(value, ensure_ascii=False, allow_nan=False))
+        state["schema_version"] = GRADIO_STATE_SCHEMA_VERSION
+        state["result_status"] = "ready" if state["result_reference"] is not None else "empty"
     elif value.get("schema_version") == LEGACY_GRADIO_STATE_SCHEMA_VERSION:
         _validate_legacy_state(value)
         state = {
@@ -287,6 +319,7 @@ def migrate_gradio_state(value: Mapping[str, Any] | None) -> dict[str, Any]:
                 "dimensions": value["dimensions"],
             },
             "result_reference": value["result_reference"],
+            "result_status": "ready" if value["result_reference"] is not None else "empty",
         }
         state = json.loads(json.dumps(state, ensure_ascii=False, allow_nan=False))
     else:
@@ -325,6 +358,7 @@ def set_source_mode(
     current["source_mode"] = source_mode
     current["basket_identities"] = []
     current["result_reference"] = None
+    current["result_status"] = "empty"
     validate_gradio_state(current)
     return current
 
@@ -365,6 +399,7 @@ def add_basket_identity(
         raise ValueError("selected-paper basket reached the accepted maximum")
     current["basket_identities"].append(candidate)
     current["result_reference"] = None
+    current["result_status"] = "empty"
     validate_gradio_state(current)
     return current
 
@@ -380,6 +415,7 @@ def remove_basket_identity(state: Mapping[str, Any], selection_index: int) -> di
         raise ValueError("basket selection index is invalid")
     current["basket_identities"].pop(selection_index)
     current["result_reference"] = None
+    current["result_status"] = "empty"
     validate_gradio_state(current)
     return current
 
@@ -407,6 +443,7 @@ def move_basket_identity(
         current["basket_identities"][selection_index],
     )
     current["result_reference"] = None
+    current["result_status"] = "empty"
     validate_gradio_state(current)
     return current
 
@@ -454,6 +491,7 @@ def set_review_configuration(
     if configuration != current["review_configuration"]:
         current["review_configuration"] = configuration
         current["result_reference"] = None
+        current["result_status"] = "empty"
     validate_gradio_state(current)
     return current
 
@@ -470,6 +508,7 @@ def set_result_reference(
         "result_id": _require_sha256(result_id, "result_reference.result_id"),
         "request_id": _require_sha256(request_id, "result_reference.request_id"),
     }
+    current["result_status"] = "ready"
     validate_gradio_state(current)
     return current
 
@@ -478,8 +517,35 @@ def clear_result_reference(state: Mapping[str, Any]) -> dict[str, Any]:
     """Forget only portable result authority without touching runtime artifacts."""
     current = migrate_gradio_state(state)
     current["result_reference"] = None
+    current["result_status"] = "empty"
     validate_gradio_state(current)
     return current
+
+
+def set_result_status(state: Mapping[str, Any], status: str) -> dict[str, Any]:
+    """Retain one content-free result/recovery status for passive localization."""
+    if status not in RESULT_STATUSES:
+        raise ValueError("unsupported result status")
+    current = migrate_gradio_state(state)
+    if status == "ready" and current["result_reference"] is None:
+        raise ValueError("ready result status requires an exact result reference")
+    current["result_status"] = status
+    validate_gradio_state(current)
+    return current
+
+
+def reset_guided_review(state: Mapping[str, Any]) -> dict[str, Any]:
+    """Start a new guided review while preserving presentation preferences only.
+
+    Runtime registries and persistent artifacts are deliberately outside portable state, so this
+    transition cannot delete catalogs, source files, indexes, runs, or generated exports.
+    """
+    current = migrate_gradio_state(state)
+    reset = new_gradio_state()
+    reset["locale"] = current["locale"]
+    reset["appearance"] = current["appearance"]
+    validate_gradio_state(reset)
+    return reset
 
 
 def set_locale(state: Mapping[str, Any], locale: str) -> dict[str, Any]:
@@ -533,6 +599,8 @@ __all__ = [
     "MAX_SELECTED_PAPERS",
     "MIN_SELECTED_PAPERS",
     "PANE_IDS",
+    "PREVIOUS_GRADIO_STATE_SCHEMA_VERSION",
+    "RESULT_STATUSES",
     "SOURCE_MODES",
     "SourceSwitchConfirmationRequired",
     "add_basket_identity",
@@ -548,10 +616,12 @@ __all__ = [
     "portable_json",
     "move_basket_identity",
     "remove_basket_identity",
+    "reset_guided_review",
     "set_appearance",
     "set_locale",
     "set_review_configuration",
     "set_result_reference",
+    "set_result_status",
     "set_source_mode",
     "validate_gradio_state",
 ]

@@ -18,6 +18,7 @@ from app.gradio_state import (
     clear_result_reference,
     migrate_gradio_state,
     set_result_reference,
+    set_result_status,
 )
 from app.i18n import message
 from app.review_result import (
@@ -45,6 +46,14 @@ _PROGRESS_ORDER = (
     "result.progress.writing",
 )
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_RESULT_STATUS_KEYS = {
+    "empty": "result.status.empty",
+    "ready": "result.status.ready",
+    "configuration_invalid": "result.recovery.configuration_invalid",
+    "generation_failed": "result.recovery.generation_failed",
+    "runtime_missing": "result.recovery.runtime_missing",
+    "projection_failed": "result.recovery.projection_failed",
+}
 
 
 class RuntimeResultMissing(LookupError):
@@ -199,7 +208,7 @@ def _downloads_html(locale: str, public: PublicReviewResult) -> str:
         ),
     )
     return (
-        '<nav class="slr-downloads" aria-label="Downloads">'
+        f'<nav class="slr-downloads" aria-label="{html.escape(message(locale, "a11y.downloads"))}">'
         + "".join(
             _data_download(label=label, filename=filename, mime=mime, payload=payload)
             for label, filename, mime, payload in downloads
@@ -208,13 +217,17 @@ def _downloads_html(locale: str, public: PublicReviewResult) -> str:
     )
 
 
-def _empty_view(state: Mapping[str, Any], *, message_key: str) -> dict[str, Any]:
+def _empty_view(state: Mapping[str, Any], *, message_key: str | None = None) -> dict[str, Any]:
     current = migrate_gradio_state(state)
     locale = current["locale"]
+    resolved_key = message_key or _RESULT_STATUS_KEYS[current["result_status"]]
     return {
         "state": current,
-        "generate_label": message(locale, "result.generate"),
-        "status": message(locale, message_key),
+        "generate_label": message(
+            locale,
+            "result.retry" if resolved_key.startswith("result.recovery.") else "result.generate",
+        ),
+        "status": message(locale, resolved_key),
         "progress": "",
         "review_markdown": "",
         "selected_heading": message(locale, "result.selected.heading"),
@@ -235,7 +248,7 @@ def _projected_view(
     *,
     progress_keys: tuple[str, ...] = (),
 ) -> dict[str, Any]:
-    current = migrate_gradio_state(state)
+    current = set_result_status(state, "ready")
     locale = current["locale"]
     view = _empty_view(current, message_key="result.status.ready")
     view.update(
@@ -266,21 +279,19 @@ def result_view(
     current = migrate_gradio_state(state)
     reference = current["result_reference"]
     if reference is None:
-        return _empty_view(current, message_key="result.status.empty")
+        return _empty_view(current)
     active = services or default_pane3_services()
     try:
         result = active.runtime.result(reference["result_id"])
         if result.request.request_id != reference["request_id"]:
             raise RuntimeResultMissing("review request authority changed")
     except RuntimeResultMissing:
-        return _empty_view(
-            clear_result_reference(current),
-            message_key="result.recovery.runtime_missing",
-        )
+        missing = set_result_status(clear_result_reference(current), "runtime_missing")
+        return _empty_view(missing)
     try:
         public = build_public_review_result(result)
     except Exception:
-        return _empty_view(current, message_key="result.recovery.projection_failed")
+        return _empty_view(set_result_status(current, "projection_failed"))
     return _projected_view(current, public)
 
 
@@ -300,7 +311,8 @@ def generate_result(
         basket_runtime_ready=papers["basket_runtime_ready"],
     )
     if not validation.valid or validation.authority is None:
-        return _empty_view(current, message_key="result.recovery.configuration_invalid")
+        invalid = set_result_status(clear_result_reference(current), "configuration_invalid")
+        return _empty_view(invalid)
     authority = validation.authority
     progress_keys: list[str] = []
     last_progress_sequence = 0
@@ -341,10 +353,8 @@ def generate_result(
         )
         public = build_public_review_result(result)
     except Exception:
-        return _empty_view(
-            clear_result_reference(current),
-            message_key="result.recovery.generation_failed",
-        )
+        failed = set_result_status(clear_result_reference(current), "generation_failed")
+        return _empty_view(failed)
     return _projected_view(
         updated,
         public,

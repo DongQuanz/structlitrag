@@ -90,8 +90,29 @@ def test_empty_shell_inventory_has_exactly_three_primary_panes() -> None:
             "basket_reorder",
             "configuration_edit",
             "return_to_papers",
+            "start_another_review",
         ],
-        "operational_actions": ["explicit_arxiv_search", "explicit_generate_review"],
+        "operational_actions": [
+            "explicit_arxiv_search",
+            "explicit_arxiv_retry",
+            "explicit_generate_review",
+            "explicit_generate_retry",
+        ],
+        "appearance_modes": ["system", "light", "dark"],
+        "locales": ["en", "vi"],
+        "accessibility": {
+            "native_keyboard_controls": True,
+            "skip_link": True,
+            "visible_focus": True,
+            "live_status_regions": ["papers", "basket", "configuration", "result", "progress"],
+            "semantic_regions": ["paper_cards", "downloads", "warning"],
+            "responsive_breakpoints_px": [900, 680],
+        },
+        "recovery_actions": [
+            "retry_arxiv_search",
+            "retry_review_generation",
+            "start_another_review",
+        ],
         "source_modes": ["fixed_local", "arxiv"],
         "canonical_dimensions": [
             "Problem",
@@ -115,19 +136,21 @@ def test_gradio_component_tree_contains_exact_primary_pane_contract() -> None:
         if "slr-primary-pane" in component.get("props", {}).get("elem_classes", [])
     ]
     assert [component["type"] for component in primary] == ["group", "group", "group"]
-    assert [component["props"]["elem_id"] for component in primary] == [
-        "structlitrag-pane-papers",
-        "structlitrag-pane-configuration",
-        "structlitrag-pane-review",
+    assert [component["props"].get("elem_id") for component in primary] == [None, None, None]
+    assert [component["props"]["elem_classes"][-1] for component in primary] == [
+        "slr-pane-papers",
+        "slr-pane-configuration",
+        "slr-pane-review",
     ]
     assert [component["props"]["visible"] for component in primary] == [True, False, False]
-    assert len(demo.config["dependencies"]) == 14
+    assert len(demo.config["dependencies"]) == 17
     assert [dependency["show_progress"] for dependency in demo.config["dependencies"]].count(
         "minimal"
-    ) == 2
+    ) == 1
     assert [dependency["show_progress"] for dependency in demo.config["dependencies"]].count(
         "hidden"
-    ) == 12
+    ) == 16
+    assert sum(dependency["queue"] is True for dependency in demo.config["dependencies"]) == 4
     assert demo.config["dependencies"][-1]["queue"] is True
 
 
@@ -239,6 +262,7 @@ def test_adapter_imports_only_gradio_and_pure_shell_contracts() -> None:
         "app.components.gradio_configuration",
         "app.components.gradio_result",
         "functools",
+        "html",
     }
 
 
@@ -294,4 +318,4 @@ print(json.dumps({"loaded": loaded, "pane": state["active_pane"], "components": 
     )
     assert completed.returncode == 0, completed.stderr
     result = json.loads(completed.stdout.strip().splitlines()[-1])
-    assert result == {"loaded": [], "pane": "papers", "components": 62}
+    assert result == {"loaded": [], "pane": "papers", "components": 65}

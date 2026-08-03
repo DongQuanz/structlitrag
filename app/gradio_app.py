@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 from collections.abc import Mapping
 from functools import partial
 from typing import Any
@@ -16,6 +17,7 @@ from app.components.gradio_papers import (
     move_selected_paper,
     pane1_view,
     remove_selected_paper,
+    retry_arxiv_search,
     submit_arxiv_search,
     switch_paper_source,
 )
@@ -31,6 +33,7 @@ from app.gradio_state import (
     migrate_gradio_state,
     navigate_relative,
     navigate_to,
+    reset_guided_review,
     set_appearance,
     set_locale,
 )
@@ -45,7 +48,7 @@ _PANE_KEYS = {
 
 
 def component_inventory() -> dict[str, Any]:
-    """Return the JSON-safe contract inventory for the T04 workspace."""
+    """Return the JSON-safe product, accessibility, and recovery inventory."""
     return {
         "schema_version": 1,
         "framework": "gradio",
@@ -75,8 +78,29 @@ def component_inventory() -> dict[str, Any]:
             "basket_reorder",
             "configuration_edit",
             "return_to_papers",
+            "start_another_review",
         ],
-        "operational_actions": ["explicit_arxiv_search", "explicit_generate_review"],
+        "operational_actions": [
+            "explicit_arxiv_search",
+            "explicit_arxiv_retry",
+            "explicit_generate_review",
+            "explicit_generate_retry",
+        ],
+        "appearance_modes": ["system", "light", "dark"],
+        "locales": ["en", "vi"],
+        "accessibility": {
+            "native_keyboard_controls": True,
+            "skip_link": True,
+            "visible_focus": True,
+            "live_status_regions": ["papers", "basket", "configuration", "result", "progress"],
+            "semantic_regions": ["paper_cards", "downloads", "warning"],
+            "responsive_breakpoints_px": [900, 680],
+        },
+        "recovery_actions": [
+            "retry_arxiv_search",
+            "retry_review_generation",
+            "start_another_review",
+        ],
         "source_modes": ["fixed_local", "arxiv"],
         "canonical_dimensions": [
             "Problem",
@@ -145,11 +169,46 @@ def shell_view(
             else False
         ),
         "appearance_style": appearance_style(current["appearance"]),
+        "skip_link": message(locale, "a11y.skip_to_workspace"),
+        "start_another_label": message(locale, "nav.start_another"),
+        "a11y": {
+            "workspace": message(locale, "a11y.workspace"),
+            "paper_status": message(locale, "a11y.paper_status"),
+            "basket_status": message(locale, "a11y.basket_status"),
+            "configuration_status": message(locale, "a11y.configuration_status"),
+            "result_status": message(locale, "a11y.result_status"),
+            "result_progress": message(locale, "a11y.result_progress"),
+            "result_warning": message(locale, "a11y.result_warning"),
+        },
         "configuration_view": configuration,
         "result_view": result,
     }
     view["papers_view"] = papers_view
     return view
+
+
+def _skip_link_html(label: str) -> str:
+    return f'<a class="slr-skip-link" href="#structlitrag-shell">{html.escape(label)}</a>'
+
+
+def _status_html(text: str, label: str, *, warning: bool = False) -> str:
+    role = "alert" if warning else "status"
+    live = "assertive" if warning else "polite"
+    css_class = "slr-warning" if warning else "slr-status"
+    return (
+        f'<div class="{css_class}" role="{role}" aria-live="{live}" '
+        f'aria-atomic="true" aria-label="{html.escape(label)}">'
+        f"<p>{html.escape(text)}</p></div>"
+    )
+
+
+def _progress_html(progress: str, label: str) -> str:
+    lines = tuple(line.removeprefix("- ") for line in progress.splitlines() if line.strip())
+    items = "".join(f"<li>{html.escape(line)}</li>" for line in lines)
+    return (
+        '<div class="slr-progress" role="status" aria-live="polite" aria-atomic="true" '
+        f'aria-label="{html.escape(label)}"><ul>{items}</ul></div>'
+    )
 
 
 def passive_locale_transition(
@@ -215,6 +274,7 @@ def _updates(view: Mapping[str, Any]) -> tuple[Any, ...]:
     return (
         view["state"],
         view["appearance_style"],
+        gr.update(value=_skip_link_html(view["skip_link"])),
         gr.update(value=f"# {view['title']}"),
         gr.update(value=view["subtitle"]),
         gr.update(value=view["step"]),
@@ -245,6 +305,7 @@ def _updates(view: Mapping[str, Any]) -> tuple[Any, ...]:
             visible=view["next_visible"],
             interactive=view["next_interactive"],
         ),
+        gr.update(value=view["start_another_label"]),
         gr.update(
             label=papers["source_label"],
             choices=papers["source_choices"],
@@ -258,7 +319,8 @@ def _updates(view: Mapping[str, Any]) -> tuple[Any, ...]:
             visible=papers["search_visible"],
         ),
         gr.update(value=papers["search_label"], visible=papers["search_visible"]),
-        gr.update(value=papers["status"]),
+        gr.update(value=papers["retry_label"], visible=papers["retry_visible"]),
+        gr.update(value=_status_html(papers["status"], view["a11y"]["paper_status"])),
         gr.update(value=f"### {papers['discovery_heading']}"),
         gr.update(value=papers["discovery_markdown"]),
         gr.update(**discovery_selection_update),
@@ -269,7 +331,7 @@ def _updates(view: Mapping[str, Any]) -> tuple[Any, ...]:
         gr.update(value=papers["remove_label"]),
         gr.update(value=papers["move_up_label"]),
         gr.update(value=papers["move_down_label"]),
-        gr.update(value=papers["basket_status"]),
+        gr.update(value=_status_html(papers["basket_status"], view["a11y"]["basket_status"])),
         gr.update(
             label=configuration["topic_label"],
             placeholder=configuration["topic_placeholder"],
@@ -285,16 +347,24 @@ def _updates(view: Mapping[str, Any]) -> tuple[Any, ...]:
         gr.update(value=f"### {configuration['basket_heading']}"),
         gr.update(value=configuration["basket_markdown"]),
         gr.update(value=configuration["return_label"]),
-        gr.update(value=configuration["status"]),
+        gr.update(
+            value=_status_html(configuration["status"], view["a11y"]["configuration_status"])
+        ),
         gr.update(value=result["generate_label"]),
-        gr.update(value=result["status"]),
-        gr.update(value=result["progress"]),
+        gr.update(value=_status_html(result["status"], view["a11y"]["result_status"])),
+        gr.update(
+            value=_progress_html(result["progress"], view["a11y"]["result_progress"]),
+            visible=bool(result["progress"]),
+        ),
         gr.update(value=result["review_markdown"]),
         gr.update(value=f"### {result['selected_heading']}", visible=result["has_result"]),
         gr.update(value=result["selected_markdown"], visible=result["has_result"]),
         gr.update(value=f"### {result['references_heading']}", visible=result["has_result"]),
         gr.update(value=result["references_markdown"], visible=result["has_result"]),
-        gr.update(value=result["warning"], visible=result["warning_visible"]),
+        gr.update(
+            value=_status_html(result["warning"], view["a11y"]["result_warning"], warning=True),
+            visible=result["warning_visible"],
+        ),
         gr.update(value=result["disclaimer"]),
         gr.update(value=result["downloads_html"], visible=result["has_result"]),
     )
@@ -355,8 +425,30 @@ def _search_callback(
     state: Mapping[str, Any],
     services: Pane1Services,
     result_services: Pane3Services,
-) -> tuple[Any, ...]:
-    return _paper_updates(submit_arxiv_search(query, state, services), services, result_services)
+) -> Any:
+    current = migrate_gradio_state(state)
+    loading = pane1_view(
+        current,
+        services,
+        notice=message(current["locale"], "papers.search.loading"),
+    )
+    yield _paper_updates(loading, services, result_services)
+    yield _paper_updates(submit_arxiv_search(query, current, services), services, result_services)
+
+
+def _retry_search_callback(
+    state: Mapping[str, Any],
+    services: Pane1Services,
+    result_services: Pane3Services,
+) -> Any:
+    current = migrate_gradio_state(state)
+    loading = pane1_view(
+        current,
+        services,
+        notice=message(current["locale"], "papers.search.loading"),
+    )
+    yield _paper_updates(loading, services, result_services)
+    yield _paper_updates(retry_arxiv_search(current, services), services, result_services)
 
 
 def _add_callback(
@@ -421,6 +513,19 @@ def _return_to_papers_callback(
     return _updates(shell_view(navigate_to(state, "papers"), services, result_services))
 
 
+def _start_another_callback(
+    state: Mapping[str, Any], services: Pane1Services, result_services: Pane3Services
+) -> tuple[Any, ...]:
+    reset = reset_guided_review(state)
+    view = shell_view(reset, services, result_services)
+    view["papers_view"] = pane1_view(
+        reset,
+        services,
+        notice=message(reset["locale"], "nav.reset_notice"),
+    )
+    return _updates(view)
+
+
 def _generate_callback(
     state: Mapping[str, Any],
     services: Pane1Services,
@@ -465,10 +570,15 @@ def build_app(
             elem_id="structlitrag-appearance-style",
             apply_default_css=False,
         )
+        skip_link = gr.HTML(
+            value=_skip_link_html(view["skip_link"]),
+            elem_id="structlitrag-skip-link",
+            apply_default_css=False,
+        )
         with gr.Column(elem_id="structlitrag-shell", elem_classes=["slr-shell"]):
             title = gr.Markdown(f"# {view['title']}", elem_id="structlitrag-title")
             subtitle = gr.Markdown(view["subtitle"], elem_classes=["slr-muted"])
-            with gr.Row():
+            with gr.Row(elem_classes=["slr-action-row"]):
                 locale = gr.Dropdown(
                     choices=view["locale_choices"],
                     value=view["state"]["locale"],
@@ -490,8 +600,7 @@ def build_app(
 
             with gr.Group(
                 visible=panes["papers"]["visible"],
-                elem_id="structlitrag-pane-papers",
-                elem_classes=["slr-pane", "slr-primary-pane"],
+                elem_classes=["slr-pane", "slr-primary-pane", "slr-pane-papers"],
             ) as papers_group:
                 papers_title = gr.Markdown(f"## {panes['papers']['title']}")
                 papers_description = gr.Markdown(panes["papers"]["description"])
@@ -522,7 +631,16 @@ def build_app(
                     variant="primary",
                     elem_id="structlitrag-search-submit",
                 )
-                paper_status = gr.Markdown(papers["status"], elem_classes=["slr-muted"])
+                retry_search = gr.Button(
+                    papers["retry_label"],
+                    visible=papers["retry_visible"],
+                    elem_id="structlitrag-search-retry",
+                )
+                paper_status = gr.HTML(
+                    _status_html(papers["status"], view["a11y"]["paper_status"]),
+                    elem_id="structlitrag-paper-status",
+                    apply_default_css=False,
+                )
                 discovery_heading = gr.Markdown(f"### {papers['discovery_heading']}")
                 discovery_cards = gr.Markdown(
                     papers["discovery_markdown"],
@@ -543,18 +661,19 @@ def build_app(
                     label=papers["basket_heading"],
                     elem_id="structlitrag-basket-selection",
                 )
-                with gr.Row():
+                with gr.Row(elem_classes=["slr-action-row"]):
                     remove_from_basket = gr.Button(papers["remove_label"])
                     move_up = gr.Button(papers["move_up_label"])
                     move_down = gr.Button(papers["move_down_label"])
-                basket_status = gr.Markdown(
-                    papers["basket_status"], elem_id="structlitrag-basket-status"
+                basket_status = gr.HTML(
+                    _status_html(papers["basket_status"], view["a11y"]["basket_status"]),
+                    elem_id="structlitrag-basket-status",
+                    apply_default_css=False,
                 )
 
             with gr.Group(
                 visible=panes["configuration"]["visible"],
-                elem_id="structlitrag-pane-configuration",
-                elem_classes=["slr-pane", "slr-primary-pane"],
+                elem_classes=["slr-pane", "slr-primary-pane", "slr-pane-configuration"],
             ) as configuration_group:
                 configuration_title = gr.Markdown(f"## {panes['configuration']['title']}")
                 configuration_description = gr.Markdown(panes["configuration"]["description"])
@@ -582,15 +701,15 @@ def build_app(
                     configuration["return_label"],
                     elem_id="structlitrag-return-to-papers",
                 )
-                configuration_status = gr.Markdown(
-                    configuration["status"],
+                configuration_status = gr.HTML(
+                    _status_html(configuration["status"], view["a11y"]["configuration_status"]),
                     elem_id="structlitrag-configuration-status",
+                    apply_default_css=False,
                 )
 
             with gr.Group(
                 visible=panes["review"]["visible"],
-                elem_id="structlitrag-pane-review",
-                elem_classes=["slr-pane", "slr-primary-pane"],
+                elem_classes=["slr-pane", "slr-primary-pane", "slr-pane-review"],
             ) as review_group:
                 review_title = gr.Markdown(f"## {panes['review']['title']}")
                 review_description = gr.Markdown(panes["review"]["description"])
@@ -600,9 +719,16 @@ def build_app(
                     variant="primary",
                     elem_id="structlitrag-generate-review",
                 )
-                result_status = gr.Markdown(result["status"], elem_id="structlitrag-result-status")
-                result_progress = gr.Markdown(
-                    result["progress"], elem_id="structlitrag-result-progress"
+                result_status = gr.HTML(
+                    _status_html(result["status"], view["a11y"]["result_status"]),
+                    elem_id="structlitrag-result-status",
+                    apply_default_css=False,
+                )
+                result_progress = gr.HTML(
+                    _progress_html(result["progress"], view["a11y"]["result_progress"]),
+                    visible=bool(result["progress"]),
+                    elem_id="structlitrag-result-progress",
+                    apply_default_css=False,
                 )
                 review_markdown = gr.Markdown(
                     result["review_markdown"], elem_id="structlitrag-review-draft"
@@ -619,10 +745,12 @@ def build_app(
                 references_markdown = gr.Markdown(
                     result["references_markdown"], visible=result["has_result"]
                 )
-                result_warning = gr.Markdown(
-                    result["warning"],
+                result_warning = gr.HTML(
+                    _status_html(result["warning"], view["a11y"]["result_warning"], warning=True),
                     visible=result["warning_visible"],
+                    elem_id="structlitrag-result-warning",
                     elem_classes=["slr-warning"],
+                    apply_default_css=False,
                 )
                 result_disclaimer = gr.Markdown(result["disclaimer"], elem_classes=["slr-muted"])
                 result_downloads = gr.HTML(
@@ -632,7 +760,7 @@ def build_app(
                     apply_default_css=False,
                 )
 
-            with gr.Row():
+            with gr.Row(elem_classes=["slr-action-row"]):
                 back = gr.Button(
                     view["back_label"],
                     visible=view["back_visible"],
@@ -644,10 +772,15 @@ def build_app(
                     variant="primary",
                     elem_id="structlitrag-next",
                 )
+                start_another = gr.Button(
+                    view["start_another_label"],
+                    elem_id="structlitrag-start-another",
+                )
 
         outputs = [
             state,
             appearance_css,
+            skip_link,
             title,
             subtitle,
             step,
@@ -664,11 +797,13 @@ def build_app(
             review_description,
             back,
             next_button,
+            start_another,
             source_mode,
             confirm_clear,
             switch_source,
             query,
             search,
+            retry_search,
             paper_status,
             discovery_heading,
             discovery_cards,
@@ -743,8 +878,24 @@ def build_app(
             partial(_search_callback, services=services, result_services=results),
             inputs=[query, state],
             outputs=outputs,
-            queue=False,
-            show_progress="minimal",
+            queue=True,
+            show_progress="hidden",
+            api_visibility="private",
+        )
+        query.submit(
+            partial(_search_callback, services=services, result_services=results),
+            inputs=[query, state],
+            outputs=outputs,
+            queue=True,
+            show_progress="hidden",
+            api_visibility="private",
+        )
+        retry_search.click(
+            partial(_retry_search_callback, services=services, result_services=results),
+            inputs=[state],
+            outputs=outputs,
+            queue=True,
+            show_progress="hidden",
             api_visibility="private",
         )
         add_to_basket.click(
@@ -797,6 +948,14 @@ def build_app(
         )
         return_to_papers.click(
             partial(_return_to_papers_callback, services=services, result_services=results),
+            inputs=[state],
+            outputs=outputs,
+            queue=False,
+            show_progress="hidden",
+            api_visibility="private",
+        )
+        start_another.click(
+            partial(_start_another_callback, services=services, result_services=results),
             inputs=[state],
             outputs=outputs,
             queue=False,

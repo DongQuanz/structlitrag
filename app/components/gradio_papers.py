@@ -82,7 +82,7 @@ def _compact_text(value: str, limit: int) -> str:
     compact = re.sub(r"\s+", " ", value).strip()
     if len(compact) <= limit:
         return compact
-    return compact[: limit - 1].rstrip() + "â€¦"
+    return compact[: limit - 1].rstrip() + "…"
 
 
 def _safe_https(value: str | None) -> str | None:
@@ -175,9 +175,11 @@ def _basket_cards(
     )
 
 
-def _card_label(card: PaperCard) -> str:
-    author = card.authors[0] + (" et al." if len(card.authors) > 1 else "")
-    return f"{card.title} â€” {author} ({card.year})"
+def _card_label(card: PaperCard, locale: str) -> str:
+    author = card.authors[0] + (
+        message(locale, "papers.card.multiple_authors_suffix") if len(card.authors) > 1 else ""
+    )
+    return f"{card.title} — {author} ({card.year})"
 
 
 def _card_markdown(card: PaperCard, locale: str) -> str:
@@ -246,7 +248,7 @@ def pane1_view(
     basket_choices: list[tuple[str, str]] = []
     for index, card in enumerate(selected_cards):
         label = (
-            _card_label(card)
+            _card_label(card, locale)
             if card is not None
             else message(locale, "papers.runtime.selected_missing")
         )
@@ -257,6 +259,12 @@ def pane1_view(
     if runtime_missing:
         status = message(locale, "papers.runtime.missing")
     selected_count = len(current["basket_identities"])
+    last_status = current["search_summaries"][-1]["status"] if current["search_summaries"] else None
+    retry_visible = (
+        current["source_mode"] == "arxiv"
+        and bool(current["search_summaries"])
+        and (runtime_missing or last_status in {"unavailable", "failed"})
+    )
     return {
         "state": current,
         "source_label": message(locale, "papers.source.label"),
@@ -269,12 +277,15 @@ def pane1_view(
         "query_label": message(locale, "papers.search.query.label"),
         "query_placeholder": message(locale, "papers.search.query.placeholder"),
         "search_label": message(locale, "papers.search.action"),
+        "search_loading": message(locale, "papers.search.loading"),
+        "retry_label": message(locale, "papers.search.retry"),
+        "retry_visible": retry_visible,
         "search_visible": current["source_mode"] == "arxiv",
         "status": status,
         "discovery_heading": message(locale, "papers.discovery.heading"),
         "discovery_markdown": _cards_markdown(discovery_cards, locale),
         "discovery_choices": tuple(
-            (_card_label(card), str(index)) for index, card in enumerate(discovery_cards)
+            (_card_label(card, locale), str(index)) for index, card in enumerate(discovery_cards)
         ),
         "add_label": message(locale, "papers.basket.add"),
         "basket_heading": message(locale, "papers.basket.heading"),
@@ -380,6 +391,26 @@ def submit_arxiv_search(
     return pane1_view(updated, active_services, clear_discovery_selection=True)
 
 
+def retry_arxiv_search(
+    state: Mapping[str, Any],
+    services: Pane1Services | None = None,
+) -> dict[str, Any]:
+    """Repeat the most recent query only after a distinct explicit recovery action."""
+    active_services = services or default_pane1_services()
+    current = migrate_gradio_state(state)
+    if current["source_mode"] != "arxiv" or not current["search_summaries"]:
+        return pane1_view(
+            current,
+            active_services,
+            notice=message(current["locale"], "papers.search.invalid"),
+        )
+    return submit_arxiv_search(
+        current["search_summaries"][-1]["query"],
+        current,
+        active_services,
+    )
+
+
 def add_discovery_papers(
     selection_indexes: Sequence[str],
     state: Mapping[str, Any],
@@ -473,6 +504,7 @@ __all__ = [
     "move_selected_paper",
     "pane1_view",
     "remove_selected_paper",
+    "retry_arxiv_search",
     "submit_arxiv_search",
     "switch_paper_source",
 ]
