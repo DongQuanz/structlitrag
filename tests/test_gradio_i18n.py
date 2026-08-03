@@ -19,7 +19,7 @@ def test_english_and_vietnamese_catalogs_are_complete_and_stable() -> None:
     validate_catalogs()
     assert SUPPORTED_LOCALES == ("en", "vi")
     assert set(CATALOGS["en"]) == set(CATALOGS["vi"])
-    assert len(CATALOGS["en"]) == 79
+    assert len(CATALOGS["en"]) == 97
     assert all(key == key.strip() and "." in key for key in CATALOGS["en"])
     assert all(value.strip() for catalog in CATALOGS.values() for value in catalog.values())
 

@@ -458,6 +458,30 @@ def set_review_configuration(
     return current
 
 
+def set_result_reference(
+    state: Mapping[str, Any],
+    *,
+    result_id: str,
+    request_id: str,
+) -> dict[str, Any]:
+    """Retain only the safe exact runtime reference after validated generation."""
+    current = migrate_gradio_state(state)
+    current["result_reference"] = {
+        "result_id": _require_sha256(result_id, "result_reference.result_id"),
+        "request_id": _require_sha256(request_id, "result_reference.request_id"),
+    }
+    validate_gradio_state(current)
+    return current
+
+
+def clear_result_reference(state: Mapping[str, Any]) -> dict[str, Any]:
+    """Forget only portable result authority without touching runtime artifacts."""
+    current = migrate_gradio_state(state)
+    current["result_reference"] = None
+    validate_gradio_state(current)
+    return current
+
+
 def set_locale(state: Mapping[str, Any], locale: str) -> dict[str, Any]:
     """Change presentation language while preserving every other state field."""
     if locale not in LOCALES:
@@ -514,6 +538,7 @@ __all__ = [
     "add_basket_identity",
     "append_search_summary",
     "basket_ready",
+    "clear_result_reference",
     "migrate_gradio_state",
     "navigate_relative",
     "navigate_to",
@@ -526,6 +551,7 @@ __all__ = [
     "set_appearance",
     "set_locale",
     "set_review_configuration",
+    "set_result_reference",
     "set_source_mode",
     "validate_gradio_state",
 ]

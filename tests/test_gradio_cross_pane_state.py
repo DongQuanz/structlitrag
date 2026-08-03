@@ -144,7 +144,7 @@ def test_invalid_configuration_blocks_progression_with_actionable_localized_stat
     )
 
 
-def test_locale_theme_navigation_preserve_configuration_and_result_reference() -> None:
+def test_locale_theme_navigation_preserve_configuration_and_drop_lost_result_reference() -> None:
     services = _services()
     state = _configured_state()
     state["result_reference"] = {"result_id": "a" * 64, "request_id": "b" * 64}
@@ -156,7 +156,7 @@ def test_locale_theme_navigation_preserve_configuration_and_result_reference() -
 
     assert pane3["review_configuration"] == original["review_configuration"]
     assert pane3["basket_identities"] == original["basket_identities"]
-    assert pane3["result_reference"] == original["result_reference"]
+    assert pane3["result_reference"] is None
     assert pane3["locale"] == "vi"
     assert pane3["appearance"] == "dark"
 

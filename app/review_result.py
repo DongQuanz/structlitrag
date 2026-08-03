@@ -7,16 +7,13 @@ import re
 import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from app.result_presentation import is_safe_presentation_text
-from src.application.models import GenerateReviewResult, ReviewStatus
-from src.output import (
-    CitationExportRecord,
-    build_workspace_citation_records,
-    literature_review_bytes,
-    workspace_bibtex_bytes,
-)
+
+if TYPE_CHECKING:
+    from src.application.models import GenerateReviewResult
+    from src.output import CitationExportRecord
 
 QUALITY_NOTICE = (
     "Some selected dimensions were incomplete or used fallback output. "
@@ -30,11 +27,13 @@ REVIEW_MARKDOWN_FILENAME = "structlitrag-literature-review.md"
 REVIEW_MARKDOWN_MIME = "text/markdown"
 BIBTEX_FILENAME = "structlitrag-references.bib"
 BIBTEX_MIME = "application/x-bibtex"
+LATEX_FILENAME = "structlitrag-literature-review.tex"
+LATEX_MIME = "application/x-tex"
 
 _INCOMPLETE_STATUSES = {
-    ReviewStatus.DEGRADED,
-    ReviewStatus.PARTIAL,
-    ReviewStatus.FAILED,
+    "degraded",
+    "partial",
+    "failed",
 }
 _GROUNDING_TOKEN_PATTERN = r"[A-Za-z][A-Za-z0-9]*(?:\d{4}[a-z]*|nd[a-z]*)"
 _GROUNDING_TOKEN_RE = re.compile(rf"^{_GROUNDING_TOKEN_PATTERN}$")
@@ -79,6 +78,8 @@ class PublicReviewResult:
     review_markdown_sha256: str
     bibtex_bytes: bytes
     bibtex_sha256: str
+    latex_bytes: bytes
+    latex_sha256: str
     selected_titles: tuple[str, ...]
     references: tuple[str, ...]
     quality_notice: str | None
@@ -104,6 +105,8 @@ def _safe_optional(value: Any, code: str) -> str | None:
 def _validated_citation_records(
     citation_records: Sequence[CitationExportRecord],
 ) -> tuple[CitationExportRecord, ...]:
+    from src.output import CitationExportRecord
+
     if isinstance(citation_records, str | bytes) or not isinstance(citation_records, Sequence):
         _fail("citation_authority_invalid")
     records = tuple(citation_records)
@@ -147,6 +150,20 @@ def convert_public_citations(
             return f"[{grounding_to_number[token]}]"
         if _GROUNDING_TOKEN_RE.fullmatch(token) is not None:
             _fail("citation_unknown")
+        segments = tuple(part.strip() for part in re.split(r"[;,]", token))
+        if len(segments) > 1 and all(segments):
+            recognized = tuple(
+                segment
+                for segment in segments
+                if segment in grounding_to_number
+                or _GROUNDING_TOKEN_RE.fullmatch(segment) is not None
+            )
+            if recognized:
+                if len(recognized) != len(segments) or any(
+                    segment not in grounding_to_number for segment in segments
+                ):
+                    _fail("citation_unknown")
+                return " ".join(f"[{grounding_to_number[segment]}]" for segment in segments)
         return match.group(0)
 
     converted = _BRACKET_TOKEN_RE.sub(replace_token, text)
@@ -191,10 +208,14 @@ def _internal_identities(
     return tuple(value for value in values if isinstance(value, str) and value)
 
 
-def _build_public_review_markdown(
+def _status_value(value: Any) -> str:
+    return str(getattr(value, "value", value))
+
+
+def _public_review_sections(
     result: GenerateReviewResult,
     citation_records: Sequence[CitationExportRecord],
-) -> str:
+) -> tuple[tuple[str, str], ...]:
     records = _validated_citation_records(citation_records)
     requested_ids = tuple(paper.paper_id for paper in result.request.selected_papers)
     if tuple(record.paper_id for record in records) != requested_ids:
@@ -208,7 +229,7 @@ def _build_public_review_markdown(
     if len(runs) != len(result.analysis_runs):
         _fail("dimension_authority_mismatch")
 
-    sections: list[str] = []
+    sections: list[tuple[str, str]] = []
     for dimension, outcome in zip(dimensions, outcomes, strict=True):
         if outcome.run_id is None:
             narrative = _normalized_narrative("", allow_fallback=True)
@@ -218,15 +239,28 @@ def _build_public_review_markdown(
                 _fail("dimension_authority_mismatch")
             narrative = _normalized_narrative(
                 run.sprint2_result.get("synthesis"),
-                allow_fallback=outcome.status in _INCOMPLETE_STATUSES,
+                allow_fallback=_status_value(outcome.status) in _INCOMPLETE_STATUSES,
             )
         converted = convert_public_citations(narrative, records)
-        sections.append(f"## {dimension}\n\n{converted}")
+        sections.append((dimension, converted))
 
-    display = unicodedata.normalize("NFC", "\n\n".join(sections).rstrip() + "\n")
+    return tuple(sections)
+
+
+def _build_public_review_markdown(
+    result: GenerateReviewResult,
+    citation_records: Sequence[CitationExportRecord],
+) -> str:
+    sections = _public_review_sections(result, citation_records)
+
+    display = unicodedata.normalize(
+        "NFC",
+        "\n\n".join(f"## {dimension}\n\n{narrative}" for dimension, narrative in sections).rstrip()
+        + "\n",
+    )
     if not is_safe_presentation_text(display):
         _fail("review_text_unsafe")
-    if any(identity in display for identity in _internal_identities(result, records)):
+    if any(identity in display for identity in _internal_identities(result, citation_records)):
         _fail("review_identity_forbidden")
     return display
 
@@ -236,6 +270,9 @@ def build_public_review_markdown(
     citation_records: Sequence[CitationExportRecord],
 ) -> str:
     """Build selected-only public narrative from one exact validated result."""
+    from src.application.models import GenerateReviewResult
+    from src.output import build_workspace_citation_records
+
     if type(result) is not GenerateReviewResult:
         raise TypeError("result must be an exact GenerateReviewResult")
     try:
@@ -281,6 +318,8 @@ def _selected_titles(result: GenerateReviewResult) -> tuple[str, ...]:
 
 def format_public_reference(record: CitationExportRecord) -> str:
     """Format one accepted canonical citation record without inferred metadata."""
+    from src.output import CitationExportRecord
+
     if type(record) is not CitationExportRecord:
         raise TypeError("record must be an exact CitationExportRecord")
     authors = tuple(_safe_required(author, "reference_unsafe") for author in record.authors)
@@ -304,6 +343,16 @@ def format_public_reference(record: CitationExportRecord) -> str:
 
 def build_public_review_result(result: GenerateReviewResult) -> PublicReviewResult:
     """Validate and derive the complete public result without I/O or operational work."""
+    from src.application.models import GenerateReviewResult
+    from src.output import (
+        LatexReviewDocument,
+        LatexReviewSection,
+        build_workspace_citation_records,
+        literature_review_bytes,
+        review_latex_bytes,
+        workspace_bibtex_bytes,
+    )
+
     if type(result) is not GenerateReviewResult:
         raise TypeError("result must be an exact GenerateReviewResult")
     try:
@@ -332,8 +381,27 @@ def build_public_review_result(result: GenerateReviewResult) -> PublicReviewResu
 
     quality_notice = (
         QUALITY_NOTICE
-        if any(outcome.status in _INCOMPLETE_STATUSES for outcome in validated.dimension_outcomes)
+        if any(
+            _status_value(outcome.status) in _INCOMPLETE_STATUSES
+            for outcome in validated.dimension_outcomes
+        )
         else None
+    )
+    selected_titles = _selected_titles(validated)
+    references = tuple(format_public_reference(record) for record in citation_records)
+    sections = _public_review_sections(validated, citation_records)
+    latex_bytes = review_latex_bytes(
+        LatexReviewDocument(
+            topic=validated.request.topic,
+            sections=tuple(
+                LatexReviewSection(heading=dimension, narrative=narrative)
+                for dimension, narrative in sections
+            ),
+            selected_titles=selected_titles,
+            references=references,
+            quality_notice=quality_notice,
+            disclaimer=HUMAN_VERIFICATION_DISCLAIMER,
+        )
     )
     return PublicReviewResult(
         review_markdown=validated.literature_review,
@@ -342,8 +410,10 @@ def build_public_review_result(result: GenerateReviewResult) -> PublicReviewResu
         review_markdown_sha256=review_sha256,
         bibtex_bytes=bibtex_bytes,
         bibtex_sha256=hashlib.sha256(bibtex_bytes).hexdigest(),
-        selected_titles=_selected_titles(validated),
-        references=tuple(format_public_reference(record) for record in citation_records),
+        latex_bytes=latex_bytes,
+        latex_sha256=hashlib.sha256(latex_bytes).hexdigest(),
+        selected_titles=selected_titles,
+        references=references,
         quality_notice=quality_notice,
         disclaimer=HUMAN_VERIFICATION_DISCLAIMER,
     )
@@ -353,6 +423,8 @@ __all__ = [
     "BIBTEX_FILENAME",
     "BIBTEX_MIME",
     "HUMAN_VERIFICATION_DISCLAIMER",
+    "LATEX_FILENAME",
+    "LATEX_MIME",
     "PublicReviewResult",
     "PublicReviewResultError",
     "QUALITY_NOTICE",

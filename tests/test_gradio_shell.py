@@ -72,7 +72,12 @@ def test_empty_shell_inventory_has_exactly_three_primary_panes() -> None:
                 "operational_controls": [],
                 "configuration_fields": ["main_review_topic", "canonical_dimensions"],
             },
-            {"id": "review", "position": 3, "operational_controls": []},
+            {
+                "id": "review",
+                "position": 3,
+                "operational_controls": ["generate"],
+                "downloads": ["markdown", "bibtex", "latex"],
+            },
         ],
         "passive_controls": [
             "locale",
@@ -86,7 +91,7 @@ def test_empty_shell_inventory_has_exactly_three_primary_panes() -> None:
             "configuration_edit",
             "return_to_papers",
         ],
-        "operational_actions": ["explicit_arxiv_search"],
+        "operational_actions": ["explicit_arxiv_search", "explicit_generate_review"],
         "source_modes": ["fixed_local", "arxiv"],
         "canonical_dimensions": [
             "Problem",
@@ -116,13 +121,14 @@ def test_gradio_component_tree_contains_exact_primary_pane_contract() -> None:
         "structlitrag-pane-review",
     ]
     assert [component["props"]["visible"] for component in primary] == [True, False, False]
-    assert len(demo.config["dependencies"]) == 13
+    assert len(demo.config["dependencies"]) == 14
     assert [dependency["show_progress"] for dependency in demo.config["dependencies"]].count(
         "minimal"
-    ) == 1
+    ) == 2
     assert [dependency["show_progress"] for dependency in demo.config["dependencies"]].count(
         "hidden"
     ) == 12
+    assert demo.config["dependencies"][-1]["queue"] is True
 
 
 def test_locale_appearance_and_navigation_callbacks_preserve_business_state() -> None:
@@ -135,7 +141,7 @@ def test_locale_appearance_and_navigation_callbacks_preserve_business_state() ->
     assert localized["panes"]["papers"]["title"] == "1. Bài báo"
     assert localized["state"]["basket_identities"] == original["basket_identities"]
     assert localized["state"]["review_configuration"] == original["review_configuration"]
-    assert localized["state"]["result_reference"] == original["result_reference"]
+    assert localized["state"]["result_reference"] is None
 
     themed = passive_appearance_transition("dark", localized["state"])
     assert themed["state"]["appearance"] == "dark"
@@ -231,6 +237,7 @@ def test_adapter_imports_only_gradio_and_pure_shell_contracts() -> None:
         "app.theme",
         "app.components.gradio_papers",
         "app.components.gradio_configuration",
+        "app.components.gradio_result",
         "functools",
     }
 
@@ -287,4 +294,4 @@ print(json.dumps({"loaded": loaded, "pane": state["active_pane"], "components": 
     )
     assert completed.returncode == 0, completed.stderr
     result = json.loads(completed.stdout.strip().splitlines()[-1])
-    assert result == {"loaded": [], "pane": "papers", "components": 51}
+    assert result == {"loaded": [], "pane": "papers", "components": 62}
