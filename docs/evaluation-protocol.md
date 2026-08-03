@@ -175,7 +175,7 @@ output superiority or reliability.
 ## Default UI boundary
 
 Evaluation manifests, internal records, IDs, diagnostics, inventories, and benchmark controls
-are not imported or displayed by the default Streamlit experience. Later internal benchmark
+are not imported or displayed by the default Gradio experience. Later internal benchmark
 or debugging callers may use the retention boundary directly while the default user interface
 continues to show only presentation-safe review outcomes and downloads.
 

@@ -1510,7 +1510,7 @@ def test_dry_run_never_calls_operational_boundaries(
     assert all(value is False for value in result["operations"].values())
 
 
-def test_default_streamlit_sources_do_not_import_or_display_evaluation_retention() -> None:
+def test_default_gradio_sources_do_not_import_or_display_evaluation_retention() -> None:
     app_root = Path(__file__).parents[1] / "app"
     source = "\n".join(
         path.read_text(encoding="utf-8") for path in sorted(app_root.glob("*.py"))

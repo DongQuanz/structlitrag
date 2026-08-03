@@ -1082,7 +1082,7 @@ def test_public_documentation_privacy_contract() -> None:
         "[Artifact and security policy](docs/artifact-policy.md)",
     )
     required_readme_commands = (
-        "streamlit run app/streamlit_app.py",
+        "python -m app.gradio_app",
         "pytest -q",
         "ruff check .",
         "ruff format --check .",
@@ -1136,7 +1136,7 @@ def test_public_documentation_privacy_contract() -> None:
 
 
 def test_architecture_boundary_and_entry_point_remain_truthful() -> None:
-    entry_point = REPOSITORY_ROOT / "app" / "streamlit_app.py"
+    entry_point = REPOSITORY_ROOT / "app" / "gradio_app.py"
     module = ast.parse(entry_point.read_text(encoding="utf-8"))
     imported_modules = {
         alias.name.split(".", 1)[0]
@@ -1150,10 +1150,8 @@ def test_architecture_boundary_and_entry_point_remain_truthful() -> None:
     }
 
     assert entry_point.is_file()
-    assert {"anthropic", "faiss", "subprocess"}.isdisjoint(imported_modules)
-    assert "streamlit run app/streamlit_app.py" in (REPOSITORY_ROOT / "README.md").read_text(
-        encoding="utf-8"
-    )
+    assert {"anthropic", "faiss", "streamlit", "subprocess"}.isdisjoint(imported_modules)
+    assert "python -m app.gradio_app" in (REPOSITORY_ROOT / "README.md").read_text(encoding="utf-8")
     for source_file in (REPOSITORY_ROOT / "src").rglob("*.py"):
         source_module = ast.parse(source_file.read_text(encoding="utf-8"))
         assert all(

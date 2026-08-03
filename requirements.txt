@@ -3,7 +3,6 @@ anthropic>=0.30
 bert-score==0.3.13
 pymupdf>=1.24.0
 tiktoken==0.7.0
-streamlit>=1.35.0
 gradio==6.22.0
 python-dotenv==1.0.1
 ruff==0.15.12

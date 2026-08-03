@@ -140,6 +140,16 @@ def _unconfigured_generation(
     raise GenerationContractError("generation_boundary_unavailable")
 
 
+def _default_generation(
+    authority: ReviewRequestAuthority,
+    papers: Pane1Services,
+    progress: Callable[[Any], None],
+) -> Any:
+    from app.default_services import generate_default_review
+
+    return generate_default_review(authority, papers, progress)
+
+
 @dataclass(frozen=True, slots=True)
 class Pane3Services:
     runtime: Pane3RuntimeRegistry
@@ -156,7 +166,7 @@ _DEFAULT_RUNTIME = Pane3RuntimeRegistry()
 
 
 def default_pane3_services() -> Pane3Services:
-    return Pane3Services(runtime=_DEFAULT_RUNTIME)
+    return Pane3Services(runtime=_DEFAULT_RUNTIME, generate=_default_generation)
 
 
 def _validate_result_authority(result: Any, authority: ReviewRequestAuthority) -> None:

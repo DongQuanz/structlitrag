@@ -838,6 +838,10 @@ def build_app(
             partial(_locale_callback, services=services, result_services=results),
             inputs=[locale, state],
             outputs=outputs,
+            js="""(locale, state) => {
+                document.documentElement.lang = locale;
+                return [locale, state];
+            }""",
             queue=False,
             show_progress="hidden",
             api_visibility="private",
@@ -979,7 +983,7 @@ demo = build_app()
 
 
 if __name__ == "__main__":
-    demo.launch()
+    demo.launch(server_name="127.0.0.1", share=False, show_error=False)
 
 
 __all__ = [

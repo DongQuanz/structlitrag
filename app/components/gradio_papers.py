@@ -72,9 +72,29 @@ def _default_search_service(request: Any) -> Any:
 
 
 def default_pane1_services() -> Pane1Services:
+    runtime = default_pane1_runtime()
+    catalog_id = None
+    try:
+        from app.readiness import DEFAULT_FIXED_LOCAL_INPUTS
+
+        if (
+            DEFAULT_FIXED_LOCAL_INPUTS.manifest_path.is_file()
+            and DEFAULT_FIXED_LOCAL_INPUTS.chunks_path.is_file()
+        ):
+            from src.application.fixed_corpus_selection import load_fixed_corpus_catalog
+
+            catalog_id = runtime.register_fixed_catalog(
+                load_fixed_corpus_catalog(
+                    DEFAULT_FIXED_LOCAL_INPUTS.manifest_path,
+                    DEFAULT_FIXED_LOCAL_INPUTS.chunks_path,
+                )
+            )
+    except Exception:
+        catalog_id = None
     return Pane1Services(
-        runtime=default_pane1_runtime(),
+        runtime=runtime,
         search_service=_default_search_service,
+        fixed_catalog_id=catalog_id,
     )
 
 

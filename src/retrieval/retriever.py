@@ -161,7 +161,7 @@ def _embed_query(query: str) -> np.ndarray:
         A float32 numpy array with shape (1, embedding_dim).
     """
     # Sprint 2 accepts reloading the model per retrieve() call.
-    # Sprint 3 can cache this model in Streamlit session_state.
+    # The application may cache this model in a process-local runtime registry.
     model = SentenceTransformer(MODEL_NAME)
 
     query_vector = model.encode(

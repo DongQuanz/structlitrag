@@ -95,7 +95,7 @@ def build_synthetic_dry_run_manifest(*, software_commit: str) -> EvaluationManif
         extensions={"execution": "not_executed"},
     )
     environment = EnvironmentFingerprint.from_current(
-        package_names=("anthropic", "faiss-cpu", "numpy", "streamlit"),
+        package_names=("anthropic", "faiss-cpu", "gradio", "numpy"),
         application_versions={
             "analysis_run_schema": 1,
             "corpus_manifest_schema": 1,

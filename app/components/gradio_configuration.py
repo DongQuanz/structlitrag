@@ -30,6 +30,7 @@ class ReviewRequestAuthority:
     selected_papers: tuple[tuple[str, str], ...]
     topic: str
     dimensions: tuple[str, ...]
+    search_summaries: tuple[dict[str, Any], ...] = ()
 
     def __post_init__(self) -> None:
         if self.schema_version != REVIEW_CONFIGURATION_AUTHORITY_SCHEMA_VERSION:
@@ -131,6 +132,7 @@ def validate_review_configuration(
         selected_papers=papers,
         topic=topic,
         dimensions=dimensions,
+        search_summaries=tuple(dict(summary) for summary in current["search_summaries"]),
     )
     return ConfigurationValidation(True, "configuration.validation.ready", authority)
 
