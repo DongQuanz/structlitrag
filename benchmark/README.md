@@ -7,14 +7,18 @@ This directory contains two independent benchmark generations. They must not be 
 `questions.json` is the preserved ten-question legacy artifact. Its questions refer to the
 unversioned provisional paper IDs `2605.10978`, `2605.11861`, `2605.12099`, `2605.12332`, and
 `2605.12474`. Those papers are not present in the current local chunks, index metadata, or PDF
-cache. The v1 file is retained byte-for-byte for provenance and is not an authority for review
-benchmark v2.
+cache. The v1 file is retained for provenance and is not an authority for review benchmark v2.
 
-Legacy file SHA-256:
+Its normative identity is the canonical-JSON SHA-256 below, which is independent of checkout
+line endings:
 
 ```text
-375a0ec7c60b134e57fbf3ae42b35a1ac7decf196e917ad187faf7f7efeb0cf7
+9e966bab03bcc6e6f51145cec94ab16660e6e410fe5c3ef4ad4cfddaf00690a3
 ```
+
+For repository audit only, the LF Git-blob SHA-256 is
+`fb70e6788dd3765b6d7d11f8ad69c2f420d7a5a80d97fd2f1f89cfcf46e1c821`; it is non-normative
+because a Windows checkout may materialize CRLF line endings.
 
 ## Paired review benchmark v2
 

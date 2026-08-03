@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from src.application.models import canonical_json
 from src.evaluation.benchmark_cases import (
     BENCHMARK_PROTOCOL_VERSION,
     BenchmarkQuestionSetV2,
@@ -20,7 +21,9 @@ ROOT = Path(__file__).parents[1]
 CASES_PATH = ROOT / "benchmark" / "cases_v2.json"
 QUESTIONS_PATH = ROOT / "benchmark" / "questions_v2.json"
 LEGACY_QUESTIONS_PATH = ROOT / "benchmark" / "questions.json"
-LEGACY_QUESTIONS_SHA256 = "375a0ec7c60b134e57fbf3ae42b35a1ac7decf196e917ad187faf7f7efeb0cf7"
+LEGACY_QUESTIONS_CANONICAL_SHA256 = (
+    "9e966bab03bcc6e6f51145cec94ab16660e6e410fe5c3ef4ad4cfddaf00690a3"
+)
 PAPER_IDS = (
     "1809.04281v3",
     "2002.00741v1",
@@ -129,17 +132,19 @@ def test_question_authority_covers_two_items_per_dimension_and_every_paper() -> 
 def test_question_artifact_hash_and_legacy_v1_are_frozen_independently() -> None:
     cases = case_value()
     question_bytes = QUESTIONS_PATH.read_bytes()
+    legacy_questions = json.loads(LEGACY_QUESTIONS_PATH.read_text(encoding="utf-8"))
 
     questions = BenchmarkQuestionSetV2.from_bytes(question_bytes)
     assert (
         cases["question_artifact"]["sha256"]
         == hashlib.sha256(questions.canonical_bytes()).hexdigest()
     )
-    assert hashlib.sha256(LEGACY_QUESTIONS_PATH.read_bytes()).hexdigest() == LEGACY_QUESTIONS_SHA256
+    assert (
+        hashlib.sha256(canonical_json(legacy_questions).encode("utf-8")).hexdigest()
+        == LEGACY_QUESTIONS_CANONICAL_SHA256
+    )
     assert not set(PAPER_IDS) & {
-        paper_id
-        for question in json.loads(LEGACY_QUESTIONS_PATH.read_text(encoding="utf-8"))
-        for paper_id in question["source_papers"]
+        paper_id for question in legacy_questions for paper_id in question["source_papers"]
     }
     assert "2605." not in CASES_PATH.read_text(encoding="utf-8")
     assert "2605." not in QUESTIONS_PATH.read_text(encoding="utf-8")
