@@ -33,7 +33,7 @@ from src.evaluation.records import (
 )
 from src.evaluation.retention import RetentionStore, validate_resume_compatibility
 
-ACCEPTED_T01_COMMIT = "45f09c3df023b487c15f341c07b86bb611c1ca4a"
+ACCEPTED_T02_COMMIT = "810bff88d59c44eec2c3471988964f005322834e"
 ACCEPTED_SUITE_ID = "9f003d616556c23b2aab295f5c6247e91f7128506ea57f8e4b539a0d73c98eeb"
 ACCEPTED_PROTOCOL_ID = "e80fe5fffb679f2f8cbd73da1d241dc135056e6dba63af5974a9a961fa849d2e"
 ACCEPTED_QUESTION_SET_ID = "23850d778387b11bc5ee18b19c04ff0a201eb3cb917d12688193a0408ee01465"
@@ -235,8 +235,6 @@ class RunnerPlan:
         require_sha256(self.suite_id, "suite_id")
         require_sha256(self.protocol_id, "protocol_id")
         require_commit(self.accepted_commit)
-        if self.accepted_commit != ACCEPTED_T01_COMMIT:
-            raise ValueError("runner plan is not bound to the accepted T01 commit")
         if self.execution_mode not in {"dry_run", "benchmark"}:
             raise ValueError("runner execution mode is invalid")
         if self.pricing_policy_id is not None:
@@ -271,9 +269,11 @@ class RunnerPlan:
         manifests: Mapping[tuple[str, str], EvaluationManifest],
         execution_mode: str,
         budget: BudgetLimits,
+        evaluated_commit: str = ACCEPTED_T02_COMMIT,
     ) -> RunnerPlan:
         if suite.suite_id != ACCEPTED_SUITE_ID:
             raise ValueError("runner requires the accepted frozen suite")
+        require_commit(evaluated_commit, "evaluated_commit")
         protocol_budget = suite.value["protocol"]["budget"]
         if (
             budget.max_logical_calls > protocol_budget["max_logical_provider_calls"]
@@ -291,7 +291,13 @@ class RunnerPlan:
                 manifest = manifests.get(key)
                 if manifest is None:
                     raise ValueError("missing evaluation manifest for scheduled source case")
-                _validate_manifest_binding(manifest, case, source_mode, execution_mode)
+                _validate_manifest_binding(
+                    manifest,
+                    case,
+                    source_mode,
+                    execution_mode,
+                    evaluated_commit,
+                )
                 pricing_ids.add(manifest.pricing_policy_id)
                 for dimension in case["dimensions"]:
                     identity: dict[str, JSONValue] = {
@@ -326,7 +332,7 @@ class RunnerPlan:
             "schema_version": cls.SCHEMA_VERSION,
             "suite_id": suite.suite_id,
             "protocol_id": str(suite.value["protocol"]["protocol_id"]),
-            "accepted_commit": ACCEPTED_T01_COMMIT,
+            "accepted_commit": evaluated_commit,
             "execution_mode": execution_mode,
             "pricing_policy_id": next(iter(pricing_ids)),
             "budget": budget,
@@ -368,11 +374,12 @@ def _validate_manifest_binding(
     case: Mapping[str, Any],
     source_mode: str,
     execution_mode: str,
+    evaluated_commit: str,
 ) -> None:
     if not isinstance(manifest, EvaluationManifest):
         raise TypeError("runner manifests must be EvaluationManifest values")
-    if manifest.software_commit != ACCEPTED_T01_COMMIT:
-        raise ValueError("manifest software commit differs from accepted T01")
+    if manifest.software_commit != evaluated_commit:
+        raise ValueError("manifest software commit differs from the evaluated commit")
     if manifest.execution_mode != execution_mode:
         raise ValueError("manifest execution mode differs from runner plan")
     if manifest.source_mode != SOURCE_TO_MANIFEST[source_mode]:
@@ -758,7 +765,7 @@ class BenchmarkRunner:
         if request_papers != item.expected_paper_ids:
             raise ValueError("request selected-paper leakage or omission detected")
         if request.analysis_policy.software_commit != self.plan.accepted_commit:
-            raise ValueError("request software commit differs from accepted T01")
+            raise ValueError("request software commit differs from the evaluated commit")
         if request.analysis_policy.client_policy_id != manifest.client_policy["policy_id"]:
             raise ValueError("request client policy differs from evaluation manifest")
 
@@ -1102,7 +1109,7 @@ __all__ = [
     "ACCEPTED_PAPER_SET_ID",
     "ACCEPTED_QUESTION_SET_ID",
     "ACCEPTED_SUITE_ID",
-    "ACCEPTED_T01_COMMIT",
+    "ACCEPTED_T02_COMMIT",
     "ATOMIC_BOUNDARIES",
     "BenchmarkRunner",
     "BudgetLimits",

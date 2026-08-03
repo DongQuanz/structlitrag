@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +23,7 @@ from src.evaluation.records import UsageRecord
 from src.evaluation.runner import (
     ACCEPTED_PROTOCOL_ID,
     ACCEPTED_SUITE_ID,
-    ACCEPTED_T01_COMMIT,
+    ACCEPTED_T02_COMMIT,
     BenchmarkRunner,
     BudgetLimits,
     ExecutionReceipt,
@@ -61,6 +62,8 @@ def _paper_records(suite) -> list[dict[str, Any]]:
 
 def _manifests(
     suite,
+    *,
+    software_commit: str = ACCEPTED_T02_COMMIT,
 ) -> tuple[dict[tuple[str, str], EvaluationManifest], dict[str, EvaluationManifest]]:
     papers = _paper_records(suite)
     chunks_digest = identity_digest(
@@ -124,7 +127,7 @@ def _manifests(
         for source in case["source_pair"]:
             source_mode = source["source_mode"]
             manifest = EvaluationManifest.create(
-                software_commit=ACCEPTED_T01_COMMIT,
+                software_commit=software_commit,
                 case_label=case["case_key"],
                 topic=case["topic"],
                 source_mode=("fixed_local" if source_mode == "fixed_local" else "topic_selected"),
@@ -154,14 +157,15 @@ def _manifests(
     return by_pair, by_id
 
 
-def _plan(*, max_calls: int = 0):
+def _plan(*, max_calls: int = 0, evaluated_commit: str = ACCEPTED_T02_COMMIT):
     suite = load_accepted_suite(CASES, QUESTIONS)
-    by_pair, by_id = _manifests(suite)
+    by_pair, by_id = _manifests(suite, software_commit=evaluated_commit)
     plan = RunnerPlan.create(
         suite=suite,
         manifests=by_pair,
         execution_mode="dry_run",
         budget=BudgetLimits(max_calls, max_calls, 0, 0, 0, "0"),
+        evaluated_commit=evaluated_commit,
     )
     return suite, plan, by_id
 
@@ -178,7 +182,7 @@ def _request(item, manifest) -> GenerateReviewRequest:
     )
     prompts = ReviewPromptHashes(**manifest.prompt_hashes)
     analysis = ReviewAnalysisPolicy.create(
-        software_commit=ACCEPTED_T01_COMMIT,
+        software_commit=manifest.software_commit,
         top_k=5,
         search_k=5,
         retrieval_policy_version=manifest.policy_versions["retrieval"],
@@ -269,7 +273,24 @@ def test_exact_accepted_suite_and_plan_schedule_all_frozen_cases() -> None:
     assert len(suite.case_ids) == 6
     assert len(plan.items) == 20
     assert len({(item.case_key, item.source_mode) for item in plan.items}) == 12
-    assert plan.accepted_commit == ACCEPTED_T01_COMMIT
+    assert plan.accepted_commit == ACCEPTED_T02_COMMIT
+
+
+def test_current_head_binds_plan_manifests_and_request_policy_to_one_exact_commit() -> None:
+    current_head = subprocess.run(
+        ["git", "rev-parse", "--verify", "HEAD^{commit}"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    _, plan, manifests = _plan(evaluated_commit=current_head)
+
+    assert plan.accepted_commit == current_head
+    assert {manifest.software_commit for manifest in manifests.values()} == {current_head}
+    for item in plan.items:
+        request = _request(item, manifests[item.manifest_id])
+        assert request.analysis_policy.software_commit == current_head
 
 
 def test_dry_run_closes_all_twenty_items_with_zero_operational_usage(tmp_path: Path) -> None:
