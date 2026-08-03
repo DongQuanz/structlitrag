@@ -1,0 +1,125 @@
+# StructLitRAG review benchmarks
+
+This directory contains two independent benchmark generations. They must not be mixed.
+
+## Legacy question benchmark v1
+
+`questions.json` is the preserved ten-question legacy artifact. Its questions refer to the
+unversioned provisional paper IDs `2605.10978`, `2605.11861`, `2605.12099`, `2605.12332`, and
+`2605.12474`. Those papers are not present in the current local chunks, index metadata, or PDF
+cache. The v1 file is retained byte-for-byte for provenance and is not an authority for review
+benchmark v2.
+
+Legacy file SHA-256:
+
+```text
+375a0ec7c60b134e57fbf3ae42b35a1ac7decf196e917ad187faf7f7efeb0cf7
+```
+
+## Paired review benchmark v2
+
+`cases_v2.json` freezes six logical review cases. Each logical case has two source runs in the
+normative order `fixed_local`, then `arxiv_replay`. Both source runs bind the same five exact
+paper versions, order, paper-set identity, topic, questions, and selected dimensions. Live
+arXiv ranking is never benchmark truth.
+
+The exact paper order is:
+
+1. `1809.04281v3` — Music Transformer
+2. `2002.00741v1` — Déjà vu: A Contextualized Temporal Attention Mechanism for Sequential Recommendation
+3. `2206.03003v2` — Transformer-based Personalized Attention Mechanism for Medical Images with Clinical Records
+4. `2209.15001v3` — Dilated Neighborhood Attention Transformer
+5. `2309.01692v1` — Mask-Attention-Free Transformer for 3D Instance Segmentation
+
+The case inventory is one all-five-dimension review plus one focused review for each canonical
+dimension. The all-five case binds all ten audited v2 questions. The focused cases bind the
+pre-output support subset `RBV2-Q001`, `RBV2-Q003`, `RBV2-Q005`, `RBV2-Q007`, and `RBV2-Q009`.
+The subset is the lexicographically first audited question in each canonical dimension and
+cannot be changed after output inspection without a new protocol and suite identity.
+
+Frozen inventory:
+
+| Item | Value |
+|---|---:|
+| Logical cases | 6 |
+| Paired source runs | 12 |
+| Scheduled dimension runs | 20 |
+| Papers per dimension | 5 |
+| Maximum logical provider calls | 140 |
+| Maximum transport attempts | 140 |
+| T01 network requests | 0 |
+| T01 monetary budget | USD 0 |
+| Paid execution authorized | No |
+
+The upper bound is:
+
+```text
+2 source modes × (5 all-five dimensions + 5 focused dimensions)
+× (5 extraction calls + 1 synthesis call + at most 1 repair call) = 140
+```
+
+No provider or model call is part of the freeze task. Paid execution requires a later explicit
+owner review.
+
+## Authorities and execution readiness
+
+The fixed authority is a Mode C local-only metadata-and-hash record. Per-paper licenses remain
+unknown. PDF, extracted text, chunks, and indexes must not be redistributed. Their local hashes
+bind the audit without adding their content to Git.
+
+The current runtime artifacts contain ten papers and do not include
+`data/corpus_manifest.json`. Consequently, the frozen five-paper authority deliberately records
+`execution_ready: false`. Before any benchmark run, a later authorized runner task must prepare
+and validate a private exact-five-paper corpus and index manifest matching the frozen ordered
+paper IDs and content hashes. T01 does not perform that preparation.
+
+The replay authority is an offline metadata snapshot. It has the same paper-set ID and paper
+order as the fixed authority, requires no network request, and explicitly marks dynamic search
+order as non-authoritative. It does not store abstracts or paper text.
+
+## Questions, references, and annotations
+
+`questions_v2.json` contains ten new questions, two per canonical dimension. Every question was
+audited against the selected local evidence before model output was viewed. It includes:
+
+- a clear/flagged ambiguity state;
+- a hash-bound reference answer;
+- full paper-relevance coverage for the five-paper corpus;
+- a note for every partially relevant or unjudged label; and
+- the five-item pre-output support subset.
+
+These references are bounded course-project evaluation aids, not ground truth or
+publication-ready scientific conclusions.
+
+## Identity and file hashes
+
+Normative identities use lowercase SHA-256 over accepted canonical JSON. Suite, protocol,
+authority, question-set, and case IDs add explicit `identity_type` and `identity_version`
+fields. Reference and metadata-snapshot hashes cover their declared canonical objects. The
+question artifact binding also hashes canonical JSON, so Git line-ending conversion cannot
+change its identity. Raw tracked-file hashes are reported separately as audit facts.
+
+```text
+paper_set_id        2c6413fc968be539206f8be2983e75cf8158bb710677a7348cd0eada180bc550
+question_set_id     23850d778387b11bc5ee18b19c04ff0a201eb3cb917d12688193a0408ee01465
+protocol_id         e80fe5fffb679f2f8cbd73da1d241dc135056e6dba63af5974a9a961fa849d2e
+suite_id            9f003d616556c23b2aab295f5c6247e91f7128506ea57f8e4b539a0d73c98eeb
+question canonical  8821473fd4c5db1a033488b9e527b14f46b0cd647e57abce9d2c5e5576bc2d27
+questions_v2 raw    01ad4d6588e6655d070ef7e1302e29b47c39b0fce4a5bb8c66b2a6a47ca3e55e
+cases_v2 raw        dfaf61a1e520a04b16f40aa82a46c044379cbc5db8df9eba4178f37fd120c5b1
+```
+
+Load and validate both artifacts together:
+
+```python
+from src.evaluation import BenchmarkSuiteV2
+
+suite = BenchmarkSuiteV2.from_paths(
+    "benchmark/cases_v2.json",
+    "benchmark/questions_v2.json",
+)
+```
+
+The loader rejects duplicate or unversioned IDs, unknown fields, changed hashes, invalid
+dimensions, mixed authorities, paper-set/order drift, budget drift, post-output subset changes,
+private paths, secret-shaped values, and raw paper/provider/model content.

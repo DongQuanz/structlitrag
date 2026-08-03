@@ -183,3 +183,45 @@ Dimension-evidence schema version 2 and artifact-inventory schema version 1 are 
 with these bindings and fail closed; no migration is implied. These are internal,
 evaluation-only schema changes. Application run, Sprint 3 export, and public result formats are
 unchanged.
+
+## Frozen paired review benchmark v2
+
+Review benchmark v2 is an additive pre-execution contract in `benchmark/cases_v2.json` and
+`benchmark/questions_v2.json`. It does not change evaluation-manifest schema version 1,
+dimension-evidence schema version 3, artifact-inventory schema version 2, or their retention and
+resume rules.
+
+The owner-selected v2 strategy uses the exact ordered local subset `1809.04281v3`,
+`2002.00741v1`, `2206.03003v2`, `2209.15001v3`, and `2309.01692v1`. The ten legacy questions for
+unversioned `2605.*` papers remain a separate v1 artifact and cannot be used with this corpus.
+
+Every v2 logical case expands into the source pair `fixed_local`, then `arxiv_replay`. Both
+members must have identical paper-set identity, paper order, expected source IDs, topic,
+questions, and dimensions. The replay member is a frozen offline metadata authority. A current
+or future live arXiv result, rank, or search order cannot replace or reorder that authority.
+Live discovery smoke is excluded from frozen quality cases and has zero T01 network budget.
+
+The suite freezes six logical cases: one review over all five canonical dimensions and five
+one-dimension reviews. This yields twelve paired source runs and twenty scheduled dimension
+runs. With five extraction calls, one synthesis call, and at most one repair call per dimension,
+the machine-checkable ceiling is 140 logical provider calls and, with zero transport retries,
+140 transport attempts. The frozen monetary budget is USD 0 and paid execution is not
+authorized by T01.
+
+Question benchmark v2 contains two audited items per canonical dimension. Exactly one pre-output
+support item per dimension is selected by the declared lexicographic rule. Any later change to a
+question, reference, relevance label, support subset, case, authority, paper order, protocol, or
+budget requires a new protocol version and suite identity; retained output cannot be relabeled
+under a changed subset.
+
+The corpus follows Mode C local-only handling. Exact source metadata and hashes may be tracked,
+but PDF, extracted text, chunks, and index redistribution remains prohibited while per-paper
+licenses are unknown. The current ten-paper runtime cache is only audit evidence and lacks the
+required corpus manifest. The frozen authority therefore is not execution-ready. A later
+authorized runner must validate a private exact-five-paper corpus/index manifest before creating
+an evaluation manifest or invoking any model.
+
+`BenchmarkSuiteV2` validates the cases and question artifact together. It uses the accepted
+canonical JSON and SHA-256 rules and fails closed on schema, hash, source authority, paper-set,
+order, dimension, subset, budget, path, secret, and raw-content disagreement. V2 case metadata is
+internal evaluation input and is not imported or displayed by the default Gradio interface.
