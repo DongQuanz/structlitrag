@@ -93,19 +93,21 @@ Copy the template:
 cp benchmark/baseline_pricing.example.json benchmark/baseline_pricing.local.json
 ```
 
-Replace both rate strings with a conservative per-million-token ceiling that covers every model
-used by the run. The file format is:
+The frozen runner uses Claude Haiku 4.5 for extraction and Claude Sonnet 4.6 for synthesis and
+repair. Use one conservative shared ceiling in dollars per one million tokens:
 
 ```json
 {
   "currency": "USD",
   "unit_tokens": 1000000,
-  "input_rate": "<decimal>",
-  "output_rate": "<decimal>"
+  "input_rate": "3",
+  "output_rate": "15"
 }
 ```
 
-The local file should remain untracked.
+Do not enter `2000` and `6000`. With `unit_tokens` set to one million, those values mean $2,000 and
+$6,000 per million tokens rather than $2 and $6. The loader rejects implausibly large values before
+any provider call. The local file should remain untracked.
 
 ## 4. Configure the provider key
 
@@ -186,7 +188,34 @@ Any of these statuses require review:
 - `stopped_unknown_execution` — reservation exists without a retained result;
 - `not_executed` — a prior stop boundary prevented the remaining item.
 
-## 8. Verify retained artifacts
+## 8. Diagnose and recover a zero-completion stopped run
+
+For a result such as:
+
+```text
+stopped_unknown_execution: 1
+not_executed: 19
+completed: false
+```
+
+inspect the first blocking item and retained exception type:
+
+```bash
+python scripts/run_baseline_benchmark.py diagnose
+```
+
+The reservation may correspond to a provider call, so the runner does not replay it automatically.
+When the diagnosis reports `recoverable_without_completed_item_replay: true`, preserve the old
+attempt in a timestamped quarantine directory:
+
+```bash
+python scripts/run_baseline_benchmark.py recover   --acknowledge-possible-charge
+```
+
+Then correct the pricing file, rerun preflight, and execute again. The recovery command refuses to
+automatically reset a run that already contains completed items.
+
+## 9. Verify retained artifacts
 
 ```bash
 python -m pytest -q \

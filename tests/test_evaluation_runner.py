@@ -420,8 +420,12 @@ def test_failed_delivery_and_unavailable_usage_close_with_safe_terminal_records(
         reservation_factory=lambda _: Reservation(1, 1, 0, 0, 0, "0"),
         executor=unavailable,
     )
-    assert {record.status for record in unavailable_records} == {"usage_unavailable"}
-    assert {record.diagnostic_code for record in unavailable_records} == {"usage_unavailable"}
+    assert unavailable_records[0].status == "usage_unavailable"
+    assert unavailable_records[0].diagnostic_code == "usage_unavailable"
+    assert {record.status for record in unavailable_records[1:]} == {"not_executed"}
+    assert {record.diagnostic_code for record in unavailable_records[1:]} == {
+        "prior_stop_boundary"
+    }
 
 
 def test_selected_paper_leakage_and_relative_private_root_fail_closed(tmp_path: Path) -> None:

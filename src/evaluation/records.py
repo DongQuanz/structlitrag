@@ -323,6 +323,32 @@ class UsageRecord:
         )
 
     @classmethod
+    def unavailable(
+        cls,
+        *,
+        logical_provider_calls: int = 1,
+        transport_attempts: int = 1,
+        monetary_cost: str | None = None,
+    ) -> UsageRecord:
+        """Record conservatively known provider work with unavailable token accounting."""
+
+        return cls(
+            schema_version=cls.SCHEMA_VERSION,
+            status="unavailable",
+            logical_provider_calls=logical_provider_calls,
+            transport_attempts=transport_attempts,
+            successful_attempts=None,
+            failed_attempts=None,
+            input_tokens=None,
+            output_tokens=None,
+            total_tokens=None,
+            elapsed_ms=None,
+            monetary_cost=monetary_cost,
+            currency=None,
+            pricing_policy_id=None,
+        )
+
+    @classmethod
     def measured(
         cls,
         *,

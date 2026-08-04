@@ -57,6 +57,12 @@ _PRIVATE_PAYLOAD_RE = re.compile(
 )
 
 
+def _safe_exception_message(exc: Exception) -> str:
+    """Retain only the exception class; provider detail may contain private payloads."""
+
+    return type(exc).__name__
+
+
 def _decimal(value: Any, name: str, *, minimum: Decimal = Decimal("0")) -> Decimal:
     if isinstance(value, bool):
         raise ValueError(f"{name} must be a decimal string")
@@ -487,6 +493,7 @@ class ExecutionReceipt:
     result: GenerateReviewResult | None
     fixture: OfflineReviewFixture | None
     usage: UsageRecord
+    diagnostic_code: str | None = None
 
     def __post_init__(self) -> None:
         if (self.result is None) == (self.fixture is None):
@@ -497,12 +504,15 @@ class ExecutionReceipt:
             raise TypeError("execution receipt fixture must be an OfflineReviewFixture")
         if not isinstance(self.usage, UsageRecord):
             raise TypeError("execution receipt requires a UsageRecord")
+        if self.diagnostic_code is not None:
+            _diagnostic_code(self.diagnostic_code, "diagnostic_code")
 
     def to_dict(self) -> dict[str, JSONValue]:
         return {
             "result": self.result.to_dict() if self.result is not None else None,
             "fixture": self.fixture.to_dict() if self.fixture is not None else None,
             "usage": self.usage.to_dict(),
+            "diagnostic_code": self.diagnostic_code,
         }
 
     def canonical_bytes(self) -> bytes:
@@ -511,7 +521,10 @@ class ExecutionReceipt:
     @classmethod
     def from_json(cls, data: bytes | str) -> ExecutionReceipt:
         value = load_strict_json_object(data)
-        if set(value) != {"result", "fixture", "usage"}:
+        if set(value) not in (
+            {"result", "fixture", "usage"},
+            {"result", "fixture", "usage", "diagnostic_code"},
+        ):
             raise ValueError("execution receipt fields are invalid")
         if not isinstance(value["usage"], Mapping):
             raise ValueError("execution receipt usage must be an object")
@@ -525,6 +538,7 @@ class ExecutionReceipt:
             result=GenerateReviewResult.from_dict(result) if result is not None else None,
             fixture=OfflineReviewFixture.from_dict(fixture) if fixture is not None else None,
             usage=UsageRecord.from_dict(value["usage"]),
+            diagnostic_code=value.get("diagnostic_code"),
         )
 
 
@@ -542,7 +556,12 @@ class ReviewGenerationServiceBoundary:
 
     def execute(self, request: GenerateReviewRequest) -> ExecutionReceipt:
         result = self.service.generate(request, **dict(self.generate_kwargs or {}))
-        return ExecutionReceipt(result=result, fixture=None, usage=self.usage_provider(result))
+        return ExecutionReceipt(
+            result=result,
+            fixture=None,
+            usage=self.usage_provider(result),
+            diagnostic_code=None,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -832,6 +851,25 @@ class BenchmarkRunner:
             raise ValueError("retained result corpus differs from manifest")
         if result.index_id != manifest.index["index_id"]:
             raise ValueError("retained result index differs from manifest")
+        outcome = result.dimension_outcomes[0]
+        if receipt.usage.status == "not_executed":
+            if self.plan.execution_mode == "benchmark" and receipt.diagnostic_code is None:
+                raise ValueError("benchmark execution cannot claim not_executed usage")
+            return TerminalRecord(
+                item_id=item.item_id,
+                case_key=item.case_key,
+                source_mode=item.source_mode,
+                dimension=item.dimension,
+                status="failed",
+                outcome=outcome.status.value,
+                selected_paper_ids=selected,
+                expected_paper_ids=item.expected_paper_ids,
+                literature_review="",
+                usage=receipt.usage,
+                diagnostic_code=receipt.diagnostic_code or "provider_not_executed",
+                result_id=result.result_id,
+                evidence_record_id=None,
+            )
         if receipt.usage.status == "unavailable" or not _usage_within_reservation(
             receipt.usage, reservation
         ):
@@ -841,18 +879,17 @@ class BenchmarkRunner:
                 source_mode=item.source_mode,
                 dimension=item.dimension,
                 status="usage_unavailable",
-                outcome="failed",
+                outcome=outcome.status.value,
                 selected_paper_ids=selected,
                 expected_paper_ids=item.expected_paper_ids,
                 literature_review="",
                 usage=receipt.usage,
-                diagnostic_code="usage_missing_or_exceeds_reservation",
+                diagnostic_code=(
+                    receipt.diagnostic_code or "usage_missing_or_exceeds_reservation"
+                ),
                 result_id=result.result_id,
                 evidence_record_id=None,
             )
-        if self.plan.execution_mode == "benchmark" and receipt.usage.status == "not_executed":
-            raise ValueError("benchmark execution cannot claim not_executed usage")
-        outcome = result.dimension_outcomes[0]
         evidence_id: str | None = None
         if outcome.run_id is not None:
             run = result.analysis_runs[0]
@@ -981,7 +1018,12 @@ class BenchmarkRunner:
             existing = self._load_terminal(item)
             if existing is not None:
                 terminals.append(existing)
-                if existing.status in {"budget_stopped", "stopped_unknown_execution"}:
+                if existing.status in {
+                    "budget_stopped",
+                    "stopped_unknown_execution",
+                    "usage_unavailable",
+                    "failed",
+                }:
                     stop_remaining = True
                 continue
             if stop_remaining:
@@ -1005,6 +1047,8 @@ class BenchmarkRunner:
                 record = self._terminal_from_receipt(item, manifest, receipt, reservation)
                 self._write_terminal(record)
                 terminals.append(record)
+                if record.status != "completed":
+                    stop_remaining = True
                 self._interrupt(interrupt_after, "after_terminal")
                 continue
             if reservation_path.is_file():
@@ -1044,7 +1088,17 @@ class BenchmarkRunner:
             self._validate_request(item, manifest, request)
             try:
                 receipt = executor.execute(request)
-            except Exception:
+            except Exception as exc:
+                failure_record: dict[str, JSONValue] = {
+                    "schema_version": 1,
+                    "item_id": item.item_id,
+                    "exception_type": type(exc).__name__,
+                    "safe_message": _safe_exception_message(exc),
+                }
+                self.store.write_bytes(
+                    self._name("failure", item.item_id),
+                    canonical_evaluation_bytes(failure_record),
+                )
                 if reservation.logical_calls == 0:
                     failure_status = "failed"
                     failure_usage = UsageRecord.not_executed()
@@ -1099,6 +1153,8 @@ class BenchmarkRunner:
             record = self._terminal_from_receipt(item, manifest, receipt, reservation)
             self._write_terminal(record)
             terminals.append(record)
+            if record.status != "completed":
+                stop_remaining = True
             self._interrupt(interrupt_after, "after_terminal")
         self._close_inventory(terminals)
         return tuple(terminals)

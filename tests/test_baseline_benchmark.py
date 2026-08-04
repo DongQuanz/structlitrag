@@ -7,6 +7,7 @@ import pytest
 
 from src.evaluation.baseline import (
     BaselineReservationPolicy,
+    recover_failed_baseline_output,
     baseline_preflight,
     build_frozen_baseline_context,
     load_pricing_policy,
@@ -23,8 +24,8 @@ def _pricing(tmp_path: Path):
             {
                 "currency": "USD",
                 "unit_tokens": 1_000_000,
-                "input_rate": "15",
-                "output_rate": "75",
+                "input_rate": "3",
+                "output_rate": "15",
             }
         ),
         encoding="utf-8",
@@ -74,3 +75,31 @@ def test_provider_execution_requires_explicit_authorization() -> None:
 
     with pytest.raises(PermissionError, match="explicit authorization"):
         execute_frozen_baseline(None, authorized=False)  # type: ignore[arg-type]
+
+
+def test_pricing_rejects_rates_expressed_in_the_wrong_unit(tmp_path: Path) -> None:
+    path = tmp_path / "pricing.json"
+    path.write_text(
+        json.dumps(
+            {
+                "currency": "USD",
+                "unit_tokens": 1_000_000,
+                "input_rate": "2000",
+                "output_rate": "6000",
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="wrong unit"):
+        load_pricing_policy(path)
+
+
+def test_failed_zero_completion_baseline_can_be_quarantined(tmp_path: Path) -> None:
+    root = tmp_path / "baseline"
+    root.mkdir()
+    with pytest.raises(PermissionError):
+        recover_failed_baseline_output(root, acknowledge_possible_charge=False)
+    result = recover_failed_baseline_output(root, acknowledge_possible_charge=True)
+    assert result["recovered"] is True
+    assert not root.exists()
+    assert Path(str(result["archived_output_root"])).is_dir()

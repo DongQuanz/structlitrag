@@ -1,6 +1,6 @@
 {
   "currency": "USD",
   "unit_tokens": 1000000,
-  "input_rate": "REPLACE_WITH_CONSERVATIVE_INPUT_RATE",
-  "output_rate": "REPLACE_WITH_CONSERVATIVE_OUTPUT_RATE"
+  "input_rate": "3",
+  "output_rate": "15"
 }

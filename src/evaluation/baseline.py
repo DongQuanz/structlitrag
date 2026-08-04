@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Mapping
@@ -104,12 +105,24 @@ def load_pricing_policy(path: str | Path) -> PricingPolicy:
     expected = {"currency", "unit_tokens", "input_rate", "output_rate"}
     if not isinstance(value, dict) or set(value) != expected:
         raise ValueError("pricing file must contain currency, unit_tokens, input_rate, output_rate")
-    return PricingPolicy.create(
+    policy = PricingPolicy.create(
         currency=value["currency"],
         unit_tokens=value["unit_tokens"],
         input_rate=value["input_rate"],
         output_rate=value["output_rate"],
     )
+    if policy.currency != "USD" or policy.unit_tokens != 1_000_000:
+        raise ValueError("baseline pricing must be USD per 1,000,000 tokens")
+    input_rate = Decimal(policy.input_rate)
+    output_rate = Decimal(policy.output_rate)
+    if output_rate < input_rate:
+        raise ValueError("output_rate must be greater than or equal to input_rate")
+    if input_rate > Decimal("100") or output_rate > Decimal("500"):
+        raise ValueError(
+            "pricing rates are USD per million tokens; values above 100/500 are "
+            "almost certainly expressed in the wrong unit"
+        )
+    return policy
 
 
 def _environment() -> EnvironmentFingerprint:
@@ -359,7 +372,30 @@ class _PreparedSourceAdapter:
         )
 
 
-def _usage(result: Any, pricing: PricingPolicy) -> UsageRecord:
+def _provider_diagnostic_code(result: Any) -> tuple[str, int]:
+    """Return one stable provider diagnostic and observed transport attempts."""
+
+    attempts = 0
+    observed_code: str | None = None
+    for run in result.analysis_runs:
+        diagnostics = run.sprint2_result.get("provider_diagnostics", [])
+        if not isinstance(diagnostics, list):
+            continue
+        for diagnostic in diagnostics:
+            if not isinstance(diagnostic, Mapping):
+                continue
+            value = diagnostic.get("transport_attempts")
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                attempts += value
+            error = diagnostic.get("error")
+            if isinstance(error, Mapping):
+                code = error.get("code")
+                if observed_code is None and isinstance(code, str) and code:
+                    observed_code = code
+    return observed_code or "provider_usage_unavailable", attempts
+
+
+def provider_usage_evidence(result: Any, pricing: PricingPolicy) -> tuple[UsageRecord, str | None]:
     calls = 0
     input_tokens = 0
     output_tokens = 0
@@ -382,18 +418,31 @@ def _usage(result: Any, pricing: PricingPolicy) -> UsageRecord:
                 )
             )
             output_tokens += int(call.get("output_tokens", 0) or 0)
-    if calls < 1 or input_tokens < 1 or output_tokens < 1:
-        raise ValueError("provider usage evidence is incomplete")
-    return UsageRecord.measured(
-        status="conservatively_computed",
-        logical_provider_calls=calls,
-        transport_attempts=calls,
-        successful_attempts=calls,
-        failed_attempts=0,
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        elapsed_ms=elapsed_ms,
-        pricing_policy=pricing,
+    if calls >= 1 and input_tokens >= 1 and output_tokens >= 1:
+        return (
+            UsageRecord.measured(
+                status="conservatively_computed",
+                logical_provider_calls=calls,
+                transport_attempts=calls,
+                successful_attempts=calls,
+                failed_attempts=0,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                elapsed_ms=elapsed_ms,
+                pricing_policy=pricing,
+            ),
+            None,
+        )
+
+    diagnostic_code, attempts = _provider_diagnostic_code(result)
+    if attempts == 0:
+        return UsageRecord.not_executed(), diagnostic_code
+    return (
+        UsageRecord.unavailable(
+            logical_provider_calls=max(1, calls or attempts),
+            transport_attempts=max(1, attempts),
+        ),
+        diagnostic_code,
     )
 
 
@@ -416,10 +465,12 @@ class _OperationalBoundary:
             request,
             client_policy=EVALUATION_CLIENT_POLICY,
         )
+        usage, diagnostic_code = provider_usage_evidence(result, self.context.pricing_policy)
         return ExecutionReceipt(
             result=result,
             fixture=None,
-            usage=_usage(result, self.context.pricing_policy),
+            usage=usage,
+            diagnostic_code=diagnostic_code,
         )
 
 
@@ -446,6 +497,85 @@ def execute_frozen_baseline(
     )
 
 
+def diagnose_baseline_output(output_root: str | Path) -> dict[str, JSONValue]:
+    root = Path(output_root).resolve()
+    terminals: list[TerminalRecord] = []
+    for path in sorted(root.glob("runner-terminal-*.json")):
+        terminals.append(TerminalRecord.from_json(path.read_bytes()))
+    status_counts: dict[str, int] = {}
+    first_blocking: dict[str, JSONValue] | None = None
+    for record in terminals:
+        status_counts[record.status] = status_counts.get(record.status, 0) + 1
+        if first_blocking is None and record.status != "completed":
+            failure_path = root / f"runner-failure-{record.item_id}.json"
+            failure_type: str | None = None
+            if failure_path.is_file():
+                try:
+                    failure = json.loads(failure_path.read_text(encoding="utf-8"))
+                except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                    failure = None
+                if isinstance(failure, Mapping):
+                    observed = failure.get("exception_type")
+                    if isinstance(observed, str) and observed:
+                        failure_type = observed
+            first_blocking = {
+                "item_id": record.item_id,
+                "case_key": record.case_key,
+                "source_mode": record.source_mode,
+                "dimension": record.dimension,
+                "status": record.status,
+                "diagnostic_code": record.diagnostic_code,
+                "failure_type": failure_type,
+            }
+    return {
+        "schema_version": 1,
+        "output_root": str(root),
+        "terminal_count": len(terminals),
+        "status_counts": status_counts,
+        "first_blocking_item": first_blocking,
+        "recoverable_without_completed_item_replay": not any(
+            record.status == "completed" for record in terminals
+        ),
+    }
+
+
+def recover_failed_baseline_output(
+    output_root: str | Path,
+    *,
+    acknowledge_possible_charge: bool,
+) -> dict[str, JSONValue]:
+    if not acknowledge_possible_charge:
+        raise PermissionError("recovery requires acknowledgement of a possible prior charge")
+    root = Path(output_root).resolve()
+    if not root.exists():
+        return {
+            "schema_version": 1,
+            "recovered": False,
+            "reason": "output_root_missing",
+            "output_root": str(root),
+        }
+    diagnosis = diagnose_baseline_output(root)
+    if diagnosis["recoverable_without_completed_item_replay"] is not True:
+        raise RuntimeError(
+            "automatic recovery is restricted to runs with zero completed items; "
+            "preserve the directory and review completed outputs manually"
+        )
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    archive = root.with_name(f"{root.name}-quarantine-{timestamp}")
+    counter = 1
+    while archive.exists():
+        archive = root.with_name(f"{root.name}-quarantine-{timestamp}-{counter}")
+        counter += 1
+    root.rename(archive)
+    return {
+        "schema_version": 1,
+        "recovered": True,
+        "archived_output_root": str(archive),
+        "new_output_root": str(root),
+        "prior_status_counts": diagnosis["status_counts"],
+    }
+
+
 def terminal_summary(records: tuple[TerminalRecord, ...]) -> dict[str, JSONValue]:
     statuses: dict[str, int] = {}
     for record in records:
@@ -466,7 +596,10 @@ __all__ = [
     "baseline_preflight",
     "build_frozen_baseline_context",
     "current_commit",
+    "diagnose_baseline_output",
     "execute_frozen_baseline",
     "load_pricing_policy",
+    "provider_usage_evidence",
+    "recover_failed_baseline_output",
     "terminal_summary",
 ]
