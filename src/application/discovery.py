@@ -6,7 +6,6 @@ duplicate handling, and safe error translation; acquisition remains a separate a
 
 from __future__ import annotations
 
-import logging
 import re
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping
@@ -28,7 +27,6 @@ from .search_policy import (
     build_query_plan,
 )
 
-logger = logging.getLogger(__name__)
 SEARCH_REQUEST_SCHEMA_VERSION = 2
 SEARCH_RESULT_SCHEMA_VERSION = 2
 SEARCH_LIMIT_MIN = 1
@@ -668,22 +666,6 @@ def arxiv_pool_backend(
     )
 
 
-def semantic_scholar_arxiv_backend(
-    topic: str,
-    result_limit: int,
-) -> Iterable[Mapping[str, Any]]:
-    """Discover only verified arXiv papers through Semantic Scholar."""
-
-    from src.ingestion.semantic_scholar_search import (
-        search_arxiv_papers_via_semantic_scholar,
-    )
-
-    return search_arxiv_papers_via_semantic_scholar(
-        topic,
-        result_limit,
-    )
-
-
 @dataclass(frozen=True)
 class _RankedRawRecord:
     query_index: int
@@ -773,10 +755,6 @@ def _normalize_ranked_records(
 
 
 def _failure_kind(error: Exception) -> str:
-    if isinstance(error, requests.exceptions.HTTPError):
-        response = error.response
-        status = response.status_code if response is not None else None
-        return "temporary" if status == 429 or (status is not None and status >= 500) else "general"
     if isinstance(error, arxiv.HTTPError):
         return "temporary" if error.status == 429 or error.status >= 500 else "general"
     if isinstance(error, arxiv.UnexpectedEmptyPageError):
@@ -876,60 +854,24 @@ def search_literature(
     else:
         attempted: list[SearchQuery] = [plan.primary]
 
-        def execute_query(query: SearchQuery, query_index: int) -> bool:
+        def execute_query(query: SearchQuery, query_index: int) -> None:
             nonlocal pool_attempt_count
-
             for pool in (SearchPool.RELEVANCE, SearchPool.RECENT):
                 pool_attempt_count += 1
-
                 try:
-                    raw_pool = list(
-                        pool_backend(
-                            query.query,
-                            pool_limit,
-                            pool,
-                        )
-                    )
+                    raw_pool = list(pool_backend(query.query, pool_limit, pool))
                 except Exception as error:
-                    failure_kind = _failure_kind(error)
-                    pool_failures.append(failure_kind)
-
-                    logger.warning(
-                        "Literature search pool failed: pool=%s "
-                        "query_kind=%s failure_kind=%s "
-                        "exception_type=%s",
-                        pool.value,
-                        query.kind.value,
-                        failure_kind,
-                        type(error).__name__,
-                        exc_info=True,
-                    )
-
-                    # A 429, timeout or server failure on the first pool already
-                    # establishes temporary unavailability. Do not immediately
-                    # send another request to the same service.
-                    if failure_kind == "temporary":
-                        return False
-
+                    pool_failures.append(_failure_kind(error))
                     continue
-
                 ranked_records.extend(
-                    _RankedRawRecord(
-                        query_index,
-                        pool,
-                        rank,
-                        raw,
-                    )
+                    _RankedRawRecord(query_index, pool, rank, raw)
                     for rank, raw in enumerate(raw_pool, start=1)
                 )
 
-            return True
-
-        primary_completed = execute_query(plan.primary, 0)
+        execute_query(plan.primary, 0)
         primary = _normalize_ranked_records(ranked_records, pool_limit=pool_limit)
         fallback_used = (
-            primary_completed
-            and len(primary.papers) < MIN_RESULTS_BEFORE_FALLBACK
+            len(primary.papers) < MIN_RESULTS_BEFORE_FALLBACK
             and plan.relaxed is not None
             and not pool_failures
         )
@@ -979,60 +921,6 @@ def search_literature(
             "Some search pools or metadata records were unavailable; the shown papers remain usable."
             if is_partial
             else None
-        ),
-    )
-
-
-def search_literature_resilient(
-    request: LiteratureSearchRequest,
-) -> LiteratureSearchResult:
-    """Use arXiv first and one verified metadata fallback when necessary."""
-
-    primary = search_literature(request)
-
-    if primary.status in {
-        SearchStatus.SUCCESS,
-        SearchStatus.PARTIAL,
-    }:
-        return primary
-
-    # Do not hide metadata-integrity failures or internal programming errors.
-    if primary.status not in {
-        SearchStatus.UNAVAILABLE,
-        SearchStatus.NO_RESULTS,
-    }:
-        return primary
-
-    fallback = search_literature(
-        request,
-        search_backend=semantic_scholar_arxiv_backend,
-    )
-
-    if fallback.status not in {
-        SearchStatus.SUCCESS,
-        SearchStatus.PARTIAL,
-    }:
-        if primary.status is SearchStatus.UNAVAILABLE:
-            return primary
-        return fallback
-
-    return _result(
-        request,
-        status=SearchStatus.PARTIAL,
-        papers=fallback.papers,
-        attempted_query_ids=fallback.attempted_query_ids,
-        fallback_used=fallback.fallback_used,
-        rank_contributions=fallback.rank_contributions,
-        pool_attempt_count=(primary.pool_attempt_count + fallback.pool_attempt_count),
-        pool_failure_count=(primary.pool_failure_count + fallback.pool_failure_count),
-        duplicate_paper_ids=fallback.duplicate_paper_ids,
-        conflicting_paper_ids=fallback.conflicting_paper_ids,
-        excluded_result_count=fallback.excluded_result_count,
-        error_code="search_provider_fallback",
-        message=(
-            "The primary arXiv API was unavailable or returned no usable "
-            "papers. Showing verified arXiv papers discovered through the "
-            "fallback metadata provider."
         ),
     )
 
