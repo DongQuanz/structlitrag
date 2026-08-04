@@ -4,7 +4,7 @@ from __future__ import annotations
 
 
 def brand_html(_locale: str) -> str:
-    return '<div class="slr-wordmark">StructLitRAG</div>'
+    return '<div class="slr-wordmark"><span>StructLitRAG</span></div>'
 
 
 def locale_choices() -> tuple[tuple[str, str], ...]:

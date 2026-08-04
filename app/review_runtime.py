@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.paper_discovery import PaperDiscoveryServices
-from app.review_authority import ReviewRequestAuthority
+from app.review_authority import ReviewRequestAuthority, rebind_review_authority
 
 _PROGRESS_STAGE_MAP = {
     "preparation": "preparing_papers",
@@ -126,8 +126,10 @@ class ReviewGenerationServices:
 @dataclass(frozen=True, slots=True)
 class ReviewGenerationExecution:
     result: Any
+    authority: ReviewRequestAuthority
     replayed: bool
     progress_stages: tuple[str, ...]
+    skipped_papers: tuple[tuple[str, str], ...] = ()
 
 
 def _default_generation(
@@ -176,7 +178,7 @@ def run_review_generation(
     *,
     progress_sink: Callable[[str], None] | None = None,
 ) -> ReviewGenerationExecution:
-    """Execute one validated generation intent and retain its exact result."""
+    """Execute generation and explicitly salvage usable arXiv papers when possible."""
 
     if not isinstance(authority, ReviewRequestAuthority):
         raise TypeError("authority must be a ReviewRequestAuthority")
@@ -212,34 +214,70 @@ def run_review_generation(
             if progress_sink is not None:
                 progress_sink(stage)
 
-    def validate_generated_result(candidate: Any) -> None:
-        _validate_result_authority(candidate, authority)
-        # Progress events are presentation telemetry, not result authority.
-        # Cached, resumed, or future backend implementations may omit some
-        # stages while still returning a fully valid canonical result.
-        from app.public_workspace_result import build_public_workspace_result
+    def execute(effective: ReviewRequestAuthority) -> tuple[Any, bool]:
+        def validate_generated_result(candidate: Any) -> None:
+            _validate_result_authority(candidate, effective)
+            from app.public_workspace_result import build_public_workspace_result
 
-        build_public_workspace_result(
-            candidate,
-            paper_order=authority.selected_papers,
+            build_public_workspace_result(
+                candidate,
+                paper_order=effective.selected_papers,
+            )
+
+        return active.runtime.execute_once(
+            intent_id=effective.request_authority_id,
+            operation=lambda: active.generate(
+                effective,
+                paper_services,
+                progress_callback,
+            ),
+            validator=validate_generated_result,
         )
 
-    result, replayed = active.runtime.execute_once(
-        intent_id=authority.request_authority_id,
-        operation=lambda: active.generate(
-            authority,
-            paper_services,
-            progress_callback,
-        ),
-        validator=validate_generated_result,
-    )
+    effective = authority
+    skipped: tuple[tuple[str, str], ...] = ()
+    try:
+        result, replayed = execute(effective)
+    except Exception as error:
+        from src.application.arxiv_review import ArxivReviewError
+
+        recoverable_codes = {
+            "download_failed",
+            "invalid_pdf",
+            "empty_parsed_text",
+            "parse_failed",
+            "scanned_unsupported",
+            "chunk_failed",
+        }
+        if not isinstance(error, ArxivReviewError) or authority.source_mode != "arxiv":
+            raise
+        failed_ids = {
+            record.paper_id
+            for record in error.paper_records
+            if record.error_code in recoverable_codes
+        }
+        skipped = tuple(
+            paper for paper in authority.selected_papers if paper[0] in failed_ids
+        )
+        survivors = tuple(
+            paper for paper in authority.selected_papers if paper[0] not in failed_ids
+        )
+        if not skipped or len(survivors) < 2:
+            raise
+
+        effective = rebind_review_authority(authority, survivors)
+        progress_stages.clear()
+        last_sequence = 0
+        result, replayed = execute(effective)
 
     return ReviewGenerationExecution(
         result=result,
+        authority=effective,
         replayed=replayed,
         progress_stages=(
             _PROGRESS_ORDER if replayed else tuple(progress_stages)
         ),
+        skipped_papers=skipped,
     )
 
 

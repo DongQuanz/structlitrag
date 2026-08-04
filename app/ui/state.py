@@ -246,6 +246,31 @@ def move_basket_identity(
     return updated
 
 
+def replace_basket_identities(
+    state: Mapping[str, Any],
+    selected_papers: Sequence[tuple[str, str]],
+) -> dict[str, Any]:
+    """Replace the basket with an explicit generated-paper subset."""
+
+    updated = _normalized_state(state)
+    papers = tuple(selected_papers)
+    if not MIN_SELECTED_PAPERS <= len(papers) <= MAX_SELECTED_PAPERS:
+        raise ValueError("basket paper count is invalid")
+    current = {
+        (item["paper_id"], item["source_version"])
+        for item in updated["basket_identities"]
+    }
+    if any(paper not in current for paper in papers):
+        raise ValueError("basket replacement is not an authorized subset")
+    updated["basket_identities"] = [
+        {"paper_id": paper_id, "source_version": source_version}
+        for paper_id, source_version in papers
+    ]
+    _invalidate_result(updated)
+    validate_ui_state(updated)
+    return updated
+
+
 def set_review_configuration(
     state: Mapping[str, Any],
     *,
@@ -358,6 +383,7 @@ __all__ = [
     "navigate_to",
     "new_ui_state",
     "remove_basket_identity",
+    "replace_basket_identities",
     "reset_review",
     "set_appearance",
     "set_export_kind",

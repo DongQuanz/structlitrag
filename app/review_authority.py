@@ -157,11 +157,51 @@ def validate_review_configuration(
     return ConfigurationValidation(True, "ready", authority)
 
 
+def rebind_review_authority(
+    authority: ReviewRequestAuthority,
+    selected_papers: Sequence[tuple[str, str]],
+) -> ReviewRequestAuthority:
+    """Create an exact authority for an explicit usable-paper subset."""
+
+    if not isinstance(authority, ReviewRequestAuthority):
+        raise TypeError("authority must be a ReviewRequestAuthority")
+    papers = tuple(selected_papers)
+    if not MIN_SELECTED_PAPERS <= len(papers) <= MAX_SELECTED_PAPERS:
+        raise ValueError("review request paper count is invalid")
+    if len(papers) != len(set(papers)):
+        raise ValueError("review request paper identities must be unique")
+    if any(paper not in authority.selected_papers for paper in papers):
+        raise ValueError("review request subset is not authorized")
+
+    fields = {
+        "identity_type": "public_review_request_authority",
+        "identity_version": 1,
+        "schema_version": REVIEW_CONFIGURATION_AUTHORITY_SCHEMA_VERSION,
+        "source_mode": authority.source_mode,
+        "selected_papers": [
+            {"paper_id": paper_id, "source_version": source_version}
+            for paper_id, source_version in papers
+        ],
+        "topic": authority.topic,
+        "dimensions": list(authority.dimensions),
+    }
+    return ReviewRequestAuthority(
+        schema_version=REVIEW_CONFIGURATION_AUTHORITY_SCHEMA_VERSION,
+        request_authority_id=_identity_digest(fields),
+        source_mode=authority.source_mode,
+        selected_papers=papers,
+        topic=authority.topic,
+        dimensions=authority.dimensions,
+        search_summaries=authority.search_summaries,
+    )
+
+
 __all__ = [
     "ConfigurationValidation",
     "MAX_SELECTED_PAPERS",
     "MIN_SELECTED_PAPERS",
     "REVIEW_CONFIGURATION_AUTHORITY_SCHEMA_VERSION",
     "ReviewRequestAuthority",
+    "rebind_review_authority",
     "validate_review_configuration",
 ]

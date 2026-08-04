@@ -1,26 +1,27 @@
-"""Responsive full-screen visual system for StructLitRAG."""
+"""Responsive visual system for the StructLitRAG public workspace."""
 
 from __future__ import annotations
 
 BASE_CSS = r"""
 :root {
-  --slr-gradient: linear-gradient(135deg, #6d5dfb 0%, #4f8ef7 52%, #25c2d8 100%);
-  --slr-page: #f4f7fb;
-  --slr-page-accent: #edf5ff;
-  --slr-surface: #ffffff;
+  --slr-gradient: linear-gradient(135deg, #7357ff 0%, #4e8df7 52%, #20bdd1 100%);
+  --slr-page: #f7f9fc;
+  --slr-page-accent: #eef5ff;
+  --slr-surface: rgba(255, 255, 255, 0.92);
+  --slr-surface-solid: #ffffff;
   --slr-surface-soft: #f7f9fc;
   --slr-control: #ffffff;
   --slr-control-track: #edf1f7;
-  --slr-text: #101828;
+  --slr-text: #172033;
   --slr-muted: #667085;
-  --slr-border: #d8e0eb;
-  --slr-border-strong: #c6d0de;
+  --slr-border: #e2e8f0;
+  --slr-border-strong: #cbd5e1;
   --slr-danger-soft: #fff1f2;
   --slr-danger-border: #fecdd3;
-  --slr-shadow: 0 18px 50px rgba(44, 62, 92, 0.10);
-  --slr-radius-workspace: 24px;
+  --slr-shadow: 0 22px 70px rgba(31, 44, 70, 0.11);
+  --slr-radius-pane: 30px;
   --slr-radius-card: 18px;
-  --slr-radius-input: 14px;
+  --slr-radius-input: 15px;
   --slr-radius-button: 999px;
 }
 
@@ -51,72 +52,85 @@ body,
 .gradio-container input,
 .gradio-container textarea,
 .gradio-container select {
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", sans-serif !important;
 }
 
 body,
 .gradio-container {
   color: var(--slr-text) !important;
   background:
-    radial-gradient(circle at 8% 0%, rgba(109, 93, 251, 0.12), transparent 32rem),
-    radial-gradient(circle at 95% 2%, rgba(37, 194, 216, 0.11), transparent 31rem),
+    radial-gradient(circle at 10% -8%, rgba(115, 87, 255, 0.13), transparent 32rem),
+    radial-gradient(circle at 100% 0%, rgba(32, 189, 209, 0.12), transparent 34rem),
     linear-gradient(145deg, var(--slr-page), var(--slr-page-accent)) !important;
 }
 
 .gradio-container {
   box-sizing: border-box !important;
-  display: flex !important;
-  flex-direction: column !important;
-  gap: 10px !important;
   width: 100% !important;
   max-width: none !important;
   min-height: 100dvh !important;
   height: auto !important;
   margin: 0 !important;
-  padding: 0 14px 18px !important;
+  padding: 0 clamp(12px, 2vw, 28px) 28px !important;
   overflow: visible !important;
 }
 
-.gradio-container .block,
-.gradio-container .form,
-.gradio-container .panel {
-  border-color: var(--slr-border) !important;
-  color: var(--slr-text) !important;
+/* Remove Gradio's nested rectangular panels. The pane itself is the only
+   product surface; inputs and cards provide the remaining visual hierarchy. */
+.gradio-container .slr-workspace,
+.gradio-container .slr-workspace > div,
+.gradio-container .slr-pane > .form,
+.gradio-container .slr-pane > .panel,
+.gradio-container .slr-pane .form,
+.gradio-container .slr-pane .panel {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
 }
 
 .gradio-container input,
 .gradio-container textarea,
 .gradio-container select,
-.gradio-container .gr-input,
-.gradio-container .form {
+.gradio-container .gr-input {
   color: var(--slr-text) !important;
   background: var(--slr-control) !important;
-  border-color: var(--slr-border) !important;
+  border-color: var(--slr-border-strong) !important;
+  border-radius: var(--slr-radius-input) !important;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04) !important;
 }
 
 .gradio-container input::placeholder,
 .gradio-container textarea::placeholder {
   color: var(--slr-muted) !important;
-  opacity: 0.82;
+  opacity: 0.78;
 }
 
 .slr-topbar {
-  flex: 0 0 64px !important;
   width: 100%;
   min-width: 0;
-  min-height: 64px;
+  min-height: 66px;
   display: flex !important;
   align-items: center !important;
   justify-content: space-between !important;
-  gap: 16px !important;
-  padding: 0 8px !important;
+  gap: 14px !important;
   margin: 0 !important;
+  padding: 10px 2px !important;
   position: sticky !important;
   top: 0;
-  z-index: 20;
+  z-index: 30;
   border: 0 !important;
-  background: color-mix(in srgb, var(--slr-page) 88%, transparent) !important;
-  backdrop-filter: blur(16px);
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.slr-topbar,
+.slr-topbar > div,
+.slr-topbar .block,
+.slr-topbar .form,
+.slr-topbar .panel {
+  border: 0 !important;
+  background: transparent !important;
   box-shadow: none !important;
 }
 
@@ -132,15 +146,21 @@ body,
 }
 
 .slr-wordmark {
-  color: var(--slr-text);
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  font-size: clamp(1.15rem, 1.45vw, 1.38rem);
-  font-weight: 760;
-  font-variant-ligatures: none;
-  font-feature-settings: "liga" 0, "kern" 1;
-  letter-spacing: -0.025em;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 17px;
+  border-radius: 999px;
+  color: #ffffff;
+  background: var(--slr-gradient);
+  box-shadow: 0 8px 22px rgba(79, 142, 247, 0.22);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", sans-serif;
+  font-size: clamp(1rem, 1.25vw, 1.16rem);
+  font-weight: 720;
+  letter-spacing: -0.012em;
   line-height: 1;
-  text-rendering: geometricPrecision;
+  font-variant-ligatures: none;
 }
 
 .slr-topbar-controls {
@@ -150,10 +170,8 @@ body,
   align-items: center !important;
   justify-content: flex-end !important;
   gap: 8px !important;
-  padding: 0 !important;
   margin: 0 !important;
-  border: 0 !important;
-  background: transparent !important;
+  padding: 0 !important;
 }
 
 .slr-switch {
@@ -175,21 +193,17 @@ body,
 
 .slr-switch fieldset,
 .slr-switch .wrap {
-  display: grid !important;
-  grid-template-columns: repeat(2, minmax(38px, 1fr)) !important;
-  gap: 0 !important;
-  padding: 3px !important;
-  border: 1px solid var(--slr-border-strong) !important;
-  border-radius: 999px !important;
-  background: var(--slr-control-track) !important;
-  box-shadow: inset 0 1px 2px rgba(16, 24, 40, 0.06) !important;
-}
-
-/* Gradio renders the two choices inside .wrap. The shared pseudo-element is
-   the slider thumb; labels remain stable while the thumb moves underneath. */
-.slr-switch .wrap {
   position: relative !important;
   isolation: isolate;
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(39px, 1fr)) !important;
+  gap: 0 !important;
+  padding: 3px !important;
+  border: 1px solid color-mix(in srgb, var(--slr-border-strong) 72%, transparent) !important;
+  border-radius: 999px !important;
+  background: color-mix(in srgb, var(--slr-control-track) 88%, transparent) !important;
+  box-shadow: 0 7px 18px rgba(31, 44, 70, 0.09) !important;
+  backdrop-filter: blur(14px);
 }
 
 .slr-switch .wrap::before {
@@ -204,7 +218,7 @@ body,
   background: var(--slr-gradient);
   box-shadow: 0 5px 14px rgba(79, 142, 247, 0.24);
   transform: translateX(0);
-  transition: transform 170ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .slr-switch .wrap:has(label:nth-of-type(2) input:checked)::before {
@@ -236,9 +250,15 @@ body,
 }
 
 .slr-theme-switch label {
-  min-width: 38px !important;
+  min-width: 39px !important;
   padding: 0 8px !important;
-  font-size: 1.02rem !important;
+  font-size: 1rem !important;
+}
+
+.slr-switch label::before,
+.slr-switch label::after {
+  display: none !important;
+  content: none !important;
 }
 
 .slr-switch input[type="radio"] {
@@ -265,36 +285,46 @@ body,
 }
 
 .slr-workspace {
-  flex: 1 0 auto !important;
   width: 100%;
   min-width: 0;
-  min-height: calc(100dvh - 92px) !important;
-  height: auto !important;
+  min-height: 0 !important;
   margin: 0 !important;
   padding: 0 !important;
-  border: 1px solid var(--slr-border) !important;
-  border-radius: var(--slr-radius-workspace) !important;
-  background: var(--slr-surface) !important;
-  box-shadow: var(--slr-shadow) !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
   overflow: visible !important;
 }
 
 .slr-pane {
   width: 100%;
   min-width: 0;
-  min-height: calc(100dvh - 92px);
-  padding: clamp(20px, 3vw, 46px) !important;
-  border: 0 !important;
-  background: transparent !important;
+  min-height: calc(100dvh - 94px);
+  margin: 0 !important;
+  padding: clamp(22px, 4vw, 58px) !important;
+  border: 1px solid var(--slr-border) !important;
+  border-radius: var(--slr-radius-pane) !important;
+  background: var(--slr-surface) !important;
+  box-shadow: var(--slr-shadow) !important;
+  backdrop-filter: blur(18px);
+  overflow: visible !important;
+}
+
+.slr-pane > div,
+.slr-pane .block:not(.slr-paper-card),
+.slr-pane .form,
+.slr-pane .panel {
+  box-shadow: none !important;
 }
 
 .slr-pane-header h2 {
-  margin: 0 0 clamp(18px, 2vw, 28px) !important;
+  margin: 0 0 clamp(20px, 2.4vw, 32px) !important;
   color: var(--slr-text) !important;
-  font-size: clamp(1.55rem, 2.35vw, 2.35rem) !important;
-  font-weight: 680 !important;
+  font-size: clamp(1.65rem, 2.4vw, 2.42rem) !important;
+  font-weight: 670 !important;
   line-height: 1.12;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.032em;
 }
 
 .slr-search-row {
@@ -318,7 +348,7 @@ button.slr-primary-button,
   color: #ffffff !important;
   background: var(--slr-gradient) !important;
   font-weight: 700 !important;
-  box-shadow: 0 10px 24px rgba(79, 142, 247, 0.21) !important;
+  box-shadow: 0 10px 24px rgba(79, 142, 247, 0.20) !important;
 }
 
 .slr-secondary-button button,
@@ -333,7 +363,7 @@ button.slr-secondary-button {
 
 .slr-primary-button button:disabled,
 .slr-secondary-button button:disabled {
-  opacity: 0.44 !important;
+  opacity: 0.42 !important;
   transform: none !important;
   box-shadow: none !important;
   cursor: not-allowed !important;
@@ -345,13 +375,13 @@ button.slr-secondary-button {
   transform: translateY(-1px);
 }
 
-input,
-textarea,
-.gr-input,
-.gr-box,
-.wrap,
-.form {
-  border-radius: var(--slr-radius-input) !important;
+#structlitrag-search-selection .wrap,
+#structlitrag-basket-selection .wrap,
+#structlitrag-review-dimensions .wrap {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 !important;
 }
 
 .slr-search-results {
@@ -433,7 +463,7 @@ textarea,
 }
 
 .slr-loading-shell {
-  min-height: min(56vh, 520px);
+  min-height: min(58vh, 560px);
   flex-direction: column;
   gap: 18px;
   color: var(--slr-muted);
@@ -443,9 +473,9 @@ textarea,
 .slr-loader {
   width: 48px;
   height: 48px;
-  border: 4px solid color-mix(in srgb, var(--slr-border-strong) 74%, transparent);
+  border: 4px solid color-mix(in srgb, var(--slr-border-strong) 72%, transparent);
   border-top-color: #4f8ef7;
-  border-right-color: #25c2d8;
+  border-right-color: #20bdd1;
   border-radius: 50%;
   animation: slr-spin 0.85s linear infinite;
 }
@@ -503,6 +533,16 @@ textarea,
   min-width: 0;
   border: 0 !important;
   background: transparent !important;
+}
+
+.slr-result-note {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, #4f8ef7 34%, var(--slr-border));
+  border-radius: 14px;
+  color: var(--slr-muted);
+  background: color-mix(in srgb, #4f8ef7 8%, var(--slr-surface-soft));
+  font-size: 0.88rem;
 }
 
 .slr-matrix-wrap {
@@ -586,17 +626,18 @@ textarea,
 
 @media (max-width: 760px) {
   .gradio-container {
-    padding: 0 8px 8px !important;
+    padding: 0 8px 12px !important;
   }
 
   .slr-topbar {
-    flex-basis: 58px !important;
     min-height: 58px;
-    padding-inline: 2px !important;
+    padding-inline: 0 !important;
   }
 
   .slr-wordmark {
-    font-size: 1.08rem;
+    min-height: 36px;
+    padding-inline: 13px;
+    font-size: 0.98rem;
   }
 
   .slr-switch label {
@@ -606,7 +647,9 @@ textarea,
   }
 
   .slr-pane {
-    padding: 16px !important;
+    min-height: calc(100dvh - 76px);
+    padding: 18px !important;
+    border-radius: 22px !important;
   }
 
   .slr-search-row,
@@ -644,83 +687,87 @@ def appearance_style(appearance: str) -> str:
         raise ValueError("appearance is invalid")
 
     if appearance == "light":
-        rules = """
-          --slr-page: #f4f7fb;
-          --slr-page-accent: #edf5ff;
-          --slr-surface: #ffffff;
-          --slr-surface-soft: #f7f9fc;
-          --slr-control: #ffffff;
-          --slr-control-track: #edf1f7;
-          --slr-text: #101828;
-          --slr-muted: #667085;
-          --slr-border: #d8e0eb;
-          --slr-border-strong: #c6d0de;
-          --slr-danger-soft: #fff1f2;
-          --slr-danger-border: #fecdd3;
-          --slr-shadow: 0 18px 50px rgba(44, 62, 92, 0.10);
-          --body-background-fill: #f4f7fb;
-          --background-fill-primary: #ffffff;
-          --background-fill-secondary: #f7f9fc;
-          --block-background-fill: #ffffff;
-          --block-border-color: #d8e0eb;
-          --block-label-background-fill: #ffffff;
-          --block-label-text-color: #344054;
-          --body-text-color: #101828;
-          --body-text-color-subdued: #667085;
-          --input-background-fill: #ffffff;
-          --input-border-color: #d8e0eb;
-          --input-placeholder-color: #98a2b3;
-          --button-secondary-background-fill: #ffffff;
-          --button-secondary-text-color: #101828;
-          --button-secondary-border-color: #c6d0de;
-          --checkbox-label-background-fill: #ffffff;
-          --checkbox-label-background-fill-selected: #edf4ff;
-          --checkbox-label-border-color: #d8e0eb;
-          --checkbox-label-border-color-selected: #4f8ef7;
-          --panel-background-fill: #ffffff;
-          color-scheme: light;
-        """
+        variables = {
+            "--slr-page": "#f7f9fc",
+            "--slr-page-accent": "#eef5ff",
+            "--slr-surface": "rgba(255, 255, 255, 0.94)",
+            "--slr-surface-solid": "#ffffff",
+            "--slr-surface-soft": "#f7f9fc",
+            "--slr-control": "#ffffff",
+            "--slr-control-track": "#edf1f7",
+            "--slr-text": "#172033",
+            "--slr-muted": "#667085",
+            "--slr-border": "#e2e8f0",
+            "--slr-border-strong": "#cbd5e1",
+            "--slr-danger-soft": "#fff1f2",
+            "--slr-danger-border": "#fecdd3",
+            "--slr-shadow": "0 22px 70px rgba(31, 44, 70, 0.11)",
+            "--body-background-fill": "#f7f9fc",
+            "--background-fill-primary": "#ffffff",
+            "--background-fill-secondary": "#f7f9fc",
+            "--block-background-fill": "transparent",
+            "--block-border-color": "#e2e8f0",
+            "--block-label-background-fill": "transparent",
+            "--block-label-text-color": "#344054",
+            "--body-text-color": "#172033",
+            "--body-text-color-subdued": "#667085",
+            "--input-background-fill": "#ffffff",
+            "--input-border-color": "#cbd5e1",
+            "--input-placeholder-color": "#98a2b3",
+            "--button-secondary-background-fill": "#ffffff",
+            "--button-secondary-text-color": "#172033",
+            "--button-secondary-border-color": "#cbd5e1",
+            "--checkbox-label-background-fill": "#ffffff",
+            "--checkbox-label-background-fill-selected": "#eef4ff",
+            "--checkbox-label-border-color": "#d8e0eb",
+            "--checkbox-label-border-color-selected": "#4f8ef7",
+            "--panel-background-fill": "transparent",
+        }
+        scheme = "light"
     else:
-        rules = """
-          --slr-page: #080d18;
-          --slr-page-accent: #0d1b2b;
-          --slr-surface: #111827;
-          --slr-surface-soft: #182235;
-          --slr-control: #0f1726;
-          --slr-control-track: #1d293d;
-          --slr-text: #f5f7fb;
-          --slr-muted: #a8b3c7;
-          --slr-border: #2b3850;
-          --slr-border-strong: #3a4860;
-          --slr-danger-soft: #311b24;
-          --slr-danger-border: #6f3346;
-          --slr-shadow: 0 20px 56px rgba(0, 0, 0, 0.34);
-          --body-background-fill: #080d18;
-          --background-fill-primary: #111827;
-          --background-fill-secondary: #182235;
-          --block-background-fill: #111827;
-          --block-border-color: #2b3850;
-          --block-label-background-fill: #111827;
-          --block-label-text-color: #d9e1ee;
-          --body-text-color: #f5f7fb;
-          --body-text-color-subdued: #a8b3c7;
-          --input-background-fill: #0f1726;
-          --input-border-color: #3a4860;
-          --input-placeholder-color: #7f8ba0;
-          --button-secondary-background-fill: #111827;
-          --button-secondary-text-color: #f5f7fb;
-          --button-secondary-border-color: #3a4860;
-          --checkbox-label-background-fill: #111827;
-          --checkbox-label-background-fill-selected: #1e3153;
-          --checkbox-label-border-color: #3a4860;
-          --checkbox-label-border-color-selected: #4f8ef7;
-          --panel-background-fill: #111827;
-          color-scheme: dark;
-        """
+        variables = {
+            "--slr-page": "#070c16",
+            "--slr-page-accent": "#0b1a29",
+            "--slr-surface": "rgba(18, 25, 40, 0.94)",
+            "--slr-surface-solid": "#121928",
+            "--slr-surface-soft": "#182235",
+            "--slr-control": "#0f1726",
+            "--slr-control-track": "#1c293d",
+            "--slr-text": "#f6f8fc",
+            "--slr-muted": "#a8b3c7",
+            "--slr-border": "#2b3850",
+            "--slr-border-strong": "#3a4860",
+            "--slr-danger-soft": "#311b24",
+            "--slr-danger-border": "#6f3346",
+            "--slr-shadow": "0 24px 76px rgba(0, 0, 0, 0.36)",
+            "--body-background-fill": "#070c16",
+            "--background-fill-primary": "#121928",
+            "--background-fill-secondary": "#182235",
+            "--block-background-fill": "transparent",
+            "--block-border-color": "#2b3850",
+            "--block-label-background-fill": "transparent",
+            "--block-label-text-color": "#d9e1ee",
+            "--body-text-color": "#f6f8fc",
+            "--body-text-color-subdued": "#a8b3c7",
+            "--input-background-fill": "#0f1726",
+            "--input-border-color": "#3a4860",
+            "--input-placeholder-color": "#7f8ba0",
+            "--button-secondary-background-fill": "#121928",
+            "--button-secondary-text-color": "#f6f8fc",
+            "--button-secondary-border-color": "#3a4860",
+            "--checkbox-label-background-fill": "#121928",
+            "--checkbox-label-background-fill-selected": "#1e3153",
+            "--checkbox-label-border-color": "#3a4860",
+            "--checkbox-label-border-color-selected": "#4f8ef7",
+            "--panel-background-fill": "transparent",
+        }
+        scheme = "dark"
 
+    declarations = ";".join(f"{name}:{value} !important" for name, value in variables.items())
     return (
         '<style id="structlitrag-appearance">'
-        f":root, .gradio-container {{ {rules} }}"
+        f":root, html, body, .gradio-container, .gradio-container.dark {{{declarations};"
+        f"color-scheme:{scheme} !important;}}"
         "</style>"
     )
 

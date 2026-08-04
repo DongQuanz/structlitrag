@@ -52,6 +52,7 @@ from app.ui.state import (
     navigate_to,
     new_ui_state,
     remove_basket_identity,
+    replace_basket_identities,
     reset_review,
     set_appearance,
     set_export_kind,
@@ -658,20 +659,40 @@ def build_app(
                     generation_service,
                     progress_sink=None,
                 )
+                effective_authority = getattr(
+                    execution, "authority", validation.authority
+                )
+                skipped_papers = tuple(getattr(execution, "skipped_papers", ()))
+                generated_state = working
+                if skipped_papers:
+                    generated_state = replace_basket_identities(
+                        working,
+                        effective_authority.selected_papers,
+                    )
                 updated = set_result_reference(
-                    working,
+                    generated_state,
                     result_id=execution.result.result_id,
                     request_id=execution.result.request.request_id,
                 )
                 public = build_public_workspace_result(
                     execution.result,
-                    paper_order=validation.authority.selected_papers,
+                    paper_order=effective_authority.selected_papers,
                 )
                 artifact = public.export(updated["export_kind"])
+                result_summary = f"**{public.matrix.topic}**"
+                if skipped_papers:
+                    notice = html.escape(
+                        text(
+                            updated["locale"],
+                            "results.skipped",
+                            count=len(skipped_papers),
+                        )
+                    )
+                    result_summary += f'\n\n<div class="slr-result-note">{notice}</div>'
                 yield (
                     updated,
                     *_pane_visibility("results"),
-                    f"**{public.matrix.topic}**",
+                    result_summary,
                     gr.update(visible=False),
                     gr.update(visible=False, value=_error_html(updated["locale"])),
                     gr.update(visible=False),

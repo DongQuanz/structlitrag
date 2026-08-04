@@ -2,7 +2,7 @@
 
 from app.ui.app import component_inventory
 from app.ui.copy import text
-from app.ui.styles import BASE_CSS
+from app.ui.styles import BASE_CSS, appearance_style
 
 
 def test_result_workspace_is_matrix_first_and_has_six_public_exports() -> None:
@@ -37,5 +37,12 @@ def test_public_style_is_full_screen_responsive_and_uses_pill_actions() -> None:
     assert "overflow: visible !important" in folded
     assert "auto-fit" in folded
     assert "border-radius: 999px" in folded
+    assert ".slr-topbar" in folded
+    assert "background: transparent" in folded
+    assert ".slr-wordmark" in folded
+    assert ".slr-workspace" in folded
+    assert "border-radius: 0" in folded
+    assert ".slr-pane" in folded
+    assert "rgba(255, 255, 255, 0.94)" in appearance_style("light")
     assert ":focus-visible" in folded
     assert "prefers-reduced-motion" in folded
