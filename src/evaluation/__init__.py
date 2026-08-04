@@ -12,6 +12,19 @@ from .bertscore_eval import (
 )
 from .corpus_acquisition import BenchmarkCorpusAcquisitionError, acquire_benchmark_corpus
 from .dry_run import build_synthetic_dry_run_manifest, execute_synthetic_dry_run
+from .manual_audit import (
+    ManualAuditConfig,
+    ManualAuditContext,
+    ManualAuditError,
+    build_audit_units,
+    build_manual_audit_context,
+    manual_audit_preflight,
+    manual_audit_status,
+    pending_audit_units,
+    prepare_manual_audit,
+    record_manual_decision,
+    summarize_manual_audits,
+)
 from .manifest import EnvironmentFingerprint, EvaluationManifest
 from .records import DimensionEvidenceRecord, PricingPolicy, UsageRecord
 from .retention import ArtifactInventory, RetentionStore, run_dry_run
@@ -37,5 +50,16 @@ __all__ = [
     "execute_bertscore",
     "run_dry_run",
     "build_synthetic_dry_run_manifest",
+    "ManualAuditConfig",
+    "ManualAuditContext",
+    "ManualAuditError",
+    "build_audit_units",
+    "build_manual_audit_context",
+    "manual_audit_preflight",
+    "manual_audit_status",
+    "pending_audit_units",
+    "prepare_manual_audit",
+    "record_manual_decision",
+    "summarize_manual_audits",
     "execute_synthetic_dry_run",
 ]

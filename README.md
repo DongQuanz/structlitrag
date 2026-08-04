@@ -122,7 +122,7 @@ readiness receipt is tracked at
 cache with `python scripts/prepare_benchmark_corpus.py --from-app-cache`, or reacquire the exact
 versions with `python scripts/prepare_benchmark_corpus.py --download-arxiv`. The frozen baseline
 and BERTScore procedures are documented in
-[Evaluation Tasks 1–3](docs/evaluation-pipeline.md).
+[Evaluation Tasks 1–4](docs/evaluation-pipeline.md).
 
 ## Application workflow
 
@@ -306,8 +306,10 @@ content restrictions, and scanner behavior.
   boundaries.
 - [Artifact and security policy](docs/artifact-policy.md) — tracked-artifact allowlists
   and privacy rules.
-- [Evaluation Tasks 1–3](docs/evaluation-pipeline.md) — rebuild the exact-five corpus,
-  execute the frozen baseline, and compute the pinned BERTScore evaluation.
+- [Evaluation Tasks 1–4](docs/evaluation-pipeline.md) — rebuild the exact-five corpus,
+  execute the frozen baseline, compute pinned BERTScore, and run blinded manual audits.
+- [Manual audit workflow](docs/evaluation-manual.md) — citation support, grounding, numerical
+  preservation, and human-rubric review.
 
 ## Ingestion utilities
 

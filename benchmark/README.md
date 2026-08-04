@@ -134,7 +134,7 @@ python scripts/run_bertscore.py execute --authorize-model-download
 python scripts/run_bertscore.py status
 ```
 
-The complete Tasks 1–3 procedure is documented in `docs/evaluation-pipeline.md`.
+The complete Tasks 1–4 procedure is documented in `docs/evaluation-pipeline.md`.
 
 The replay authority is an offline metadata snapshot. It has the same paper-set ID and paper
 order as the fixed authority, requires no network request, and explicitly marks dynamic search

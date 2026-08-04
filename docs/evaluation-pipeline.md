@@ -1,6 +1,6 @@
-# Evaluation Tasks 1–3: exact corpus, frozen baseline, and BERTScore
+# Evaluation Tasks 1–4: exact corpus, frozen baseline, BERTScore, and manual audits
 
-This document starts from a clean StructLitRAG repository checkout. The three tasks are
+This document starts from a clean StructLitRAG repository checkout. The four tasks are
 sequential authorities:
 
 ```text
@@ -9,6 +9,8 @@ Task 1 exact-five corpus/index
 Task 2 frozen 20-item baseline
     ↓ required by
 Task 3 frozen BERTScore evaluation
+    ↓ required before the complete evaluation report
+Task 4 blinded citation/grounding/numerical audits
 ```
 
 Task 3 cannot be executed against arbitrary application output. It consumes the exact twenty
@@ -26,7 +28,7 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements-dev.txt
 ```
 
-Verify the packages needed across Tasks 1–3:
+Verify the packages needed across Tasks 1–4:
 
 ```bash
 python - <<'PY'
@@ -95,14 +97,20 @@ exact versioned arXiv PDFs
 → chunk size 512 / overlap 64
 → accepted sentence-transformer embedding
 → normalized IndexFlatIP FAISS index
-→ exact frozen hash and identity validation
+→ frozen corpus authority validation + local index structural validation
 ```
 
-It fails closed when a PDF hash, paper order, metadata value, per-paper chunk count, vector
-shape, or index identity differs from the frozen authority. The tracked receipt at
-`artifacts/evaluation/benchmark-v2-corpus-readiness.json` is treated as immutable expected
-authority and is never overwritten by these commands. A rebuild must reproduce it exactly before
-Task 2 is allowed to proceed.
+It fails closed when a PDF hash, paper order, parsed chunk identity, metadata value, per-paper
+chunk count, vector shape, embedding contract, or index metadata differs from the frozen
+authority. The tracked receipt at
+`artifacts/evaluation/benchmark-v2-corpus-readiness.json` remains immutable.
+
+The historical receipt used an explicitly `UNPINNED` sentence-transformer revision. Therefore,
+raw floating-point FAISS bytes may differ across supported Torch, Sentence Transformers, and
+FAISS builds even when the exact PDFs, chunks, metadata, model contract, vector count, and
+IndexFlatIP structure match. The preparation command accepts only that narrow index-byte drift,
+records it in `authority-comparison.json`, and uses the local index identity throughout Tasks 2–4.
+Any corpus or metadata drift still fails closed.
 
 ### Validate Task 1
 
@@ -133,7 +141,8 @@ data/evaluation/benchmark-v2/
 │       ├── index.faiss
 │       ├── metadata.json
 │       └── manifest.json
-└── readiness.json
+├── readiness.json
+└── authority-comparison.json
 ```
 
 ## Task 2 — execute the frozen baseline
@@ -290,6 +299,34 @@ data/evaluation/benchmark-v2-bertscore/
 The retained item artifacts contain identities, hashes, and metric values. They do not retain the
 full generated answer or full reference answer.
 
+## Task 4 — run blinded manual audits
+
+Task 4 uses the completed Task 2 terminal/evidence records plus the exact Task 1 chunks. It does
+not use BERTScore as a source of judgment.
+
+Preflight and prepare:
+
+```bash
+python scripts/run_manual_audits.py preflight
+python scripts/run_manual_audits.py prepare --annotator-id reviewer-01
+```
+
+Review in resumable sessions:
+
+```bash
+python scripts/run_manual_audits.py review --limit 20
+python scripts/run_manual_audits.py status
+```
+
+After every unit has a decision:
+
+```bash
+python scripts/run_manual_audits.py summarize
+```
+
+See [Evaluation Task 4 — blinded manual audits](evaluation-manual.md) for the exact criteria,
+private files, keyboard decisions, and interpretation.
+
 ## Clean reruns
 
 Task 1 can be rebuilt by deleting only its private root:
@@ -314,8 +351,15 @@ rm -rf data/evaluation/benchmark-v2-bertscore
 python scripts/run_bertscore.py execute --offline
 ```
 
+Task 4 is resumable. Do not rerun `prepare` after judgments have begun. To intentionally reset the
+manual audit:
+
+```bash
+rm -rf data/evaluation/benchmark-v2-manual
+python scripts/run_manual_audits.py prepare --annotator-id reviewer-01
+```
+
 ## Interpretation boundary
 
 BERTScore is a secondary semantic-similarity metric. It does not establish citation support,
-factual correctness, grounding, or numerical preservation. Those require the separate manual and
-evidence-based audits already defined under `src/evaluation/`.
+factual correctness, grounding, or numerical preservation. Those are provided by Task 4 through retained evidence and blinded human judgments.
