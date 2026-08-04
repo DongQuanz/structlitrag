@@ -34,3 +34,30 @@ def test_subset_local_grounding_key_maps_to_workspace_render_number() -> None:
     )
 
     assert rendered == "The observed paper reports the result [2]."
+
+
+def test_bare_grounding_key_in_prose_does_not_fail_conversion() -> None:
+    records = (_record("2501.00001v1", "Smith2024", 1),)
+
+    rendered = convert_public_citations(
+        "Smith2024 names the retained evidence, which is cited here [Smith2024].",
+        records,
+    )
+
+    assert rendered == "Smith2024 names the retained evidence, which is cited here [1]."
+
+
+def test_grouped_and_terminal_punctuation_variants_convert_deterministically() -> None:
+    records = (
+        _record("2501.00001v1", "Smith2024", 1),
+        _record("2501.00002v1", "Lee2025", 2),
+    )
+
+    assert convert_public_citations(
+        "Combined evidence [Smith2024, Lee2025.].",
+        records,
+    ) == "Combined evidence [1] [2]."
+    assert convert_public_citations(
+        "Combined evidence [Smith2024 and Lee2025].",
+        records,
+    ) == "Combined evidence [1] [2]."

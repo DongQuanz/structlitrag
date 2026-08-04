@@ -149,18 +149,26 @@ body,
   display: inline-flex;
   align-items: center;
   min-height: 40px;
-  padding: 0 17px;
-  border-radius: 999px;
-  color: #ffffff;
-  background: var(--slr-gradient);
-  box-shadow: 0 8px 22px rgba(79, 142, 247, 0.22);
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
     "Segoe UI", sans-serif;
-  font-size: clamp(1rem, 1.25vw, 1.16rem);
-  font-weight: 720;
-  letter-spacing: -0.012em;
+  font-size: clamp(1.08rem, 1.35vw, 1.28rem);
+  font-weight: 760;
+  letter-spacing: -0.018em;
   line-height: 1;
   font-variant-ligatures: none;
+}
+
+.slr-wordmark span {
+  color: transparent;
+  background: var(--slr-gradient);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 11px rgba(79, 142, 247, 0.34));
 }
 
 .slr-topbar-controls {
@@ -315,6 +323,32 @@ body,
 .slr-pane .block:not(.slr-paper-card),
 .slr-pane .form,
 .slr-pane .panel {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Gradio wraps textboxes and choice groups in its own rectangular canvas.
+   The pane is the only large surface; component roots must blend into it. */
+#structlitrag-search-query,
+#structlitrag-search-selection,
+#structlitrag-basket-selection,
+#structlitrag-review-topic,
+#structlitrag-review-dimensions,
+#structlitrag-result-view {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+#structlitrag-search-query > div,
+#structlitrag-search-selection > div,
+#structlitrag-basket-selection > div,
+#structlitrag-review-topic > div,
+#structlitrag-review-dimensions > div,
+#structlitrag-result-view > div {
+  border-color: transparent !important;
+  background: transparent !important;
   box-shadow: none !important;
 }
 
@@ -382,6 +416,50 @@ button.slr-secondary-button {
   background: transparent !important;
   box-shadow: none !important;
   padding: 0 !important;
+}
+
+/* Selection is communicated by the highlighted label. Hide Gradio's second,
+   redundant radio/checkbox glyph while retaining the native input for
+   keyboard and screen-reader interaction. */
+#structlitrag-search-selection label input,
+#structlitrag-basket-selection label input,
+#structlitrag-review-dimensions label input,
+#structlitrag-result-view label input {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  opacity: 0 !important;
+  overflow: hidden !important;
+  clip-path: inset(50%) !important;
+}
+
+#structlitrag-search-selection label svg,
+#structlitrag-basket-selection label svg,
+#structlitrag-review-dimensions label svg,
+#structlitrag-result-view label svg,
+#structlitrag-search-selection label > span:has(svg),
+#structlitrag-basket-selection label > span:has(svg),
+#structlitrag-review-dimensions label > span:has(svg),
+#structlitrag-result-view label > span:has(svg) {
+  display: none !important;
+}
+
+#structlitrag-search-selection label,
+#structlitrag-basket-selection label,
+#structlitrag-review-dimensions label,
+#structlitrag-result-view label {
+  gap: 0 !important;
+}
+
+#structlitrag-search-selection label:has(input:checked),
+#structlitrag-basket-selection label:has(input:checked),
+#structlitrag-review-dimensions label:has(input:checked),
+#structlitrag-result-view label:has(input:checked) {
+  border-color: #4f8ef7 !important;
+  color: var(--slr-text) !important;
+  background: color-mix(in srgb, #4f8ef7 16%, var(--slr-control)) !important;
+  box-shadow: 0 5px 16px rgba(79, 142, 247, 0.13) !important;
 }
 
 .slr-search-results {
@@ -636,8 +714,8 @@ button.slr-secondary-button {
 
   .slr-wordmark {
     min-height: 36px;
-    padding-inline: 13px;
-    font-size: 0.98rem;
+    padding-inline: 2px;
+    font-size: 1.02rem;
   }
 
   .slr-switch label {
@@ -688,17 +766,17 @@ def appearance_style(appearance: str) -> str:
 
     if appearance == "light":
         variables = {
-            "--slr-page": "#f7f9fc",
-            "--slr-page-accent": "#eef5ff",
-            "--slr-surface": "rgba(255, 255, 255, 0.94)",
+            "--slr-page": "#f8fbff",
+            "--slr-page-accent": "#edf4ff",
+            "--slr-surface": "rgba(255, 255, 255, 0.88)",
             "--slr-surface-solid": "#ffffff",
-            "--slr-surface-soft": "#f7f9fc",
-            "--slr-control": "#ffffff",
-            "--slr-control-track": "#edf1f7",
-            "--slr-text": "#172033",
-            "--slr-muted": "#667085",
-            "--slr-border": "#e2e8f0",
-            "--slr-border-strong": "#cbd5e1",
+            "--slr-surface-soft": "rgba(247, 250, 255, 0.86)",
+            "--slr-control": "#fbfdff",
+            "--slr-control-track": "#edf3fb",
+            "--slr-text": "#152033",
+            "--slr-muted": "#647188",
+            "--slr-border": "#dce6f2",
+            "--slr-border-strong": "#c8d6e7",
             "--slr-danger-soft": "#fff1f2",
             "--slr-danger-border": "#fecdd3",
             "--slr-shadow": "0 22px 70px rgba(31, 44, 70, 0.11)",

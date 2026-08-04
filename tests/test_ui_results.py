@@ -40,9 +40,11 @@ def test_public_style_is_full_screen_responsive_and_uses_pill_actions() -> None:
     assert ".slr-topbar" in folded
     assert "background: transparent" in folded
     assert ".slr-wordmark" in folded
+    assert "background-clip: text" in folded
+    assert "label > span:has(svg)" in folded
     assert ".slr-workspace" in folded
     assert "border-radius: 0" in folded
     assert ".slr-pane" in folded
-    assert "rgba(255, 255, 255, 0.94)" in appearance_style("light")
+    assert "rgba(255, 255, 255, 0.88)" in appearance_style("light")
     assert ":focus-visible" in folded
     assert "prefers-reduced-motion" in folded

@@ -129,22 +129,48 @@ def _validated_citation_records(
     return records
 
 
+def _citation_segments(token: str) -> tuple[str, ...]:
+    """Return normalized citation-key segments from one bracket token.
+
+    The synthesizer normally emits one grounding key per bracket. The public
+    boundary also accepts common, meaning-preserving variants produced by
+    provider responses: comma/semicolon groups, ``and``/``&`` groups, and a
+    terminal full stop placed inside the brackets.
+    """
+
+    stripped = token.strip()
+    if not stripped:
+        return ()
+    raw_segments = re.split(
+        r"\s*(?:[,;]|\band\b|&)\s*",
+        stripped,
+        flags=re.IGNORECASE,
+    )
+    return tuple(
+        segment.strip().rstrip(".").strip()
+        for segment in raw_segments
+        if segment.strip()
+    )
+
+
 def convert_public_citations(
     text: str,
     citation_records: Sequence[CitationExportRecord],
     *,
     aliases: Mapping[str, int] | None = None,
 ) -> str:
-    """Convert exact ``[AuthorYear]`` tokens while preserving ordinary bracketed prose.
+    """Convert grounded author-year tokens to canonical numeric citations.
 
-    The citation-like recognition rule deliberately matches the accepted synthesizer token
-    form: an ASCII letter-led key ending in a four-digit year or ``nd``, plus an optional
-    lowercase collision suffix. Unknown tokens of that form fail closed; values such as
-    ``[Table 1]``, ``[Section 2]``, ``[optional]``, and ``[2024]`` remain ordinary prose.
+    Only bracketed citation tokens are interpreted. Bare author-year prose is
+    preserved, which avoids false ``citation_conversion_incomplete`` failures
+    when a grounding key also appears as ordinary text. Unknown citation-like
+    bracket tokens still fail closed.
     """
+
     if not isinstance(text, str):
         _fail("synthesis_invalid")
     records = _validated_citation_records(citation_records)
+    valid_numbers = {record.render_number for record in records}
     grounding_to_number = {record.grounding_key: record.render_number for record in records}
     if aliases is not None:
         if not isinstance(aliases, Mapping):
@@ -155,7 +181,7 @@ def convert_public_citations(
                 or _GROUNDING_TOKEN_RE.fullmatch(grounding_key) is None
                 or isinstance(render_number, bool)
                 or not isinstance(render_number, int)
-                or render_number < 1
+                or render_number not in valid_numbers
             ):
                 _fail("citation_authority_invalid")
             existing = grounding_to_number.get(grounding_key)
@@ -165,30 +191,30 @@ def convert_public_citations(
 
     def replace_token(match: re.Match[str]) -> str:
         token = match.group(1)
-        if token in grounding_to_number:
-            return f"[{grounding_to_number[token]}]"
-        if _GROUNDING_TOKEN_RE.fullmatch(token) is not None:
-            _fail("citation_unknown")
-        segments = tuple(part.strip() for part in re.split(r"[;,]", token))
-        if len(segments) > 1 and all(segments):
-            recognized = tuple(
-                segment
+        segments = _citation_segments(token)
+        if not segments:
+            return match.group(0)
+
+        recognized = [segment in grounding_to_number for segment in segments]
+        citation_like = [
+            _GROUNDING_TOKEN_RE.fullmatch(segment) is not None
+            for segment in segments
+        ]
+
+        if all(recognized):
+            return " ".join(
+                f"[{grounding_to_number[segment]}]"
                 for segment in segments
-                if segment in grounding_to_number
-                or _GROUNDING_TOKEN_RE.fullmatch(segment) is not None
             )
-            if recognized:
-                if len(recognized) != len(segments) or any(
-                    segment not in grounding_to_number for segment in segments
-                ):
-                    _fail("citation_unknown")
-                return " ".join(f"[{grounding_to_number[segment]}]" for segment in segments)
+
+        # Ordinary bracketed prose remains untouched. A mixed group or an
+        # unknown author-year-shaped token is unsafe because it resembles a
+        # citation but has no canonical authority.
+        if any(recognized) or any(citation_like):
+            _fail("citation_unknown")
         return match.group(0)
 
-    converted = _BRACKET_TOKEN_RE.sub(replace_token, text)
-    if any(key in converted for key in grounding_to_number):
-        _fail("citation_conversion_incomplete")
-    return converted
+    return _BRACKET_TOKEN_RE.sub(replace_token, text)
 
 
 def _run_citation_aliases(
@@ -301,15 +327,23 @@ def _public_review_sections(
                 run.sprint2_result.get("synthesis"),
                 allow_fallback=_status_value(outcome.status) in _INCOMPLETE_STATUSES,
             )
-        converted = convert_public_citations(
-            narrative,
-            records,
-            aliases=(
-                _run_citation_aliases(run, records)
-                if outcome.run_id is not None
-                else None
-            ),
-        )
+        try:
+            converted = convert_public_citations(
+                narrative,
+                records,
+                aliases=(
+                    _run_citation_aliases(run, records)
+                    if outcome.run_id is not None
+                    else None
+                ),
+            )
+        except PublicReviewResultError as exc:
+            # One malformed provider citation must not invalidate a valid
+            # Literature Matrix or the remaining review sections. Fail the
+            # affected narrative closed and surface the normal quality notice.
+            if exc.code not in {"citation_unknown", "citation_conversion_incomplete"}:
+                raise
+            converted = _UNAVAILABLE_SYNTHESIS
         sections.append((dimension, converted))
 
     return tuple(sections)
@@ -447,17 +481,18 @@ def build_public_review_result(result: GenerateReviewResult) -> PublicReviewResu
     ):
         _fail("citation_order_invalid")
 
+    selected_titles = _selected_titles(validated)
+    references = tuple(format_public_reference(record) for record in citation_records)
+    sections = _public_review_sections(validated, citation_records)
     quality_notice = (
         QUALITY_NOTICE
         if any(
             _status_value(outcome.status) in _INCOMPLETE_STATUSES
             for outcome in validated.dimension_outcomes
         )
+        or any(narrative == _UNAVAILABLE_SYNTHESIS for _, narrative in sections)
         else None
     )
-    selected_titles = _selected_titles(validated)
-    references = tuple(format_public_reference(record) for record in citation_records)
-    sections = _public_review_sections(validated, citation_records)
     latex_bytes = review_latex_bytes(
         LatexReviewDocument(
             topic=validated.request.topic,
