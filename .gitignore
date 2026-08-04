@@ -26,3 +26,6 @@ data/chunks/*
 
 # Private benchmark corpora and indexes
 data/evaluation/
+
+# Local evaluation pricing authority
+benchmark/baseline_pricing.local.json

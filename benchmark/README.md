@@ -109,6 +109,20 @@ This task performs no network, embedding, retrieval, provider, or model operatio
 index is validated against its exact hashes and accepted binary structure; benchmark execution
 and paid calls remain separately blocked until owner authorization.
 
+Evaluation Task 2 is operated through:
+
+```bash
+python scripts/run_baseline_benchmark.py preflight \
+  --pricing benchmark/baseline_pricing.local.json
+
+python scripts/run_baseline_benchmark.py execute \
+  --pricing benchmark/baseline_pricing.local.json \
+  --authorize-provider-calls
+```
+
+The complete procedure, expected counts, resume semantics, and artifact layout are documented in
+`docs/evaluation-baseline.md`.
+
 The replay authority is an offline metadata snapshot. It has the same paper-set ID and paper
 order as the fixed authority, requires no network request, and explicitly marks dynamic search
 order as non-authoritative. It does not store abstracts or paper text.

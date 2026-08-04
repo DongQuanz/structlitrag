@@ -1,0 +1,196 @@
+# Frozen baseline benchmark execution
+
+This workflow executes Evaluation Task 2 against the exact benchmark-v2 authority. It is
+separate from the public Gradio application and writes only to the private `data/evaluation/`
+area.
+
+## What the baseline contains
+
+The frozen plan contains:
+
+- 5 exact arXiv paper versions;
+- 6 logical review cases;
+- 2 source authorities per case (`fixed_local` and offline `arxiv_replay`);
+- 12 source runs;
+- 20 dimension runs;
+- at most 7 provider calls per dimension;
+- at most 140 provider calls for the complete plan.
+
+The two source authorities use the same validated local paper content and index. The replay
+source changes the selection authority, not the paper text, and performs no live arXiv search.
+
+## 1. Install the complete runtime
+
+Use the project environment, not the system Python:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements-dev.txt
+```
+
+Verify the four operational packages:
+
+```bash
+python - <<'PY'
+import anthropic
+import faiss
+import sentence_transformers
+import tiktoken
+print("runtime dependencies: ready")
+PY
+```
+
+## 2. Restore or validate Evaluation Task 1
+
+The distributable ZIP does not contain the private PDFs, chunks, or FAISS index. Restore them
+from the authorized runtime used for Task 1:
+
+```bash
+python scripts/prepare_benchmark_corpus.py \
+  --source-root /absolute/path/to/authorized/structlitrag-runtime
+```
+
+Or from an authorized archive:
+
+```bash
+python scripts/prepare_benchmark_corpus.py \
+  --source-zip /absolute/path/to/authorized-runtime.zip
+```
+
+Then validate without copying or rebuilding:
+
+```bash
+python scripts/prepare_benchmark_corpus.py --validate-only
+```
+
+Expected summary:
+
+```text
+paper_count: 5
+chunk_count: 179
+execution_ready: true
+corpus_id: ba0d4f4055b89ce007d9961937934d8a99469c193d14ef707ad26e8cc54afc9e
+index_id: fc2f8d558af7284113cf56aad1edb1252ed92146c00679aac8bf16b4c3fb226b
+```
+
+## 3. Freeze a conservative pricing policy
+
+The runner requires a local pricing policy so cost accounting is reproducible. Do not commit
+provider credentials or a mutable pricing URL.
+
+Copy the template:
+
+```bash
+cp benchmark/baseline_pricing.example.json benchmark/baseline_pricing.local.json
+```
+
+Replace both rate strings with a conservative per-million-token ceiling that covers every model
+used by the run. The file format is:
+
+```json
+{
+  "currency": "USD",
+  "unit_tokens": 1000000,
+  "input_rate": "<decimal>",
+  "output_rate": "<decimal>"
+}
+```
+
+The local file should remain untracked.
+
+## 4. Configure the provider key
+
+```bash
+export ANTHROPIC_API_KEY='your-key-in-the-shell-only'
+```
+
+Do not add the key to `.env`, Git, command history, or benchmark artifacts.
+
+## 5. Run the no-call preflight
+
+```bash
+python scripts/run_baseline_benchmark.py preflight \
+  --pricing benchmark/baseline_pricing.local.json
+```
+
+Expected authoritative counts:
+
+```text
+manifest_count: 12
+scheduled_dimension_count: 20
+source_run_count: 12
+private_corpus_valid: true
+execution_ready: true
+```
+
+If `execution_ready` is false, inspect the `dependencies` and `api_key_configured` fields. The
+preflight performs no provider call.
+
+## 6. Execute or resume the complete baseline
+
+Provider execution is blocked unless the explicit authorization flag is supplied:
+
+```bash
+python scripts/run_baseline_benchmark.py execute \
+  --pricing benchmark/baseline_pricing.local.json \
+  --authorize-provider-calls
+```
+
+The runner is append-only and resumable. Re-run the exact same command after a process
+interruption. It will not redeliver completed items. If it finds a reservation without a retained
+result, it stops conservatively instead of guessing whether the provider call occurred.
+
+Default private output:
+
+```text
+data/evaluation/benchmark-v2-baseline/
+├── runner-plan.json
+├── runner-manifest-<item>.json
+├── runner-reservation-<item>.json
+├── runner-result-<item>.json
+├── runner-analysis-<item>.json
+├── runner-evidence-<item>.json
+├── runner-terminal-<item>.json
+└── runner-inventory.json
+```
+
+## 7. Inspect status
+
+```bash
+python scripts/run_baseline_benchmark.py status \
+  --pricing benchmark/baseline_pricing.local.json
+```
+
+A completed baseline reports:
+
+```text
+item_count: 20
+status_counts.completed: 20
+completed: true
+```
+
+Any of these statuses require review:
+
+- `failed` — no operational usage was reserved;
+- `usage_unavailable` — output exists but accounting is incomplete;
+- `budget_stopped` — the conservative budget prevented a call;
+- `stopped_unknown_execution` — reservation exists without a retained result;
+- `not_executed` — a prior stop boundary prevented the remaining item.
+
+## 8. Verify retained artifacts
+
+```bash
+python -m pytest -q \
+  tests/test_benchmark_cases_v2.py \
+  tests/test_benchmark_corpus_readiness.py \
+  tests/test_evaluation_manifest.py \
+  tests/test_evaluation_runner.py \
+  tests/test_baseline_benchmark.py
+
+python scripts/check_artifacts.py
+```
+
+The private output is intentionally excluded from Git. Only content-free summaries should later
+be promoted into `artifacts/evaluation/` after owner review.

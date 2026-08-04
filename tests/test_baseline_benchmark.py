@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from src.evaluation.baseline import (
+    BaselineReservationPolicy,
+    baseline_preflight,
+    build_frozen_baseline_context,
+    load_pricing_policy,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+PRIVATE = ROOT / "data" / "evaluation" / "benchmark-v2"
+
+
+def _pricing(tmp_path: Path):
+    path = tmp_path / "pricing.json"
+    path.write_text(
+        json.dumps(
+            {
+                "currency": "USD",
+                "unit_tokens": 1_000_000,
+                "input_rate": "15",
+                "output_rate": "75",
+            }
+        ),
+        encoding="utf-8",
+    )
+    return load_pricing_policy(path)
+
+
+def test_pricing_and_reservation_are_deterministic(tmp_path: Path) -> None:
+    pricing = _pricing(tmp_path)
+    reservation = BaselineReservationPolicy().reservation(pricing)
+
+    assert pricing.currency == "USD"
+    assert reservation.logical_calls == 7
+    assert reservation.transport_attempts == 7
+    assert reservation.input_tokens == 150_000
+    assert reservation.output_tokens == 20_000
+    assert reservation.elapsed_ms == 420_000
+    assert reservation.cost_usd == pricing.compute_cost(
+        input_tokens=150_000,
+        output_tokens=20_000,
+    )
+
+
+@pytest.mark.skipif(not PRIVATE.is_dir(), reason="private benchmark corpus is not available")
+def test_exact_private_corpus_builds_twenty_item_baseline_plan(tmp_path: Path) -> None:
+    context = build_frozen_baseline_context(
+        repository_root=ROOT,
+        private_root=PRIVATE,
+        output_root=tmp_path / "baseline",
+        pricing_policy=_pricing(tmp_path),
+    )
+    report = baseline_preflight(context)
+
+    assert len(context.manifests_by_pair) == 12
+    assert len(context.manifests_by_id) == 12
+    assert len(context.plan.items) == 20
+    assert report["private_corpus_valid"] is True
+    assert report["scheduled_dimension_count"] == 20
+    assert report["source_run_count"] == 12
+    assert report["request_boundary_count"] == 20
+    assert report["source_adapters_valid"] is True
+    assert context.plan.budget.max_logical_calls == 140
+
+
+def test_provider_execution_requires_explicit_authorization() -> None:
+    from src.evaluation.baseline import execute_frozen_baseline
+
+    with pytest.raises(PermissionError, match="explicit authorization"):
+        execute_frozen_baseline(None, authorized=False)  # type: ignore[arg-type]
