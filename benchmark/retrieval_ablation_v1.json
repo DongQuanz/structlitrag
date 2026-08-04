@@ -1,0 +1,132 @@
+{
+  "configurations": [
+    {
+      "chunk_size": 512,
+      "embedding": {
+        "dimension": 384,
+        "model": "all-MiniLM-L6-v2",
+        "normalized": true,
+        "provider": "sentence-transformers",
+        "revision": "UNPINNED"
+      },
+      "key": "baseline",
+      "overlap": 64,
+      "top_k": 5
+    },
+    {
+      "chunk_size": 256,
+      "embedding": {
+        "dimension": 384,
+        "model": "all-MiniLM-L6-v2",
+        "normalized": true,
+        "provider": "sentence-transformers",
+        "revision": "UNPINNED"
+      },
+      "key": "chunk-256",
+      "overlap": 64,
+      "top_k": 5
+    },
+    {
+      "chunk_size": 768,
+      "embedding": {
+        "dimension": 384,
+        "model": "all-MiniLM-L6-v2",
+        "normalized": true,
+        "provider": "sentence-transformers",
+        "revision": "UNPINNED"
+      },
+      "key": "chunk-768",
+      "overlap": 64,
+      "top_k": 5
+    },
+    {
+      "chunk_size": 512,
+      "embedding": {
+        "dimension": 384,
+        "model": "all-MiniLM-L6-v2",
+        "normalized": true,
+        "provider": "sentence-transformers",
+        "revision": "UNPINNED"
+      },
+      "key": "overlap-32",
+      "overlap": 32,
+      "top_k": 5
+    },
+    {
+      "chunk_size": 512,
+      "embedding": {
+        "dimension": 384,
+        "model": "all-MiniLM-L6-v2",
+        "normalized": true,
+        "provider": "sentence-transformers",
+        "revision": "UNPINNED"
+      },
+      "key": "overlap-128",
+      "overlap": 128,
+      "top_k": 5
+    },
+    {
+      "chunk_size": 512,
+      "embedding": {
+        "dimension": 384,
+        "model": "all-MiniLM-L6-v2",
+        "normalized": true,
+        "provider": "sentence-transformers",
+        "revision": "UNPINNED"
+      },
+      "key": "top-k-3",
+      "overlap": 64,
+      "top_k": 3
+    },
+    {
+      "chunk_size": 512,
+      "embedding": {
+        "dimension": 384,
+        "model": "all-MiniLM-L6-v2",
+        "normalized": true,
+        "provider": "sentence-transformers",
+        "revision": "UNPINNED"
+      },
+      "key": "top-k-10",
+      "overlap": 64,
+      "top_k": 10
+    },
+    {
+      "chunk_size": 512,
+      "embedding": {
+        "dimension": 384,
+        "model": "all-MiniLM-L12-v2",
+        "normalized": true,
+        "provider": "sentence-transformers",
+        "revision": "UNPINNED"
+      },
+      "key": "embedding-l12",
+      "overlap": 64,
+      "top_k": 5
+    }
+  ],
+  "max_chunks_per_paper": 2,
+  "metrics": [
+    "primary_recall",
+    "context_recall",
+    "graded_precision",
+    "ndcg",
+    "mrr_primary",
+    "paper_coverage",
+    "chunk_redundancy",
+    "retrieval_latency_ms"
+  ],
+  "paper_set_id": "2c6413fc968be539206f8be2983e75cf8158bb710677a7348cd0eada180bc550",
+  "plan_id": "fd7514857acfcc98f5f2a91576450b99f3f1488fc8febd248dd27d5728b910dc",
+  "protocol_version": "retrieval-ablation-v1",
+  "query_policy_version": "dimension-retrieval-v1",
+  "question_set_id": "23850d778387b11bc5ee18b19c04ff0a201eb3cb917d12688193a0408ee01465",
+  "relevance_policy": {
+    "context_min_label": 1,
+    "evaluation_level": "paper",
+    "maximum_label": 2,
+    "primary_label": 2
+  },
+  "schema_version": 1,
+  "search_k": 50
+}

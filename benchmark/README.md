@@ -99,17 +99,21 @@ python scripts/prepare_benchmark_corpus.py --download-arxiv
 ```
 
 The older owner-provided runtime and ZIP import modes remain available through `--source-root`
-and `--source-zip`. Every mode must reproduce the immutable tracked readiness receipt; the
-preparation command validates that receipt and never overwrites it. Validate an already prepared
-private root without copying or rebuilding it:
+and `--source-zip`. Every mode must reproduce the immutable source authority: exact paper IDs,
+order, metadata, PDF hashes, and accepted paper/chunk counts. Because the historical receipt did
+not pin PyMuPDF or the embedding model revision, parser- and embedding-derived byte identities are
+recorded as local materialization facts rather than required historical matches. The tracked
+receipt is never overwritten. Validate an already prepared private root without copying or
+rebuilding it:
 
 ```bash
 python scripts/prepare_benchmark_corpus.py --validate-only
 ```
 
-This task performs no network, embedding, retrieval, provider, or model operation. The fixed
-index is validated against its exact hashes and accepted binary structure; benchmark execution
-and paid calls remain separately blocked until owner authorization.
+The `--validate-only` operation performs no network, embedding, retrieval, provider, or model
+operation. It validates the retained local manifests, chunks, metadata alignment, FAISS structure,
+and source authority. Benchmark execution and paid calls remain separately blocked until owner
+authorization.
 
 Evaluation Task 2 is operated through:
 
@@ -134,7 +138,21 @@ python scripts/run_bertscore.py execute --authorize-model-download
 python scripts/run_bertscore.py status
 ```
 
-The complete Tasks 1–4 procedure is documented in `docs/evaluation-pipeline.md`.
+The complete Tasks 1–5 procedure is documented in `docs/evaluation-pipeline.md`.
+
+
+Evaluation Task 5 branches directly from Task 1 and performs no extraction or synthesis provider
+calls. Its frozen one-factor-at-a-time plan compares chunk size, overlap, Top-K, and embedding
+model over ten audited questions:
+
+```bash
+python scripts/run_retrieval_ablation.py preflight
+python scripts/run_retrieval_ablation.py execute --authorize-model-downloads
+python scripts/run_retrieval_ablation.py status
+```
+
+The complete protocol and interpretation limits are documented in
+`docs/evaluation-retrieval-ablation.md`.
 
 The replay authority is an offline metadata snapshot. It has the same paper-set ID and paper
 order as the fixed authority, requires no network request, and explicitly marks dynamic search

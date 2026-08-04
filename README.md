@@ -120,9 +120,9 @@ The frozen review benchmark has a separate local-only exact-five preparation gat
 readiness receipt is tracked at
 `artifacts/evaluation/benchmark-v2-corpus-readiness.json`. Rebuild from the application's PDF
 cache with `python scripts/prepare_benchmark_corpus.py --from-app-cache`, or reacquire the exact
-versions with `python scripts/prepare_benchmark_corpus.py --download-arxiv`. The frozen baseline
-and BERTScore procedures are documented in
-[Evaluation Tasks 1–4](docs/evaluation-pipeline.md).
+versions with `python scripts/prepare_benchmark_corpus.py --download-arxiv`. The frozen
+baseline, BERTScore, manual-audit, and retrieval-ablation procedures are documented in
+[Evaluation Tasks 1–5](docs/evaluation-pipeline.md).
 
 ## Application workflow
 
@@ -296,7 +296,8 @@ content restrictions, and scanner behavior.
   or a manuscript ready for submission.
 - Authentication, public deployment, and production concurrency are not provided, and no
   production-readiness claim is made.
-- No benchmark execution or formal evaluation result is presented.
+- The repository contains evaluation runners and frozen plans, but no numerical benchmark,
+  BERTScore, manual-audit, or ablation result is claimed until those local workflows complete.
 
 ## Documentation
 
@@ -306,8 +307,9 @@ content restrictions, and scanner behavior.
   boundaries.
 - [Artifact and security policy](docs/artifact-policy.md) — tracked-artifact allowlists
   and privacy rules.
-- [Evaluation Tasks 1–4](docs/evaluation-pipeline.md) — rebuild the exact-five corpus,
-  execute the frozen baseline, compute pinned BERTScore, and run blinded manual audits.
+- [Evaluation Tasks 1–5](docs/evaluation-pipeline.md) — rebuild the exact-five source
+  authority, execute the frozen baseline, compute pinned BERTScore, run blinded manual audits,
+  and execute the retrieval-only ablation.
 - [Manual audit workflow](docs/evaluation-manual.md) — citation support, grounding, numerical
   preservation, and human-rubric review.
 

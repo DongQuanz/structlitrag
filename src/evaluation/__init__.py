@@ -28,6 +28,16 @@ from .manual_audit import (
 from .manifest import EnvironmentFingerprint, EvaluationManifest
 from .records import DimensionEvidenceRecord, PricingPolicy, UsageRecord
 from .retention import ArtifactInventory, RetentionStore, run_dry_run
+from .retrieval_ablation import (
+    RetrievalAblationContext,
+    RetrievalAblationError,
+    RetrievalAblationPlan,
+    build_retrieval_ablation_context,
+    execute_retrieval_ablation,
+    retrieval_ablation_preflight,
+    retrieval_ablation_status,
+    score_retrieval,
+)
 
 __all__ = [
     "ArtifactInventory",
@@ -61,5 +71,13 @@ __all__ = [
     "prepare_manual_audit",
     "record_manual_decision",
     "summarize_manual_audits",
+    "RetrievalAblationContext",
+    "RetrievalAblationError",
+    "RetrievalAblationPlan",
+    "build_retrieval_ablation_context",
+    "execute_retrieval_ablation",
+    "retrieval_ablation_preflight",
+    "retrieval_ablation_status",
+    "score_retrieval",
     "execute_synthetic_dry_run",
 ]
