@@ -30,6 +30,15 @@ from src.evaluation.retention import (
 COMMIT = "d0c5ad3e99c7f4d5bb82190f41df48a1f5d319ef"
 
 
+def _symlink_or_skip(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target)
+    except OSError as error:
+        if os.name == "nt" and getattr(error, "winerror", None) == 1314:
+            pytest.skip("Windows symlink creation privilege is unavailable")
+        raise
+
+
 def manifest() -> EvaluationManifest:
     return build_synthetic_dry_run_manifest(software_commit=COMMIT)
 
@@ -1065,7 +1074,7 @@ def test_path_traversal_and_symlink_targets_are_rejected(tmp_path: Path) -> None
 
     target = tmp_path / "outside.json"
     target.write_bytes(b"outside")
-    (tmp_path / "linked.json").symlink_to(target)
+    _symlink_or_skip(tmp_path / "linked.json", target)
     with pytest.raises(ValueError, match="must not be symlinks"):
         store.write_bytes("linked.json", b"{}")
 
@@ -1501,7 +1510,7 @@ def test_dry_run_never_calls_operational_boundaries(
     assert all(value is False for value in result["operations"].values())
 
 
-def test_default_streamlit_sources_do_not_import_or_display_evaluation_retention() -> None:
+def test_default_gradio_sources_do_not_import_or_display_evaluation_retention() -> None:
     app_root = Path(__file__).parents[1] / "app"
     source = "\n".join(
         path.read_text(encoding="utf-8") for path in sorted(app_root.glob("*.py"))

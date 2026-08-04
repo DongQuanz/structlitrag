@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -78,6 +79,20 @@ PAPER_METADATA = {
         "content_sha256": "3" * 64,
     },
 }
+
+
+def _symlink_or_skip(
+    link: Path,
+    target: Path,
+    *,
+    target_is_directory: bool = False,
+) -> None:
+    try:
+        link.symlink_to(target, target_is_directory=target_is_directory)
+    except OSError as error:
+        if os.name == "nt" and getattr(error, "winerror", None) == 1314:
+            pytest.skip("Windows symlink creation privilege is unavailable")
+        raise
 
 
 @dataclass(frozen=True)
@@ -489,7 +504,7 @@ def test_symlinked_derived_workspace_fails_closed(tmp_path: Path) -> None:
     target = tmp_path / "real-target"
     target.mkdir()
     linked = tmp_path / "linked-root"
-    linked.symlink_to(target, target_is_directory=True)
+    _symlink_or_skip(linked, target, target_is_directory=True)
 
     with pytest.raises(FixedCorpusIntegrityError, match="workspace root"):
         persist_selected_subcorpus(selected, linked)
@@ -588,7 +603,7 @@ def test_resolved_workspace_path_cannot_disguise_original_corpus_descendant(
     source = _source_fixture(tmp_path)
     source_root = source.manifest_path.parent
     source_alias = tmp_path / "original-corpus-alias"
-    source_alias.symlink_to(source_root, target_is_directory=True)
+    _symlink_or_skip(source_alias, source_root, target_is_directory=True)
     tree_before = _tree_snapshot(source_root)
 
     with pytest.raises(FixedCorpusIntegrityError, match="must not be .*inside"):

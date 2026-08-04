@@ -5,11 +5,12 @@ a deployment or an evaluation-execution architecture.
 
 ## Layer ownership
 
-### Streamlit presentation
+### Gradio presentation
 
-`app/streamlit_app.py` is the application entry point. Components under
-`app/components/` render and restore portable workspace state. Presentation code may
-request an application action, but it does not:
+`app/gradio_app.py` is the sole default public application entry point. It assembles the
+three-pane workspace from pure state, localization, theme, paper, configuration, and result
+projections. Presentation callbacks may emit explicit Search, Generate, Retry, Reset, and
+navigation intents, but they do not:
 
 - parse command-line stdout;
 - construct an Anthropic SDK client directly;
@@ -17,8 +18,15 @@ request an application action, but it does not:
 - persist provider clients, index handles, source loaders, secrets, or local paths in the
   portable workspace.
 
-The app is passive on import and rerun. Search, corpus preparation, index mutation,
-analysis, source loading, and export preparation each require a deliberate action.
+The app is passive on import and construction. Locale/appearance changes, pane navigation,
+basket editing, refresh/reload, and result rendering perform no operational work. Search is
+metadata-only and explicit; generation is the sole public action that may enter hidden corpus,
+index, retrieval, and provider orchestration.
+
+Portable Gradio state contains only versioned JSON-safe locale, appearance, pane, source,
+search-summary, basket, configuration, and result-reference data. Runtime search and result
+objects remain in process-local identity registries. The former Streamlit presentation adapter,
+its tests, and its runtime dependency have been retired; no fallback public workspace remains.
 
 ### Application services
 
@@ -32,7 +40,7 @@ analysis, source loading, and export preparation each require a deliberate actio
 - `orchestrator.py` runs one dimension or all five through one service path.
 - `provenance.py` validates retrieval snapshots and derives evidence records.
 
-The service vertical is usable without importing Streamlit. Source code under `src/` has
+The service vertical is usable without importing Gradio. Source code under `src/` has
 no dependency on `app/`.
 
 ### Output contracts
@@ -45,8 +53,9 @@ no dependency on `app/`.
 - `markdown_export.py` derives deterministic version-1 Markdown.
 - `citation_export.py` derives bounded citation text and truthful `@misc` BibTeX.
 - `literature_review.py` derives the version-1 human-verification review draft.
+- `latex_export.py` derives bounded deterministic LaTeX from the validated review result.
 
-JSON is canonical. Markdown, review, citation text, and BibTeX are derived views and
+JSON is canonical. Markdown, review, citation text, BibTeX, and LaTeX are derived views and
 cannot add facts that are absent from the canonical workspace.
 
 ## Topic corpus authority
@@ -92,7 +101,7 @@ compatible index is reused; a passive rerun never mutates it.
 
 ## Analysis authority
 
-The UI uses a two-step authority boundary:
+Internal application services use a two-step authority boundary:
 
 1. `prepare_analysis_plan` validates readiness and computes exact request/logical-run
    identities, canonical scope, duplicate information, and conservative call bounds.
@@ -183,8 +192,7 @@ No version-2 contract is implemented.
 
 ## Deferred boundaries
 
-The current architecture does not provide authentication, public uploads, arbitrary
-public ingestion through Streamlit, cloud infrastructure, production concurrency,
-deployment, benchmark execution, DOI enrichment, venue inference, page mapping, CSV, or
-LaTeX export. Those omissions must not be filled implicitly by a passive application
-action.
+The current architecture does not provide authentication, public uploads, arbitrary public
+ingestion, cloud infrastructure, production concurrency, deployment, benchmark execution, DOI
+enrichment, venue inference, page mapping, CSV, PDF, DOCX, or presentation export. Those
+omissions must not be filled implicitly by a passive application action.

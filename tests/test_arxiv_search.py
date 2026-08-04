@@ -9,6 +9,7 @@ import sys
 from datetime import datetime
 from unittest.mock import MagicMock, patch
 
+import arxiv
 import pytest
 
 # Add project root to path
@@ -22,9 +23,18 @@ from src.ingestion.arxiv_search import (  # noqa: E402
     REQUIRED_KEYS,
     SLEEP_BETWEEN_CALLS,
     _compute_raw_fetch_limit,
+    _reset_shared_arxiv_client_for_tests,
     search_papers,
     validate_metadata_list,
 )
+
+
+@pytest.fixture(autouse=True)
+def reset_shared_client():
+    _reset_shared_arxiv_client_for_tests()
+    yield
+    _reset_shared_arxiv_client_for_tests()
+
 
 # ─── Fixture: create mock paper ─────────────────────────────────────────────
 
@@ -49,8 +59,7 @@ def make_mock_paper(arxiv_id="2010.11929", title="Attention Is All You Need"):
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
-@patch("src.ingestion.arxiv_search.time.sleep")
-def test_returns_7_required_keys(mock_sleep, mock_client_class):
+def test_returns_7_required_keys(mock_client_class):
     """The result must contain exactly the 7 required keys."""
     mock_client = MagicMock()
     mock_client.results.return_value = iter([make_mock_paper()])
@@ -66,8 +75,7 @@ def test_returns_7_required_keys(mock_sleep, mock_client_class):
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
-@patch("src.ingestion.arxiv_search.time.sleep")
-def test_max_results_respected(mock_sleep, mock_client_class):
+def test_max_results_respected(mock_client_class):
     """len(results) must not exceed max_results."""
     max_results = 3
     mock_client = MagicMock()
@@ -85,8 +93,7 @@ def test_max_results_respected(mock_sleep, mock_client_class):
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
-@patch("src.ingestion.arxiv_search.time.sleep")
-def test_no_empty_abstract_in_results(mock_sleep, mock_client_class):
+def test_no_empty_abstract_in_results(mock_client_class):
     """No paper with an empty abstract should be in the returned results."""
     empty_abstract = make_mock_paper(arxiv_id="1111.1111", title="No Abstract")
     empty_abstract.summary = "   "
@@ -108,8 +115,7 @@ def test_no_empty_abstract_in_results(mock_sleep, mock_client_class):
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
-@patch("src.ingestion.arxiv_search.time.sleep")
-def test_pdf_url_format(mock_sleep, mock_client_class):
+def test_pdf_url_format(mock_client_class):
     """pdf_url must be constructed from get_short_id(), not paper.pdf_url."""
     paper = make_mock_paper(arxiv_id="2010.11929v2")
     paper.pdf_url = "https://old-url.arxiv.org/something/else"
@@ -129,8 +135,7 @@ def test_pdf_url_format(mock_sleep, mock_client_class):
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
-@patch("src.ingestion.arxiv_search.time.sleep")
-def test_uses_arxiv_client(mock_sleep, mock_client_class):
+def test_uses_arxiv_client(mock_client_class):
     """Must use arxiv.Client()."""
     mock_client = MagicMock()
     mock_client.results.return_value = iter([make_mock_paper()])
@@ -146,8 +151,7 @@ def test_uses_arxiv_client(mock_sleep, mock_client_class):
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
-@patch("src.ingestion.arxiv_search.time.sleep")
-def test_client_uses_delay_seconds(mock_sleep, mock_client_class):
+def test_client_uses_delay_seconds(mock_client_class):
     """Must configure arxiv.Client with delay_seconds=SLEEP_BETWEEN_CALLS."""
     mock_client = MagicMock()
     mock_client.results.return_value = iter([make_mock_paper() for _ in range(3)])
@@ -162,9 +166,8 @@ def test_client_uses_delay_seconds(mock_sleep, mock_client_class):
 # ─── Test 7: constants ──────────────────────────────────────────────────────
 
 
-def test_sleep_constant_value():
-    """SLEEP_BETWEEN_CALLS must be 0.4 as per spec."""
-    assert SLEEP_BETWEEN_CALLS == 0.4
+def test_sleep_constant_matches_installed_safe_default():
+    assert SLEEP_BETWEEN_CALLS == 3.0
 
 
 def test_raw_fetch_limit_gets_extra_results():
@@ -214,8 +217,7 @@ def test_raises_on_max_results_over_2000():
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
-@patch("src.ingestion.arxiv_search.time.sleep")
-def test_accepts_max_results_exactly_limit(mock_sleep, mock_client_class):
+def test_accepts_max_results_exactly_limit(mock_client_class):
     """max_results = 2000 must be accepted."""
     mock_client = MagicMock()
     mock_client.results.return_value = iter([])
@@ -230,8 +232,7 @@ def test_accepts_max_results_exactly_limit(mock_sleep, mock_client_class):
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
-@patch("src.ingestion.arxiv_search.time.sleep")
-def test_filters_withdrawn_papers(mock_sleep, mock_client_class):
+def test_filters_withdrawn_papers(mock_client_class):
     """Papers with [WITHDRAWN] in abstract must be ignored."""
     withdrawn = make_mock_paper(arxiv_id="0000.0000", title="Withdrawn Paper")
     withdrawn.summary = "[WITHDRAWN] This paper has been withdrawn by the authors."
@@ -249,8 +250,7 @@ def test_filters_withdrawn_papers(mock_sleep, mock_client_class):
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
-@patch("src.ingestion.arxiv_search.time.sleep")
-def test_filters_withdrawn_case_insensitive(mock_sleep, mock_client_class):
+def test_filters_withdrawn_case_insensitive(mock_client_class):
     """[withdrawn] lowercase must also be filtered."""
     withdrawn = make_mock_paper(arxiv_id="0001.0001")
     withdrawn.summary = "[withdrawn] paper removed."
@@ -268,8 +268,7 @@ def test_filters_withdrawn_case_insensitive(mock_sleep, mock_client_class):
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
-@patch("src.ingestion.arxiv_search.time.sleep")
-def test_skips_paper_without_published_date(mock_sleep, mock_client_class):
+def test_skips_paper_without_published_date(mock_client_class):
     """year must remain int, so papers without published date are skipped."""
     no_date = make_mock_paper(arxiv_id="0001.0001", title="No Date")
     no_date.published = None
@@ -292,8 +291,7 @@ def test_skips_paper_without_published_date(mock_sleep, mock_client_class):
 
 @patch("src.ingestion.arxiv_search.arxiv.Search")
 @patch("src.ingestion.arxiv_search.arxiv.Client")
-@patch("src.ingestion.arxiv_search.time.sleep")
-def test_fetches_extra_results_after_filtering(mock_sleep, mock_client_class, mock_search_class):
+def test_fetches_extra_results_after_filtering(mock_client_class, mock_search_class):
     """Search should request extra raw results, then stop after enough valid papers."""
     withdrawn = make_mock_paper(arxiv_id="0001.0001")
     withdrawn.summary = "[WITHDRAWN]"
@@ -320,8 +318,7 @@ def test_fetches_extra_results_after_filtering(mock_sleep, mock_client_class, mo
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
-@patch("src.ingestion.arxiv_search.time.sleep")
-def test_metadata_values_correct(mock_sleep, mock_client_class):
+def test_metadata_values_correct(mock_client_class):
     """Check each field has the correct type and value."""
     mock_paper = make_mock_paper(arxiv_id="2010.11929", title="Vision Transformer")
     mock_client = MagicMock()
@@ -418,54 +415,44 @@ def test_validate_metadata_list_rejects_none_year():
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
-@patch("src.ingestion.arxiv_search.time.sleep")
-def test_retries_on_network_error(mock_sleep, mock_client_class):
-    """On network error, must retry up to MAX_RETRIES times."""
+def test_package_exception_propagates_without_an_outer_retry(mock_client_class):
     mock_client = MagicMock()
-    mock_client.results.side_effect = [
-        TimeoutError("Connection timeout"),
-        iter([make_mock_paper()]),
-    ]
+    mock_client.results.side_effect = arxiv.HTTPError("safe-url", MAX_RETRIES, 429)
     mock_client_class.return_value = mock_client
 
-    results = search_papers(query="transformer", max_results=1)
-
-    assert len(results) == 1
-    assert mock_sleep.call_count >= 1
-
-
-@patch("src.ingestion.arxiv_search.arxiv.Client")
-@patch("src.ingestion.arxiv_search.time.sleep")
-def test_raises_after_max_retries(mock_sleep, mock_client_class):
-    """After MAX_RETRIES failures, must raise exception."""
-    mock_client = MagicMock()
-    mock_client.results.side_effect = ConnectionError("Persistent network error")
-    mock_client_class.return_value = mock_client
-
-    with pytest.raises(ConnectionError, match="Persistent network error"):
+    with pytest.raises(arxiv.HTTPError):
         search_papers(query="transformer", max_results=1)
 
-    assert mock_client.results.call_count == MAX_RETRIES
+    assert mock_client.results.call_count == 1
+    assert mock_client_class.call_args.kwargs["num_retries"] == MAX_RETRIES
 
 
 @patch("src.ingestion.arxiv_search.arxiv.Client")
-@patch("src.ingestion.arxiv_search.time.sleep")
-def test_exponential_backoff_on_retry(mock_sleep, mock_client_class):
-    """Sleep time increases exponentially (2**attempt) on retry."""
+def test_default_searches_reuse_one_stateful_client(mock_client_class):
     mock_client = MagicMock()
     mock_client.results.side_effect = [
-        TimeoutError("Timeout"),
-        TimeoutError("Timeout"),
-        iter([make_mock_paper()]),
+        iter([make_mock_paper(arxiv_id="2010.11929v1")]),
+        iter([make_mock_paper(arxiv_id="2010.11929v2")]),
     ]
     mock_client_class.return_value = mock_client
 
-    results = search_papers(query="transformer", max_results=1)
+    first = search_papers(query="transformer", max_results=1)
+    second = search_papers(query="grounded retrieval", max_results=1)
 
-    sleep_values = [call[0][0] for call in mock_sleep.call_args_list]
+    assert first[0]["id"] == "2010.11929v1"
+    assert second[0]["id"] == "2010.11929v2"
+    mock_client_class.assert_called_once()
+
+
+@patch("src.ingestion.arxiv_search.arxiv.Client")
+def test_injected_client_does_not_create_another_retry_authority(mock_client_class):
+    injected = MagicMock()
+    injected.results.return_value = iter([make_mock_paper()])
+
+    results = search_papers(query="transformer", max_results=1, client=injected)
+
     assert len(results) == 1
-    assert 1 in sleep_values
-    assert 2 in sleep_values
+    mock_client_class.assert_not_called()
 
 
 # ─── Test 15: category_filter ───────────────────────────────────────────────
@@ -473,8 +460,7 @@ def test_exponential_backoff_on_retry(mock_sleep, mock_client_class):
 
 @patch("src.ingestion.arxiv_search.arxiv.Search")
 @patch("src.ingestion.arxiv_search.arxiv.Client")
-@patch("src.ingestion.arxiv_search.time.sleep")
-def test_category_filter_appended_to_query(mock_sleep, mock_client_class, mock_search_class):
+def test_category_filter_appended_to_query(mock_client_class, mock_search_class):
     """category_filter must be appended to query as 'AND cat:...'"""
     mock_client = MagicMock()
     mock_client.results.return_value = iter([make_mock_paper()])
@@ -484,3 +470,15 @@ def test_category_filter_appended_to_query(mock_sleep, mock_client_class, mock_s
 
     search_kwargs = mock_search_class.call_args[1]
     assert search_kwargs["query"] == "transformer AND cat:cs.AI"
+
+
+@patch("src.ingestion.arxiv_search.arxiv.Client")
+def test_installed_client_owns_bounded_retry_and_safe_spacing(mock_client_class):
+    mock_client = MagicMock()
+    mock_client.results.return_value = iter([make_mock_paper(arxiv_id="2010.11929v2")])
+    mock_client_class.return_value = mock_client
+
+    search_papers(query="retrieval grounding", max_results=1)
+
+    assert mock_client_class.call_args.kwargs["delay_seconds"] == 3.0
+    assert mock_client_class.call_args.kwargs["num_retries"] == 1

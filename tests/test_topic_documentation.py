@@ -23,7 +23,7 @@ def test_public_docs_describe_both_local_workflows_and_review_limits() -> None:
     for required in (
         "fixed corpus",
         "arxiv",
-        "search papers",
+        "search arxiv",
         "select at least two papers",
         "canonical dimensions",
         "generate literature review",

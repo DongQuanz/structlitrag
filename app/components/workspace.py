@@ -1,4 +1,4 @@
-"""Serializable Streamlit workspace-shell state."""
+"""Serializable UI-neutral workspace state retained for internal services."""
 
 from __future__ import annotations
 

@@ -103,6 +103,11 @@ def validate_arxiv_search_result(search_result: LiteratureSearchResult) -> None:
             "search_unavailable",
             "Search is unavailable. Run Search again before generating the review.",
         )
+    if search_result.status is SearchStatus.NO_RESULTS:
+        raise ArxivReviewError(
+            "no_search_results",
+            "Search found no usable papers. Refine the topic and run Search again.",
+        )
     if search_result.status is SearchStatus.FAILED:
         raise ArxivReviewError(
             "search_failed",

@@ -29,9 +29,9 @@ The system combines dimension-aware retrieval, per-paper evidence extraction, cr
 synthesis, an evidence-derived literature matrix, and portable outputs while retaining
 exact evidence references and explicit failure states.
 
-The current application supports both an inspected fixed/local corpus and an explicit
-local arXiv topic-to-review workflow. It is a local research application, not a public
-hosted service or production deployment.
+The default application is a bilingual, three-pane Gradio workspace supporting both an
+inspected fixed/local corpus and explicit metadata-only arXiv discovery. It is a local
+research application, not a public hosted service or production deployment.
 
 ## Why StructLitRAG?
 
@@ -44,7 +44,7 @@ StructLitRAG is designed for structured, traceable comparison:
 | Evidence traceability | Paper, retrieval, and source-chunk references retained with each result |
 | Matrix/synthesis separation | Per-paper extraction in matrix cells; cross-paper synthesis in its own view |
 | Truthful outcomes | Partial, degraded, failed, unavailable, and not-run states remain visible |
-| Portable outputs | Canonical JSON plus derived Markdown, citation text, and BibTeX |
+| Portable outputs | Internal canonical JSON plus public deterministic Markdown, BibTeX, and LaTeX |
 | Review draft | Deterministic evidence-derived draft, clearly marked for human verification |
 | Passive reruns | No implicit analysis execution during ordinary application reruns |
 
@@ -78,6 +78,7 @@ The output layer provides:
 - derived Markdown generated from that JSON;
 - bounded citation rendering for the same papers;
 - truthful `@misc` BibTeX with one key per paper.
+- deterministic LaTeX derived from the same validated result;
 - a deterministic literature-review draft with the five canonical sections and evidence
   matrix.
 
@@ -97,12 +98,13 @@ python -m pip install -r requirements-dev.txt
 Start the application:
 
 ```bash
-streamlit run app/streamlit_app.py
+python -m app.gradio_app
 ```
 
-Startup is passive. It does not inspect a corpus, build an index, retrieve evidence, load
-source excerpts, or execute provider calls. No provider credential is required to start
-the app or inspect readiness.
+Open `http://127.0.0.1:7860/`. Startup is passive and local sharing is disabled by
+default. It does not search arXiv, download or parse a PDF, build an index, create an
+embedding, retrieve evidence, or execute a provider/model call. No provider credential is
+required to open the application.
 
 The fixed/local workflow uses these default inputs:
 
@@ -115,41 +117,22 @@ data and must not be committed.
 
 ## Application workflow
 
-For topic-to-review:
+The same visible journey serves both source modes:
 
-1. Choose **Topic to review**, enter a topic and bounded result limit, then explicitly
-   search arXiv metadata.
-2. Select papers, prepare the exact corpus plan (including validated local PDF cache
-   reuse), inspect it, and confirm it separately.
-3. Follow visible per-paper acquisition/parsing/chunking progress and final states.
-4. Explicitly build or reuse the compatible index and activate the finalized corpus.
-5. Prepare and confirm one-dimension or all-five analysis.
-6. Inspect evidence, synthesis, matrix, and the generated review draft.
-7. Explicitly prepare downloads for canonical JSON, workspace Markdown, review Markdown,
-   citation text, and BibTeX.
+1. In **Papers**, choose **Fixed corpus** or **arXiv**. An arXiv query runs only when
+   **Search arXiv** is submitted; repeated searches can add exact versioned papers to one
+   arXiv basket. Choose at least two papers.
+2. In **Review configuration**, enter the main review topic or question independently of
+   discovery topics. Under **Review dimensions**, keep all five canonical dimensions or select a
+   non-empty subset.
+3. In **Review and exports**, choose **Generate literature review** exactly once, read the
+   review-first result and selected references, then download Markdown, BibTeX, or LaTeX.
 
-Completed run history is retained across corpus and index changes, but active selectors,
-matrices, outcomes, and exports use only runs matching both active identities exactly.
-
-For an existing fixed/local corpus:
-
-1. Choose **Fixed/local corpus**, then **Load and inspect fixed/local corpus**.
-2. Review the corpus and index compatibility result.
-3. Reuse a compatible index, or choose the available build/rebuild action when required.
-4. Enter the research topic.
-5. Choose one dimension or all five.
-6. Prepare the exact analysis plan.
-7. Separately confirm execution.
-8. Inspect outcomes, evidence, provenance, synthesis, and the Literature Matrix.
-9. Load source excerpts explicitly when deeper inspection is required, then prepare
-   review/export files when desired.
-
-Preparation shows the exact planned work without executing provider calls. Execution
-requires a separate confirmation.
-
-A compatible index is reused without rebuilding. Missing, stale, and corrupt index states
-remain visible and require a deliberate build or rebuild action. Earlier completed
-dimensions remain available if a later dimension fails.
+English and Vietnamese, and system/light/dark appearance, can be switched without losing
+the basket, configuration, or completed result. Those switches and pane navigation are
+passive. Changing result authority invalidates stale output and requires a new explicit
+Generate action. Internal evidence, matrix, provenance, and canonical JSON remain retained
+programmatically rather than exposed as public controls.
 
 For result-state details and recovery behavior, see
 [Application usage](docs/application-usage.md).
@@ -193,13 +176,13 @@ Layer ownership stays deliberately clear:
 
 | Layer | Responsibility |
 | --- | --- |
-| Streamlit presentation | Readiness, analysis controls, state-aware results, evidence inspection, and matrix views |
+| Gradio presentation | Bilingual paper selection, review configuration, review-first result, recovery, and downloads |
 | Application services | Corpus/index lifecycle, requests, run persistence, progress, duplicate guards, and provenance |
 | Retrieval and synthesis | Dimension-aware retrieval, per-paper extraction, and cross-paper synthesis boundaries |
 | Output | Matrix assembly, JSON validation/persistence, Markdown, review draft, citation text, and BibTeX |
 
-Streamlit does not parse command-line output and does not call provider SDKs or FAISS
-directly. Source modules under `src/` do not depend on `app/`. Output renderers consume
+Gradio callbacks emit deliberate intents and do not call provider SDKs or FAISS directly.
+Source modules under `src/` do not depend on `app/`. Output renderers consume
 validated, detached workspace records.
 
 See [Architecture](docs/architecture.md) for the detailed dependency and trust
@@ -213,7 +196,7 @@ layers:
 ```text
 StructLitRAG/
 ├── app/
-│   ├── streamlit_app.py
+│   ├── gradio_app.py
 │   ├── analysis.py
 │   ├── readiness.py
 │   └── components/
@@ -235,8 +218,8 @@ Passive startup and reruns never search or download papers.
 
 ## Export and traceability guarantees
 
-JSON is the canonical portable workspace. Workspace Markdown, literature-review draft,
-citation text, and BibTeX are derived views of validated JSON workspace records.
+JSON remains the canonical internal portable workspace. Public review Markdown, BibTeX,
+and LaTeX are deterministic derived views of validated workspace records.
 
 The output rules are intentionally simple:
 
@@ -294,12 +277,10 @@ content restrictions, and scanner behavior.
 
 - Topic discovery is limited to explicit arXiv metadata search; there is no arbitrary
   upload, non-arXiv search, or automatic screening.
-- Analysis preparation and confirmation are less discoverable when the sidebar is
-  collapsed.
 - Source traceability is chunk-level, not sentence- or page-level verification.
 - Scanned or low-text PDFs do not have an OCR fallback.
 - DOI and venue enrichment are not implemented.
-- IEEE, APA, MLA, CSV, and LaTeX output are not implemented.
+- IEEE, APA, MLA, CSV, PDF, DOCX, and presentation output are not implemented.
 - The generated review is a draft requiring human verification, not a systematic review
   or a manuscript ready for submission.
 - Authentication, public deployment, and production concurrency are not provided, and no
@@ -325,9 +306,9 @@ python src/ingestion/arxiv_search.py --query "vision transformer" --n 5 --output
 python src/ingestion/pdf_downloader.py --input papers.json --cache-dir data/cache
 ```
 
-These utilities may contact external services when explicitly run. The maintained
-Streamlit workflow reaches them only through explicit search and confirmed preparation
-service boundaries, never through passive startup or rerun.
+These utilities may contact external services when explicitly run. The maintained Gradio
+workflow reaches equivalent boundaries only through explicit Search or Generate actions,
+never through startup, pane navigation, locale/appearance changes, or passive rendering.
 
 ## License
 
