@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import html
+import logging
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
-import logging
-
-logger = logging.getLogger(__name__)
 
 from app.gradio_state import (
     MAX_SELECTED_PAPERS,
@@ -34,6 +32,8 @@ from app.search_runtime import (
 
 DEFAULT_ARXIV_RESULT_LIMIT = 10
 ABSTRACT_CHARACTER_LIMIT = 600
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)

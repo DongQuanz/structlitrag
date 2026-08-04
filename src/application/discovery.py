@@ -6,6 +6,7 @@ duplicate handling, and safe error translation; acquisition remains a separate a
 
 from __future__ import annotations
 
+import logging
 import re
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping
@@ -17,7 +18,6 @@ from urllib.parse import urlparse
 
 import arxiv
 import requests
-import logging
 
 from .models import IDENTITY_VERSION, JSONValue, identity_digest
 from .search_policy import (
