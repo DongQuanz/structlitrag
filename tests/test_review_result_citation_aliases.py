@@ -1,0 +1,36 @@
+from app.review_result import convert_public_citations
+from src.output import CitationExportRecord
+
+
+def _record(paper_id: str, key: str, number: int) -> CitationExportRecord:
+    return CitationExportRecord(
+        paper_id=paper_id,
+        grounding_key=key,
+        render_number=number,
+        bibtex_key=f"bib-paper-{number}",
+        title=f"Paper {number}",
+        authors=("A. Smith",),
+        year=2024,
+        source="arxiv",
+        source_version="v1",
+        acquisition_url=f"https://arxiv.org/abs/{paper_id}",
+        license_when_known=None,
+        rights_status=None,
+        registry_status="registered",
+        metadata_diagnostics=(),
+    )
+
+
+def test_subset_local_grounding_key_maps_to_workspace_render_number() -> None:
+    records = (
+        _record("2501.00001v1", "Smith2024a", 1),
+        _record("2501.00002v1", "Smith2024b", 2),
+    )
+
+    rendered = convert_public_citations(
+        "The observed paper reports the result [Smith2024].",
+        records,
+        aliases={"Smith2024": 2},
+    )
+
+    assert rendered == "The observed paper reports the result [2]."

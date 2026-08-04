@@ -2,13 +2,9 @@
 
 from __future__ import annotations
 
-import html
 
-from app.ui.copy import text
-
-
-def brand_html(locale: str) -> str:
-    return f'<div class="slr-brand"><h1>{html.escape(text(locale, "app.name"))}</h1></div>'
+def brand_html(_locale: str) -> str:
+    return '<div class="slr-wordmark">StructLitRAG</div>'
 
 
 def locale_choices() -> tuple[tuple[str, str], ...]:

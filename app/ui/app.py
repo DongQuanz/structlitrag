@@ -195,6 +195,15 @@ def _error_html(locale: str) -> str:
     return f'<div class="slr-error">{html.escape(text(locale, "results.failed"))}</div>'
 
 
+def _loading_html(locale: str) -> str:
+    return (
+        '<div class="slr-loading-shell" role="status" aria-live="polite">'
+        '<div class="slr-loader" aria-hidden="true"></div>'
+        f'<strong>{html.escape(text(locale, "results.loading"))}</strong>'
+        "</div>"
+    )
+
+
 def build_app(
     initial_state: Mapping[str, Any] | None = None,
     *,
@@ -211,6 +220,8 @@ def build_app(
     with gr.Blocks(
         analytics_enabled=False,
         title="StructLitRAG",
+        fill_height=True,
+        fill_width=True,
     ) as demo:
         state = gr.State(value=initial)
         appearance_css = gr.HTML(
@@ -234,7 +245,7 @@ def build_app(
                     container=False,
                     interactive=True,
                     elem_id="structlitrag-locale",
-                    elem_classes=["slr-toggle", "slr-language-toggle"],
+                    elem_classes=["slr-switch", "slr-language-switch"],
                 )
                 appearance = gr.Radio(
                     choices=appearance_choices(),
@@ -244,7 +255,7 @@ def build_app(
                     container=False,
                     interactive=True,
                     elem_id="structlitrag-appearance",
-                    elem_classes=["slr-toggle", "slr-theme-toggle"],
+                    elem_classes=["slr-switch", "slr-theme-switch"],
                 )
 
         with gr.Group(elem_classes=["slr-workspace"]):
@@ -366,38 +377,65 @@ def build_app(
                     apply_default_css=False,
                 )
                 result_topic = gr.Markdown("")
-                result_error = gr.HTML("", visible=False, apply_default_css=False)
-                result_view = gr.Radio(
-                    choices=result_view_choices(locale_value),
-                    value="matrix",
-                    label="",
-                    show_label=False,
-                    elem_classes=["slr-segmented"],
-                    elem_id="structlitrag-result-view",
+                result_loading = gr.HTML(
+                    _loading_html(locale_value),
+                    visible=initial["result_status"] == "generating",
+                    apply_default_css=False,
                 )
-                with gr.Group(visible=True) as matrix_group:
-                    matrix_html = gr.HTML("", apply_default_css=False)
-                with gr.Group(visible=False) as related_work_group:
-                    related_work = gr.Markdown("")
-                with gr.Group(visible=False) as references_group:
-                    references = gr.Markdown("")
-                with gr.Row(elem_classes=["slr-result-toolbar"]):
+                result_error = gr.HTML(
+                    _error_html(locale_value),
+                    visible=initial["result_status"] == "failed",
+                    apply_default_css=False,
+                )
+                with gr.Row(
+                    visible=initial["result_status"] == "failed",
+                    elem_classes=["slr-failure-actions"],
+                ) as failure_actions:
+                    failure_back = gr.Button(
+                        text(locale_value, "results.back"),
+                        elem_classes=["slr-secondary-button"],
+                    )
+
+                with gr.Group(
+                    visible=initial["result_status"] == "ready",
+                    elem_classes=["slr-result-content"],
+                ) as result_content:
+                    result_view = gr.Radio(
+                        choices=result_view_choices(locale_value),
+                        value="matrix",
+                        label="",
+                        show_label=False,
+                        elem_classes=["slr-segmented"],
+                        elem_id="structlitrag-result-view",
+                    )
+                    with gr.Group(visible=True) as matrix_group:
+                        matrix_html = gr.HTML("", apply_default_css=False)
+                    with gr.Group(visible=False) as related_work_group:
+                        related_work = gr.Markdown("")
+                    with gr.Group(visible=False) as references_group:
+                        references = gr.Markdown("")
+                    disclaimer = gr.Markdown(
+                        text(locale_value, "results.disclaimer"),
+                        elem_classes=["slr-muted"],
+                    )
+
+                with gr.Row(
+                    visible=initial["result_status"] == "ready",
+                    elem_classes=["slr-result-actions"],
+                ) as result_actions:
                     export_kind = gr.Dropdown(
                         choices=export_choices(locale_value),
                         value="matrix_csv",
-                        label=text(locale_value, "results.export"),
+                        label="",
+                        show_label=False,
                         interactive=True,
                         filterable=False,
                     )
                     download = gr.HTML("", apply_default_css=False)
-                disclaimer = gr.Markdown(
-                    text(locale_value, "results.disclaimer"),
-                    elem_classes=["slr-muted"],
-                )
-                new_review = gr.Button(
-                    text(locale_value, "results.new_review"),
-                    elem_classes=["slr-secondary-button"],
-                )
+                    new_review = gr.Button(
+                        text(locale_value, "results.new_review"),
+                        elem_classes=["slr-secondary-button"],
+                    )
 
         def search_callback(
             submitted_query: str,
@@ -572,13 +610,17 @@ def build_app(
                     current,
                     *_pane_visibility("configuration"),
                     "",
+                    gr.update(visible=False),
+                    gr.update(visible=False),
+                    gr.update(visible=False),
+                    gr.update(visible=False),
                     gr.update(choices=result_view_choices(current["locale"]), value="matrix"),
                     "",
                     "",
                     "",
-                    gr.update(visible=False, value=""),
                     gr.update(choices=export_choices(current["locale"]), value="matrix_csv"),
                     "",
+                    gr.update(visible=False),
                     *_result_group_visibility("matrix"),
                 )
                 return
@@ -592,13 +634,20 @@ def build_app(
                 working,
                 *_pane_visibility("results"),
                 topic_summary,
+                gr.update(
+                    visible=True,
+                    value=_loading_html(working["locale"]),
+                ),
+                gr.update(visible=False, value=_error_html(working["locale"])),
+                gr.update(visible=False),
+                gr.update(visible=False),
                 gr.update(choices=result_view_choices(working["locale"]), value="matrix"),
                 "",
                 "",
                 "",
-                gr.update(visible=False, value=""),
                 gr.update(choices=export_choices(working["locale"]), value=working["export_kind"]),
                 "",
+                gr.update(visible=False),
                 *_result_group_visibility("matrix"),
             )
 
@@ -622,21 +671,21 @@ def build_app(
                 yield (
                     updated,
                     *_pane_visibility("results"),
-                    (
-                        f"**{public.matrix.topic}** · "
-                        f"{len(public.matrix.rows)} papers · "
-                        f"{len(public.matrix.dimensions)} dimensions"
-                    ),
+                    f"**{public.matrix.topic}**",
+                    gr.update(visible=False),
+                    gr.update(visible=False, value=_error_html(updated["locale"])),
+                    gr.update(visible=False),
+                    gr.update(visible=True),
                     gr.update(choices=result_view_choices(updated["locale"]), value="matrix"),
                     _matrix_html(public, updated["locale"]),
                     public.related_work.review_display_markdown,
                     references_markdown(public),
-                    gr.update(visible=False, value=""),
                     gr.update(
                         choices=export_choices(updated["locale"]),
                         value=updated["export_kind"],
                     ),
                     download_html(artifact, locale=updated["locale"]),
+                    gr.update(visible=True),
                     *_result_group_visibility("matrix"),
                 )
             except Exception:
@@ -647,15 +696,26 @@ def build_app(
                     failed,
                     *_pane_visibility("results"),
                     topic_summary,
+                    gr.update(visible=False),
+                    gr.update(visible=True, value=_error_html(failed["locale"])),
+                    gr.update(visible=True),
+                    gr.update(visible=False),
                     gr.update(choices=result_view_choices(failed["locale"]), value="matrix"),
                     "",
                     "",
                     "",
-                    gr.update(visible=True, value=_error_html(failed["locale"])),
                     gr.update(choices=export_choices(failed["locale"]), value="matrix_csv"),
                     "",
+                    gr.update(visible=False),
                     *_result_group_visibility("matrix"),
                 )
+
+        def failure_back_callback(portable: Mapping[str, Any]) -> tuple[Any, ...]:
+            updated = set_result_status(
+                navigate_to(portable, "configuration"),
+                "empty",
+            )
+            return updated, *_pane_visibility("configuration")
 
         def result_view_callback(
             selected_view: str,
@@ -737,7 +797,14 @@ def build_app(
             related_rendered = ""
             references_rendered = ""
             download_rendered = ""
-            error_rendered: Any = gr.update(visible=False, value="")
+            loading_rendered: Any = gr.update(
+                visible=updated["result_status"] == "generating",
+                value=_loading_html(locale_name),
+            )
+            error_rendered: Any = gr.update(
+                visible=updated["result_status"] == "failed",
+                value=_error_html(locale_name),
+            )
             if updated["result_reference"] is not None:
                 try:
                     public = _public_result(updated, generation_service)
@@ -750,11 +817,6 @@ def build_app(
                     )
                 except Exception:
                     logger.exception("Failed to reproject result after locale change")
-            elif updated["result_status"] == "failed":
-                error_rendered = gr.update(
-                    visible=True,
-                    value=_error_html(locale_name),
-                )
 
             return (
                 updated,
@@ -785,6 +847,9 @@ def build_app(
                 text(locale_name, "configuration.back"),
                 text(locale_name, "configuration.generate"),
                 _header_html(locale_name, "results.title"),
+                loading_rendered,
+                error_rendered,
+                text(locale_name, "results.back"),
                 gr.update(
                     choices=result_view_choices(locale_name),
                     value=updated["result_view"],
@@ -792,9 +857,7 @@ def build_app(
                 matrix_rendered,
                 related_rendered,
                 references_rendered,
-                error_rendered,
                 gr.update(
-                    label=text(locale_name, "results.export"),
                     choices=export_choices(locale_name),
                     value=updated["export_kind"],
                 ),
@@ -929,19 +992,30 @@ def build_app(
                 configuration_group,
                 results_group,
                 result_topic,
+                result_loading,
+                result_error,
+                failure_actions,
+                result_content,
                 result_view,
                 matrix_html,
                 related_work,
                 references,
-                result_error,
                 export_kind,
                 download,
+                result_actions,
                 matrix_group,
                 related_work_group,
                 references_group,
             ],
             queue=True,
             show_progress="hidden",
+            api_visibility="private",
+        )
+        failure_back.click(
+            failure_back_callback,
+            inputs=[state],
+            outputs=[state, papers_group, configuration_group, results_group],
+            queue=False,
             api_visibility="private",
         )
         result_view.change(
@@ -1008,11 +1082,13 @@ def build_app(
                 back,
                 generate,
                 results_header,
+                result_loading,
+                result_error,
+                failure_back,
                 result_view,
                 matrix_html,
                 related_work,
                 references,
-                result_error,
                 export_kind,
                 download,
                 disclaimer,

@@ -28,6 +28,7 @@ from src.output import (
     render_workspace_bibtex_from_json,
     render_workspace_citations,
     render_workspace_citations_from_json,
+    render_literature_review,
     validate_workspace_export,
     workspace_bibtex_bytes,
     workspace_export_to_dict,
@@ -397,6 +398,26 @@ def test_conflicting_accepted_registry_identity_fails_closed() -> None:
 
     assert caught.value.code == "citation_registry_mismatch"
     assert "Other2018" not in str(caught.value)
+
+
+def test_dimension_local_subset_registry_uses_workspace_numbering_at_export() -> None:
+    def retain_second_paper_only(registry: list[dict[str, Any]]) -> None:
+        second = copy.deepcopy(registry[1])
+        second["render_number"] = 1
+        registry[:] = [second]
+
+    export = _replace_alternative_registry(
+        _golden_export(),
+        retain_second_paper_only,
+    )
+    validate_workspace_export(export)
+
+    records = build_workspace_citation_records(export)
+
+    assert [record.render_number for record in records] == [1, 2]
+    assert records[1].paper_id == "2002.00741v1"
+    assert records[1].registry_status == "registered"
+    assert "## References" in render_literature_review(export)
 
 
 def test_unknown_and_duplicate_registry_identities_fail_closed_through_t02() -> None:

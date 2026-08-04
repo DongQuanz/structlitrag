@@ -38,9 +38,9 @@ def references_markdown(public: PublicWorkspaceResult) -> str:
 def download_html(artifact: PublicExportArtifact, *, locale: str) -> str:
     encoded = base64.b64encode(artifact.payload).decode("ascii")
     return (
-        f'<a class="slr-download" download="{html.escape(artifact.filename)}" '
+        f'<a class="slr-export-link" download="{html.escape(artifact.filename)}" '
         f'href="data:{html.escape(artifact.mime)};base64,{encoded}">'
-        f'{html.escape(text(locale, "results.download"))}</a>'
+        f'{html.escape(text(locale, "results.export_action"))}</a>'
     )
 
 

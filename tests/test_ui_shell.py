@@ -51,7 +51,10 @@ def test_shell_css_contains_gradient_pills_matrix_and_full_width() -> None:
     assert "linear-gradient" in css
     assert "max-width: none" in css
     assert "border-radius: var(--slr-radius-button)" in css
-    assert ".slr-toggle" in css
+    assert ".slr-switch" in css
+    assert ".slr-switch .wrap::before" in css
+    assert "translateX(100%)" in css
+    assert 'input[type="radio"]' in css
     assert ".slr-matrix" in css
     assert ":focus-visible" in css
 
@@ -141,5 +144,67 @@ def test_generate_enters_results_before_backend_completion(monkeypatch) -> None:
     first, completed = emissions
     assert first[0]["active_step"] == "results"
     assert first[3]["visible"] is True
+    assert first[5]["visible"] is True
+    assert first[8]["visible"] is False
+    assert first[15]["visible"] is False
     assert completed[0]["active_step"] == "results"
-    assert completed[6] == "matrix"
+    assert completed[5]["visible"] is False
+    assert completed[8]["visible"] is True
+    assert completed[10] == "matrix"
+    assert completed[15]["visible"] is True
+
+
+def test_generation_failure_hides_result_actions_and_exposes_only_recovery(
+    monkeypatch,
+) -> None:
+    import app.ui.app as ui_app
+    from app.review_authority import validate_review_configuration
+    from app.ui.state import (
+        add_basket_identity,
+        new_ui_state,
+        set_review_configuration,
+    )
+
+    app = _app()
+    generate = next(
+        dependency.fn
+        for dependency in app.fns.values()
+        if getattr(dependency.fn, "__name__", "") == "generate_callback"
+    )
+
+    state = new_ui_state()
+    for paper_id in ("2501.00001v1", "2501.00002v1"):
+        state = add_basket_identity(
+            state,
+            paper_id=paper_id,
+            source_version="v1",
+        )
+    state = set_review_configuration(
+        state,
+        topic="grounded review",
+        dimensions=("Problem",),
+    )
+    validation = validate_review_configuration(
+        basket_identities=state["basket_identities"],
+        topic="grounded review",
+        dimensions=("Problem",),
+        search_summaries=(),
+        basket_runtime_ready=True,
+    )
+    monkeypatch.setattr(ui_app, "_configuration_validation", lambda *_args: validation)
+    monkeypatch.setattr(
+        ui_app,
+        "run_review_generation",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("failed")),
+    )
+
+    emissions = list(generate(state))
+
+    assert len(emissions) == 2
+    failed = emissions[-1]
+    assert failed[0]["result_status"] == "failed"
+    assert failed[5]["visible"] is False
+    assert failed[6]["visible"] is True
+    assert failed[7]["visible"] is True
+    assert failed[8]["visible"] is False
+    assert failed[15]["visible"] is False

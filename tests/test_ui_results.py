@@ -30,7 +30,7 @@ def test_public_style_is_full_screen_responsive_and_uses_pill_actions() -> None:
     folded = BASE_CSS.casefold()
     assert "linear-gradient" in folded
     assert "max-width: none" in folded
-    assert "min-height: 100vh" in folded
+    assert "min-height: 100dvh" in folded
     assert "auto-fit" in folded
     assert "border-radius: 999px" in folded
     assert ":focus-visible" in folded

@@ -132,6 +132,8 @@ def _validated_citation_records(
 def convert_public_citations(
     text: str,
     citation_records: Sequence[CitationExportRecord],
+    *,
+    aliases: Mapping[str, int] | None = None,
 ) -> str:
     """Convert exact ``[AuthorYear]`` tokens while preserving ordinary bracketed prose.
 
@@ -144,6 +146,22 @@ def convert_public_citations(
         _fail("synthesis_invalid")
     records = _validated_citation_records(citation_records)
     grounding_to_number = {record.grounding_key: record.render_number for record in records}
+    if aliases is not None:
+        if not isinstance(aliases, Mapping):
+            _fail("citation_authority_invalid")
+        for grounding_key, render_number in aliases.items():
+            if (
+                not isinstance(grounding_key, str)
+                or _GROUNDING_TOKEN_RE.fullmatch(grounding_key) is None
+                or isinstance(render_number, bool)
+                or not isinstance(render_number, int)
+                or render_number < 1
+            ):
+                _fail("citation_authority_invalid")
+            existing = grounding_to_number.get(grounding_key)
+            if existing is not None and existing != render_number:
+                _fail("citation_authority_invalid")
+            grounding_to_number[grounding_key] = render_number
 
     def replace_token(match: re.Match[str]) -> str:
         token = match.group(1)
@@ -171,6 +189,47 @@ def convert_public_citations(
     if any(key in converted for key in grounding_to_number):
         _fail("citation_conversion_incomplete")
     return converted
+
+
+def _run_citation_aliases(
+    run: Any,
+    citation_records: Sequence[CitationExportRecord],
+) -> dict[str, int]:
+    """Map one run's subset-local grounding keys onto workspace render numbers."""
+
+    records = _validated_citation_records(citation_records)
+    canonical_by_paper = {record.paper_id: record for record in records}
+    aliases = {
+        record.grounding_key: record.render_number
+        for record in records
+    }
+    supplied = run.sprint2_result.get("citation_registry")
+    if supplied is None:
+        return aliases
+    if not isinstance(supplied, list):
+        _fail("citation_authority_invalid")
+
+    seen_papers: set[str] = set()
+    for item in supplied:
+        if not isinstance(item, Mapping):
+            _fail("citation_authority_invalid")
+        paper_id = item.get("paper_id")
+        grounding_key = item.get("grounding_key")
+        if (
+            not isinstance(paper_id, str)
+            or paper_id in seen_papers
+            or paper_id not in canonical_by_paper
+            or not isinstance(grounding_key, str)
+            or _GROUNDING_TOKEN_RE.fullmatch(grounding_key) is None
+        ):
+            _fail("citation_authority_invalid")
+        seen_papers.add(paper_id)
+        render_number = canonical_by_paper[paper_id].render_number
+        existing = aliases.get(grounding_key)
+        if existing is not None and existing != render_number:
+            _fail("citation_authority_invalid")
+        aliases[grounding_key] = render_number
+    return aliases
 
 
 def _normalized_narrative(value: Any, *, allow_fallback: bool) -> str:
@@ -242,7 +301,15 @@ def _public_review_sections(
                 run.sprint2_result.get("synthesis"),
                 allow_fallback=_status_value(outcome.status) in _INCOMPLETE_STATUSES,
             )
-        converted = convert_public_citations(narrative, records)
+        converted = convert_public_citations(
+            narrative,
+            records,
+            aliases=(
+                _run_citation_aliases(run, records)
+                if outcome.run_id is not None
+                else None
+            ),
+        )
         sections.append((dimension, converted))
 
     return tuple(sections)
