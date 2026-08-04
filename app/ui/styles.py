@@ -1145,3 +1145,19 @@ def appearance_style(appearance: str) -> str:
 
 
 __all__ = ["BASE_CSS", "appearance_style"]
+
+# Final Gradio-runtime correction: preserve one visible outline around each
+# language/appearance slider after all canvas-flattening rules have run.
+BASE_CSS += r"""
+.slr-topbar-controls .slr-switch .wrap,
+#structlitrag-locale .wrap,
+#structlitrag-appearance .wrap {
+  border: 1px solid color-mix(in srgb, var(--slr-border-strong) 88%, transparent) !important;
+  outline: 1px solid color-mix(in srgb, #4f8ef7 20%, transparent) !important;
+  outline-offset: 0 !important;
+  background: color-mix(in srgb, var(--slr-control-track) 94%, transparent) !important;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--slr-surface-solid) 72%, transparent),
+    0 7px 18px rgba(31, 44, 70, 0.09) !important;
+}
+"""

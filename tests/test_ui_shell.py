@@ -217,3 +217,11 @@ def test_generation_failure_hides_result_actions_and_exposes_only_recovery(
     assert failed[7]["visible"] is True
     assert failed[8]["visible"] is False
     assert failed[15]["visible"] is False
+
+
+def test_slider_outline_is_preserved_after_canvas_flattening() -> None:
+    from app.ui.styles import BASE_CSS
+
+    assert ".slr-topbar-controls .slr-switch .wrap" in BASE_CSS
+    assert "outline: 1px solid" in BASE_CSS
+    assert "var(--slr-border-strong)" in BASE_CSS
