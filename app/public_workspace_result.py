@@ -45,8 +45,7 @@ class PublicWorkspaceResult:
 
 def _related_work_markdown(public: PublicReviewResult, topic: str) -> str:
     sections = "\n\n".join(
-        f"## {dimension}\n\n{narrative}"
-        for dimension, narrative in public.sections
+        f"## {dimension}\n\n{narrative}" for dimension, narrative in public.sections
     )
     references = "\n".join(public.references)
     quality = f"\n\n> {public.quality_notice}" if public.quality_notice else ""

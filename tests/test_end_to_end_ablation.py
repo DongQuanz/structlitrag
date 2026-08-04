@@ -29,9 +29,7 @@ def test_end_to_end_plan_is_frozen_and_selects_five_support_questions() -> None:
 
 def test_selection_is_baseline_best_and_deliberately_weak() -> None:
     plan = EndToEndAblationPlan.from_path(ROOT / "benchmark/end_to_end_ablation_v1.json")
-    retrieval_plan = RetrievalAblationPlan.from_path(
-        ROOT / "benchmark/retrieval_ablation_v1.json"
-    )
+    retrieval_plan = RetrievalAblationPlan.from_path(ROOT / "benchmark/retrieval_ablation_v1.json")
     summaries = []
     for index, config in enumerate(retrieval_plan.configurations):
         value = 0.5 + index / 100

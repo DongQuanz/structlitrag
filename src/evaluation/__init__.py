@@ -12,6 +12,7 @@ from .bertscore_eval import (
 )
 from .corpus_acquisition import BenchmarkCorpusAcquisitionError, acquire_benchmark_corpus
 from .dry_run import build_synthetic_dry_run_manifest, execute_synthetic_dry_run
+from .manifest import EnvironmentFingerprint, EvaluationManifest
 from .manual_audit import (
     ManualAuditConfig,
     ManualAuditContext,
@@ -25,7 +26,6 @@ from .manual_audit import (
     record_manual_decision,
     summarize_manual_audits,
 )
-from .manifest import EnvironmentFingerprint, EvaluationManifest
 from .records import DimensionEvidenceRecord, PricingPolicy, UsageRecord
 from .retention import ArtifactInventory, RetentionStore, run_dry_run
 from .retrieval_ablation import (

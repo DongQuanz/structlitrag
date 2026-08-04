@@ -30,6 +30,7 @@ from src.evaluation.records import (
     DimensionEvidenceRecord,
     UsageRecord,
     _authoritative_projection,
+    _diagnostic_code,
 )
 from src.evaluation.retention import RetentionStore, validate_resume_compatibility
 
@@ -897,9 +898,7 @@ class BenchmarkRunner:
                 expected_paper_ids=item.expected_paper_ids,
                 literature_review="",
                 usage=receipt.usage,
-                diagnostic_code=(
-                    receipt.diagnostic_code or "usage_missing_or_exceeds_reservation"
-                ),
+                diagnostic_code=(receipt.diagnostic_code or "usage_missing_or_exceeds_reservation"),
                 result_id=result.result_id,
                 evidence_record_id=None,
             )

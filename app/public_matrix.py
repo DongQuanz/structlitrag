@@ -73,9 +73,7 @@ def build_public_literature_matrix(
         validated = GenerateReviewResult.from_dict(result.to_dict())
         validate_workspace_export(validated.workspace_export)
         payload = workspace_export_to_dict(validated.workspace_export)
-        citation_records = build_workspace_citation_records(
-            validated.workspace_export
-        )
+        citation_records = build_workspace_citation_records(validated.workspace_export)
     except Exception as exc:
         raise PublicMatrixError("canonical_result_invalid") from exc
 
@@ -101,17 +99,13 @@ def build_public_literature_matrix(
         if not isinstance(cell, Mapping):
             raise PublicMatrixError("matrix_invalid")
         coordinate = (cell.get("paper_id"), cell.get("dimension"))
-        if (
-            not all(isinstance(value, str) for value in coordinate)
-            or coordinate in cells
-        ):
+        if not all(isinstance(value, str) for value in coordinate) or coordinate in cells:
             raise PublicMatrixError("matrix_invalid")
         cells[coordinate] = cell
 
     citation_by_id = {record.paper_id: record for record in citation_records}
     requested_by_id = {
-        paper.paper_id: paper.source_version
-        for paper in validated.request.selected_papers
+        paper.paper_id: paper.source_version for paper in validated.request.selected_papers
     }
     if set(requested_by_id) != set(papers) or set(citation_by_id) != set(papers):
         raise PublicMatrixError("matrix_selection_mismatch")
@@ -131,8 +125,7 @@ def build_public_literature_matrix(
         if {paper_id for paper_id, _version in supplied} != set(papers):
             raise PublicMatrixError("matrix_order_invalid")
         if any(
-            requested_by_id.get(paper_id) != source_version
-            for paper_id, source_version in supplied
+            requested_by_id.get(paper_id) != source_version for paper_id, source_version in supplied
         ):
             raise PublicMatrixError("matrix_order_invalid")
         ordered_ids = tuple(paper_id for paper_id, _version in supplied)
@@ -155,9 +148,7 @@ def build_public_literature_matrix(
             if cell is None:
                 raise PublicMatrixError("matrix_coordinate_missing")
             summary = (
-                _safe_summary(cell.get("summary"))
-                if cell.get("state") == "evidence"
-                else None
+                _safe_summary(cell.get("summary")) if cell.get("state") == "evidence" else None
             )
             row_cells.append(PublicMatrixCell(dimension, summary))
         rows.append(
@@ -200,14 +191,13 @@ def render_public_matrix_html(
             value for value in (author_text, str(row.year) if row.year else "") if value
         )
         cells = "".join(
-            f"<td>{html.escape(cell.summary or unavailable_label)}</td>"
-            for cell in row.cells
+            f"<td>{html.escape(cell.summary or unavailable_label)}</td>" for cell in row.cells
         )
         rows.append(
             "<tr>"
             f'<th scope="row"><span class="slr-citation">[{row.citation_number}]</span>'
             f"<strong>{html.escape(row.title)}</strong>"
-            f'<small>{html.escape(metadata)}</small></th>{cells}</tr>'
+            f"<small>{html.escape(metadata)}</small></th>{cells}</tr>"
         )
     return (
         '<div class="slr-matrix-wrap">'
@@ -221,9 +211,7 @@ def render_public_matrix_html(
 def public_matrix_csv_bytes(matrix: PublicLiteratureMatrix) -> bytes:
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer, lineterminator="\n")
-    writer.writerow(
-        ["Citation", "Paper", "Authors", "Year", *matrix.dimensions]
-    )
+    writer.writerow(["Citation", "Paper", "Authors", "Year", *matrix.dimensions])
     for row in matrix.rows:
         writer.writerow(
             [
@@ -264,12 +252,8 @@ def public_matrix_markdown_bytes(matrix: PublicLiteratureMatrix) -> bytes:
 def public_matrix_latex_bytes(matrix: PublicLiteratureMatrix) -> bytes:
     from src.output import escape_latex
 
-    column_spec = "p{0.22\\textwidth}" + "".join(
-        "p{0.14\\textwidth}" for _ in matrix.dimensions
-    )
-    headings = " & ".join(
-        ["Paper", *(escape_latex(dimension) for dimension in matrix.dimensions)]
-    )
+    column_spec = "p{0.22\\textwidth}" + "".join("p{0.14\\textwidth}" for _ in matrix.dimensions)
+    headings = " & ".join(["Paper", *(escape_latex(dimension) for dimension in matrix.dimensions)])
     rows = []
     for row in matrix.rows:
         values = [

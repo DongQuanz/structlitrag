@@ -14,7 +14,7 @@ import numpy as np
 from sentence_transformers import SentenceTransformer
 
 from src.retrieval.query_policy import (
-    DIMENSION_QUERIES,
+    DIMENSION_QUERIES as DIMENSION_QUERIES,
     VALID_DIMENSIONS,
     build_dimension_query,
 )

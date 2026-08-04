@@ -13,12 +13,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.evaluation.bertscore_eval import (  # noqa: E402
-    BertScoreEvaluationError,
     DEFAULT_BASELINE_ROOT,
     DEFAULT_CASES,
     DEFAULT_CONFIG,
     DEFAULT_OUTPUT_ROOT,
     DEFAULT_QUESTIONS,
+    BertScoreEvaluationError,
     bertscore_preflight,
     bertscore_status,
     build_bertscore_context,

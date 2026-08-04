@@ -93,10 +93,7 @@ class BertScoreConfig:
             raise BertScoreEvaluationError("candidate normalization authority is unsupported")
 
     def to_dict(self) -> dict[str, JSONValue]:
-        return {
-            name: getattr(self, name)
-            for name in self.__dataclass_fields__
-        }
+        return {name: getattr(self, name) for name in self.__dataclass_fields__}
 
     @property
     def config_id(self) -> str:
@@ -282,7 +279,9 @@ def build_bertscore_context(
             )
         logical_item = (terminal.case_key, terminal.source_mode, terminal.dimension)
         if logical_item not in expected_items or logical_item in observed_items:
-            raise BertScoreEvaluationError("baseline terminal inventory differs from the frozen plan")
+            raise BertScoreEvaluationError(
+                "baseline terminal inventory differs from the frozen plan"
+            )
         if plan_item_ids[logical_item] != terminal.item_id:
             raise BertScoreEvaluationError("baseline terminal item identity differs from its plan")
         observed_items.add(logical_item)
@@ -364,9 +363,7 @@ def bertscore_preflight(context: BertScoreContext) -> dict[str, JSONValue]:
         "software_commit": context.software_commit,
         "config_id": context.config.config_id,
         "item_count": len(context.inputs),
-        "reference_question_count": len(
-            {value.question_id for value in context.inputs}
-        ),
+        "reference_question_count": len({value.question_id for value in context.inputs}),
         "baseline_complete": len(context.inputs) == 20,
         "bert_score_installed": metric_ready,
         "bert_score_version": package_version,
@@ -374,7 +371,13 @@ def bertscore_preflight(context: BertScoreContext) -> dict[str, JSONValue]:
         "torch_installed": torch_ready,
         "transformers_installed": transformers_ready,
         "execution_ready": all(
-            (metric_ready, package_matches, torch_ready, transformers_ready, len(context.inputs) == 20)
+            (
+                metric_ready,
+                package_matches,
+                torch_ready,
+                transformers_ready,
+                len(context.inputs) == 20,
+            )
         ),
     }
 
@@ -430,9 +433,7 @@ def _summary(items: Sequence[Mapping[str, Any]]) -> dict[str, JSONValue]:
     pair_deltas: list[float] = []
     pairs: dict[tuple[str, str], dict[str, Mapping[str, Any]]] = defaultdict(dict)
     for item in items:
-        pairs[(str(item["case_key"]), str(item["dimension"]))][
-            str(item["source_mode"])
-        ] = item
+        pairs[(str(item["case_key"]), str(item["dimension"]))][str(item["source_mode"])] = item
     for pair in pairs.values():
         fixed = pair.get("fixed_local")
         replay = pair.get("arxiv_replay")
@@ -444,10 +445,7 @@ def _summary(items: Sequence[Mapping[str, Any]]) -> dict[str, JSONValue]:
         "metric": "bertscore_secondary",
         "overall": _aggregate(items),
         **{
-            group_name: {
-                key: _aggregate(values)
-                for key, values in sorted(group_values.items())
-            }
+            group_name: {key: _aggregate(values) for key, values in sorted(group_values.items())}
             for group_name, group_values in groups.items()
         },
         "source_pair_f1_absolute_delta": {
@@ -529,9 +527,7 @@ def execute_bertscore(
     f1 = _float_values(f1_raw, len(context.inputs))
 
     items: list[dict[str, JSONValue]] = []
-    for value, p_score, r_score, f_score in zip(
-        context.inputs, precision, recall, f1, strict=True
-    ):
+    for value, p_score, r_score, f_score in zip(context.inputs, precision, recall, f1, strict=True):
         items.append(
             {
                 "schema_version": 1,
@@ -571,16 +567,12 @@ def execute_bertscore(
         "config": context.config.to_dict(),
         "environment": environment,
         "item_count": len(items),
-        "reference_question_ids": sorted(
-            {value.question_id for value in context.inputs}
-        ),
+        "reference_question_ids": sorted({value.question_id for value in context.inputs}),
         "input_terminal_sha256": [value.terminal_sha256 for value in context.inputs],
         "items_sha256": hashlib.sha256(canonical_json(items).encode("utf-8")).hexdigest(),
         "summary_sha256": hashlib.sha256(canonical_json(summary).encode("utf-8")).hexdigest(),
     }
-    evaluation_id = hashlib.sha256(
-        canonical_json(manifest_without_id).encode("utf-8")
-    ).hexdigest()
+    evaluation_id = hashlib.sha256(canonical_json(manifest_without_id).encode("utf-8")).hexdigest()
     manifest = {**manifest_without_id, "evaluation_id": evaluation_id}
 
     _write_json(context.output_root / "bertscore-items.json", items)

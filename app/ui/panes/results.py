@@ -40,7 +40,7 @@ def download_html(artifact: PublicExportArtifact, *, locale: str) -> str:
     return (
         f'<a class="slr-export-link" download="{html.escape(artifact.filename)}" '
         f'href="data:{html.escape(artifact.mime)};base64,{encoded}">'
-        f'{html.escape(text(locale, "results.export_action"))}</a>'
+        f"{html.escape(text(locale, 'results.export_action'))}</a>"
     )
 
 

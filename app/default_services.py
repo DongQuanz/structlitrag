@@ -110,8 +110,8 @@ def _combined_arxiv_authority(authority: Any, paper_services: Any) -> Any:
 
 def generate_default_review(authority: Any, paper_services: Any, progress: Any) -> Any:
     """Execute the accepted unified service for one explicit Gradio Generate intent."""
-    from app.review_authority import ReviewRequestAuthority
     from app.readiness import DEFAULT_FIXED_LOCAL_INPUTS
+    from app.review_authority import ReviewRequestAuthority
     from app.topic_workflow import TOPIC_WORKSPACE_ROOT
     from src.application.arxiv_review import ArxivReviewSourceAdapter
     from src.application.fixed_corpus_selection import FixedLocalReviewSourceAdapter

@@ -35,8 +35,7 @@ class ReviewRequestAuthority:
         if not MIN_SELECTED_PAPERS <= len(self.selected_papers) <= MAX_SELECTED_PAPERS:
             raise ValueError("review request paper count is invalid")
         if any(
-            len(paper) != 2
-            or any(not isinstance(value, str) or not value for value in paper)
+            len(paper) != 2 or any(not isinstance(value, str) or not value for value in paper)
             for paper in self.selected_papers
         ):
             raise ValueError("review request paper identities are invalid")
@@ -45,18 +44,12 @@ class ReviewRequestAuthority:
         if not isinstance(self.topic, str) or not self.topic.strip():
             raise ValueError("review request topic is required")
         canonical = tuple(
-            dimension
-            for dimension in CANONICAL_DIMENSIONS
-            if dimension in self.dimensions
+            dimension for dimension in CANONICAL_DIMENSIONS if dimension in self.dimensions
         )
         if not self.dimensions or canonical != self.dimensions:
-            raise ValueError(
-                "review request dimensions must be a canonical non-empty subset"
-            )
+            raise ValueError("review request dimensions must be a canonical non-empty subset")
         if self.request_authority_id != _identity_digest(self.identity_fields()):
-            raise ValueError(
-                "review request authority identity does not match its fields"
-            )
+            raise ValueError("review request authority identity does not match its fields")
 
     def identity_fields(self) -> dict[str, Any]:
         return {
@@ -106,8 +99,7 @@ def validate_review_configuration(
 
     try:
         papers = tuple(
-            (identity["paper_id"], identity["source_version"])
-            for identity in basket_identities
+            (identity["paper_id"], identity["source_version"]) for identity in basket_identities
         )
     except (KeyError, TypeError):
         return ConfigurationValidation(False, "papers_invalid")
@@ -124,9 +116,7 @@ def validate_review_configuration(
         return ConfigurationValidation(False, "topic_required")
 
     supplied = tuple(dimensions)
-    canonical = tuple(
-        dimension for dimension in CANONICAL_DIMENSIONS if dimension in supplied
-    )
+    canonical = tuple(dimension for dimension in CANONICAL_DIMENSIONS if dimension in supplied)
     if not canonical or canonical != supplied or len(canonical) != len(set(canonical)):
         return ConfigurationValidation(False, "dimensions_required")
 

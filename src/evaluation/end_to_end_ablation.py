@@ -42,9 +42,6 @@ from src.application.models import (
     canonical_records_digest,
     identity_digest,
 )
-
-ACTIVE_REFERENCE_SCHEMA_VERSION = 1
-
 from src.evaluation.baseline import (
     BaselineReservationPolicy,
     provider_usage_evidence,
@@ -61,6 +58,7 @@ from src.evaluation.retrieval_ablation import (
 )
 from src.evaluation.runner import ExecutionReceipt, load_accepted_suite
 
+ACTIVE_REFERENCE_SCHEMA_VERSION = 1
 DEFAULT_PRIVATE_ROOT = Path("data/evaluation/benchmark-v2")
 DEFAULT_RETRIEVAL_ROOT = Path("data/evaluation/benchmark-v2-retrieval-ablation")
 DEFAULT_OUTPUT_ROOT = Path("data/evaluation/benchmark-v2-end-to-end-ablation")
@@ -266,10 +264,7 @@ def _select_configurations(
         candidates,
         key=lambda key: (
             tuple(
-                -value
-                for value in _score_tuple(
-                    summary_by_key[key], plan.selection_metric_order
-                )
+                -value for value in _score_tuple(summary_by_key[key], plan.selection_metric_order)
             ),
             key,
         ),
@@ -289,8 +284,7 @@ def _select_configurations(
                 role=role,
                 configuration=config_by_key[key],
                 retrieval_metrics={
-                    name: float(overall[name])
-                    for name in plan.selection_metric_order
+                    name: float(overall[name]) for name in plan.selection_metric_order
                 },
             )
         )
@@ -356,9 +350,7 @@ def build_end_to_end_ablation_context(
         raise EndToEndAblationError("Task 6 support subset does not cover canonical dimensions")
     for item in selected:
         material_root = (
-            retrieval
-            / "private-materializations"
-            / item.configuration.materialization_id
+            retrieval / "private-materializations" / item.configuration.materialization_id
         )
         required = ("chunks.json", "metadata.json", "index.faiss", "manifest.json")
         if not all((material_root / name).is_file() for name in required):
@@ -705,9 +697,7 @@ def _terminal_from_receipt(
             else False
         ),
         "citations_validated": (
-            citation.get("status") == "validated"
-            if isinstance(citation, Mapping)
-            else False
+            citation.get("status") == "validated" if isinstance(citation, Mapping) else False
         ),
         "usage": receipt.usage.to_dict(),
     }
@@ -732,40 +722,30 @@ def _summarize(terminals: Sequence[Mapping[str, Any]]) -> dict[str, JSONValue]:
                 "completed_count": len(completed),
                 "completion_rate": format(Decimal(len(completed)) / Decimal(len(values)), ".8f"),
                 "successful_outcome_rate": format(
-                    Decimal(
-                        sum(item["outcome"] == "success" for item in completed)
-                    )
+                    Decimal(sum(item["outcome"] == "success" for item in completed))
                     / Decimal(len(values)),
                     ".8f",
                 ),
                 "degraded_outcome_rate": format(
-                    Decimal(
-                        sum(item["outcome"] == "degraded" for item in completed)
-                    )
+                    Decimal(sum(item["outcome"] == "degraded" for item in completed))
                     / Decimal(len(values)),
                     ".8f",
                 ),
                 "citation_validation_rate": format(
-                    Decimal(
-                        sum(bool(item["citations_validated"]) for item in completed)
-                    )
+                    Decimal(sum(bool(item["citations_validated"]) for item in completed))
                     / Decimal(len(values)),
                     ".8f",
                 ),
                 "contract_compliance_rate": format(
-                    Decimal(
-                        sum(bool(item["contract_compliant"]) for item in completed)
-                    )
+                    Decimal(sum(bool(item["contract_compliant"]) for item in completed))
                     / Decimal(len(values)),
                     ".8f",
                 ),
                 "input_tokens": sum(
-                    int(item["usage"].get("input_tokens") or 0)
-                    for item in completed
+                    int(item["usage"].get("input_tokens") or 0) for item in completed
                 ),
                 "output_tokens": sum(
-                    int(item["usage"].get("output_tokens") or 0)
-                    for item in completed
+                    int(item["usage"].get("output_tokens") or 0) for item in completed
                 ),
                 "elapsed_ms": sum(int(item["usage"].get("elapsed_ms") or 0) for item in completed),
                 "monetary_cost_usd": format(sum(costs, Decimal("0")), "f"),
@@ -1056,17 +1036,26 @@ def score_end_to_end_ablation(
             raise EndToEndAblationError("bert-score is not installed")
         from bert_score import BERTScorer  # type: ignore[import-not-found]
 
-        scorer_factory = lambda value: BERTScorer(
-            model_type=value.model_type,
-            num_layers=value.num_layers,
-            batch_size=value.batch_size,
-            nthreads=value.nthreads,
-            all_layers=False,
-            idf=value.idf,
-            lang=value.language,
-            rescale_with_baseline=value.rescale_with_baseline,
-            use_fast_tokenizer=value.use_fast_tokenizer,
-        )
+    if scorer_factory is None:
+        if importlib.util.find_spec("bert_score") is None:
+            raise EndToEndAblationError("bert-score is not installed")
+
+        from bert_score import BERTScorer  # type: ignore[import-not-found]
+
+        def default_scorer_factory(value: BertScoreConfig) -> Any:
+            return BERTScorer(
+                model_type=value.model_type,
+                num_layers=value.num_layers,
+                batch_size=value.batch_size,
+                nthreads=value.nthreads,
+                all_layers=False,
+                idf=value.idf,
+                lang=value.language,
+                rescale_with_baseline=value.rescale_with_baseline,
+                use_fast_tokenizer=value.use_fast_tokenizer,
+            )
+
+        scorer_factory = default_scorer_factory
     question_by_id = {str(item["question_id"]): item for item in context.questions}
     terminal_paths = sorted((context.output_root / "items").glob("terminal-*.json"))
     candidates: list[str] = []
@@ -1075,18 +1064,14 @@ def score_end_to_end_ablation(
     for terminal_path in terminal_paths:
         terminal = _strict_object(terminal_path)
         receipt_path = (
-            context.output_root
-            / "items"
-            / terminal_path.name.replace("terminal-", "receipt-")
+            context.output_root / "items" / terminal_path.name.replace("terminal-", "receipt-")
         )
         receipt = ExecutionReceipt.from_json(receipt_path.read_bytes())
         if receipt.result is None:
             raise EndToEndAblationError("Task 6 BERTScore receipt has no generated result")
         question = question_by_id[str(terminal["question_id"])]
         candidates.append(
-            extract_dimension_section(
-                receipt.result.literature_review, str(question["dimension"])
-            )
+            extract_dimension_section(receipt.result.literature_review, str(question["dimension"]))
         )
         references.append(str(question["reference_answer"]))
         metadata.append(terminal)
@@ -1121,18 +1106,15 @@ def score_end_to_end_ablation(
                 "config_key": key,
                 "item_count": len(values),
                 "precision_mean": format(
-                    sum(Decimal(str(item["precision"])) for item in values)
-                    / Decimal(len(values)),
+                    sum(Decimal(str(item["precision"])) for item in values) / Decimal(len(values)),
                     ".8f",
                 ),
                 "recall_mean": format(
-                    sum(Decimal(str(item["recall"])) for item in values)
-                    / Decimal(len(values)),
+                    sum(Decimal(str(item["recall"])) for item in values) / Decimal(len(values)),
                     ".8f",
                 ),
                 "f1_mean": format(
-                    sum(Decimal(str(item["f1"])) for item in values)
-                    / Decimal(len(values)),
+                    sum(Decimal(str(item["f1"])) for item in values) / Decimal(len(values)),
                     ".8f",
                 ),
             }

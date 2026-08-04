@@ -243,18 +243,12 @@ def _observed_registry_papers(
 
         try:
             expected_subset = CitationRegistry.from_paper_summaries(
-                {
-                    paper_id: summaries[paper_id]
-                    for paper_id in supplied_by_paper
-                }
+                {paper_id: summaries[paper_id] for paper_id in supplied_by_paper}
             )
         except Exception:
             _fail("citation_registry_invalid")
 
-        expected_by_paper = {
-            entry.paper_id: entry
-            for entry in expected_subset.entries
-        }
+        expected_by_paper = {entry.paper_id: entry for entry in expected_subset.entries}
         if set(expected_by_paper) != set(supplied_by_paper):
             _fail("citation_registry_invalid")
 

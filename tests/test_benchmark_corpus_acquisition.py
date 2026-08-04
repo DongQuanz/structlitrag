@@ -5,14 +5,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.evaluation import BenchmarkSuiteV2
-from src.evaluation import corpus_acquisition
+from src.evaluation import BenchmarkSuiteV2, corpus_acquisition
 
 
 def test_acquisition_requires_exactly_one_source(tmp_path: Path) -> None:
-    suite = BenchmarkSuiteV2.from_paths(
-        "benchmark/cases_v2.json", "benchmark/questions_v2.json"
-    )
+    suite = BenchmarkSuiteV2.from_paths("benchmark/cases_v2.json", "benchmark/questions_v2.json")
     with pytest.raises(ValueError):
         corpus_acquisition.acquire_benchmark_corpus(
             suite=suite,
@@ -28,9 +25,7 @@ def test_acquisition_requires_exactly_one_source(tmp_path: Path) -> None:
 
 
 def test_acquisition_rebuilds_from_application_cache(monkeypatch, tmp_path: Path) -> None:
-    suite = BenchmarkSuiteV2.from_paths(
-        "benchmark/cases_v2.json", "benchmark/questions_v2.json"
-    )
+    suite = BenchmarkSuiteV2.from_paths("benchmark/cases_v2.json", "benchmark/questions_v2.json")
     cache = tmp_path / "app-cache"
     cache.mkdir()
     papers = suite.value["corpus_authority"]["papers"]
@@ -72,9 +67,7 @@ def test_acquisition_rebuilds_from_application_cache(monkeypatch, tmp_path: Path
 
 
 def test_acquisition_download_mode_uses_exact_frozen_order(monkeypatch, tmp_path: Path) -> None:
-    suite = BenchmarkSuiteV2.from_paths(
-        "benchmark/cases_v2.json", "benchmark/questions_v2.json"
-    )
+    suite = BenchmarkSuiteV2.from_paths("benchmark/cases_v2.json", "benchmark/questions_v2.json")
     expected = tuple(suite.value["corpus_authority"]["ordered_paper_ids"])
     observed: list[str] = []
 

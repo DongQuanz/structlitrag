@@ -146,11 +146,7 @@ def _citation_segments(token: str) -> tuple[str, ...]:
         stripped,
         flags=re.IGNORECASE,
     )
-    return tuple(
-        segment.strip().rstrip(".").strip()
-        for segment in raw_segments
-        if segment.strip()
-    )
+    return tuple(segment.strip().rstrip(".").strip() for segment in raw_segments if segment.strip())
 
 
 def convert_public_citations(
@@ -196,16 +192,10 @@ def convert_public_citations(
             return match.group(0)
 
         recognized = [segment in grounding_to_number for segment in segments]
-        citation_like = [
-            _GROUNDING_TOKEN_RE.fullmatch(segment) is not None
-            for segment in segments
-        ]
+        citation_like = [_GROUNDING_TOKEN_RE.fullmatch(segment) is not None for segment in segments]
 
         if all(recognized):
-            return " ".join(
-                f"[{grounding_to_number[segment]}]"
-                for segment in segments
-            )
+            return " ".join(f"[{grounding_to_number[segment]}]" for segment in segments)
 
         # Ordinary bracketed prose remains untouched. A mixed group or an
         # unknown author-year-shaped token is unsafe because it resembles a
@@ -225,10 +215,7 @@ def _run_citation_aliases(
 
     records = _validated_citation_records(citation_records)
     canonical_by_paper = {record.paper_id: record for record in records}
-    aliases = {
-        record.grounding_key: record.render_number
-        for record in records
-    }
+    aliases = {record.grounding_key: record.render_number for record in records}
     supplied = run.sprint2_result.get("citation_registry")
     if supplied is None:
         return aliases
@@ -298,11 +285,7 @@ def _internal_identities(
     values.extend(request.request_id for request in result.analysis_requests)
     for run in result.analysis_runs:
         values.extend((run.run_id, run.logical_run_key))
-    return tuple(
-        value
-        for value in values
-        if isinstance(value, str) and len(value.strip()) >= 16
-    )
+    return tuple(value for value in values if isinstance(value, str) and len(value.strip()) >= 16)
 
 
 def _status_value(value: Any) -> str:
@@ -343,9 +326,7 @@ def _public_review_sections(
                 narrative,
                 records,
                 aliases=(
-                    _run_citation_aliases(run, records)
-                    if outcome.run_id is not None
-                    else None
+                    _run_citation_aliases(run, records) if outcome.run_id is not None else None
                 ),
             )
         except PublicReviewResultError as exc:
@@ -373,10 +354,7 @@ def _build_public_review_markdown(
     )
     if not is_safe_presentation_text(display):
         _fail("review_text_unsafe")
-    if any(
-        identity in display
-        for identity in _internal_identities(result, citation_records)
-    ):
+    if any(identity in display for identity in _internal_identities(result, citation_records)):
         _fail("review_identity_forbidden")
     return display
 
@@ -561,13 +539,9 @@ def build_degraded_public_review_result(
 
     try:
         validated = GenerateReviewResult.from_dict(result.to_dict())
-        citation_records = build_workspace_citation_records(
-            validated.workspace_export
-        )
+        citation_records = build_workspace_citation_records(validated.workspace_export)
         selected_titles = _selected_titles(validated)
-        references = tuple(
-            format_public_reference(record) for record in citation_records
-        )
+        references = tuple(format_public_reference(record) for record in citation_records)
         bibtex_bytes = workspace_bibtex_bytes(validated.workspace_export)
     except PublicReviewResultError:
         raise
@@ -575,15 +549,11 @@ def build_degraded_public_review_result(
         raise PublicReviewResultError("canonical_result_invalid") from exc
 
     sections = tuple(
-        (dimension, _UNAVAILABLE_SYNTHESIS)
-        for dimension in validated.request.dimensions
+        (dimension, _UNAVAILABLE_SYNTHESIS) for dimension in validated.request.dimensions
     )
     display = unicodedata.normalize(
         "NFC",
-        "\n\n".join(
-            f"## {dimension}\n\n{narrative}"
-            for dimension, narrative in sections
-        ).rstrip()
+        "\n\n".join(f"## {dimension}\n\n{narrative}" for dimension, narrative in sections).rstrip()
         + "\n",
     )
     markdown_bytes = display.encode("utf-8")

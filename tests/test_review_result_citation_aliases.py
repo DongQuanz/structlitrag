@@ -53,11 +53,17 @@ def test_grouped_and_terminal_punctuation_variants_convert_deterministically() -
         _record("2501.00002v1", "Lee2025", 2),
     )
 
-    assert convert_public_citations(
-        "Combined evidence [Smith2024, Lee2025.].",
-        records,
-    ) == "Combined evidence [1] [2]."
-    assert convert_public_citations(
-        "Combined evidence [Smith2024 and Lee2025].",
-        records,
-    ) == "Combined evidence [1] [2]."
+    assert (
+        convert_public_citations(
+            "Combined evidence [Smith2024, Lee2025.].",
+            records,
+        )
+        == "Combined evidence [1] [2]."
+    )
+    assert (
+        convert_public_citations(
+            "Combined evidence [Smith2024 and Lee2025].",
+            records,
+        )
+        == "Combined evidence [1] [2]."
+    )

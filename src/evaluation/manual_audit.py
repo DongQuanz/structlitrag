@@ -219,7 +219,9 @@ def _sentences(section: str) -> tuple[str, ...]:
     normalized = " ".join(section.split())
     if not normalized:
         return ()
-    return tuple(value.strip() for value in _SENTENCE_BOUNDARY_RE.split(normalized) if value.strip())
+    return tuple(
+        value.strip() for value in _SENTENCE_BOUNDARY_RE.split(normalized) if value.strip()
+    )
 
 
 def _blind_id(seed: bytes, unit_key: str) -> str:
@@ -650,9 +652,7 @@ def summarize_manual_audits(output_root: str | Path) -> dict[str, JSONValue]:
             **counts,
             "judged_denominator": judged,
             "total": total,
-            "pass_rate": (
-                None if judged == 0 else format(counts["passed"] / judged, ".6f")
-            ),
+            "pass_rate": (None if judged == 0 else format(counts["passed"] / judged, ".6f")),
         }
 
     summary: dict[str, JSONValue] = {
@@ -722,9 +722,7 @@ def summarize_manual_audits(output_root: str | Path) -> dict[str, JSONValue]:
                 row["pass_rate"],
             ]
         )
-    (root / "manual-audit-criteria.csv").write_text(
-        criterion_stream.getvalue(), encoding="utf-8"
-    )
+    (root / "manual-audit-criteria.csv").write_text(criterion_stream.getvalue(), encoding="utf-8")
     return summary
 
 

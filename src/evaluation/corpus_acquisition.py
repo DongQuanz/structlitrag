@@ -74,9 +74,7 @@ def _download_exact_pdfs(
     ]
     results = download_pdfs(requests, cache_dir=str(target_cache))
     unavailable = [
-        str(paper["id"])
-        for paper in results
-        if not isinstance(paper.get("local_pdf_path"), str)
+        str(paper["id"]) for paper in results if not isinstance(paper.get("local_pdf_path"), str)
     ]
     if unavailable:
         raise BenchmarkCorpusAcquisitionError(

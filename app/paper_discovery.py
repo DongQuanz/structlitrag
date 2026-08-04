@@ -231,9 +231,7 @@ def resolve_basket_papers(
     for identity in basket_identities:
         key = (identity["paper_id"], identity["source_version"])
         if key in conflicts or key not in registry:
-            raise RuntimeAuthorityMissing(
-                "selected-paper metadata authority is unavailable"
-            )
+            raise RuntimeAuthorityMissing("selected-paper metadata authority is unavailable")
         resolved.append(registry[key])
     return tuple(resolved)
 

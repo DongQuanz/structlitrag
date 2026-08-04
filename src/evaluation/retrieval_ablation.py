@@ -436,9 +436,7 @@ def retrieval_ablation_preflight(context: RetrievalAblationContext) -> dict[str,
         for paper_id in context.suite.ordered_paper_ids
     )
     pdfs_available = all(path.is_file() for path in pdfs)
-    unique_materializations = {
-        item.materialization_id for item in context.plan.configurations
-    }
+    unique_materializations = {item.materialization_id for item in context.plan.configurations}
     models = sorted({item.embedding.model for item in context.plan.configurations})
     return {
         "schema_version": 1,
@@ -505,18 +503,13 @@ def score_retrieval(
     primary_recall = primary_hits / len(primary) if primary else 1.0
     context_recall = context_hits / len(context) if context else 1.0
     graded_precision = (
-        sum(labels.get(paper_id, 0) / 2 for paper_id in papers) / len(papers)
-        if papers
-        else 0.0
+        sum(labels.get(paper_id, 0) / 2 for paper_id in papers) / len(papers) if papers else 0.0
     )
 
     gains = [2 ** labels.get(paper_id, 0) - 1 for paper_id in papers]
     dcg = sum(gain / math.log2(rank + 2) for rank, gain in enumerate(gains))
     ideal_labels = sorted(labels.values(), reverse=True)[: len(papers)]
-    ideal_dcg = sum(
-        (2**label - 1) / math.log2(rank + 2)
-        for rank, label in enumerate(ideal_labels)
-    )
+    ideal_dcg = sum((2**label - 1) / math.log2(rank + 2) for rank, label in enumerate(ideal_labels))
     ndcg = dcg / ideal_dcg if ideal_dcg else 0.0
 
     first_primary = next(
@@ -524,9 +517,7 @@ def score_retrieval(
         None,
     )
     mrr = 1 / first_primary if first_primary is not None else 0.0
-    redundancy = (
-        1 - (len(papers) / len(ranked_chunks)) if ranked_chunks else 0.0
-    )
+    redundancy = 1 - (len(papers) / len(ranked_chunks)) if ranked_chunks else 0.0
     return {
         "primary_recall": round(primary_recall, 8),
         "context_recall": round(context_recall, 8),
@@ -719,12 +710,7 @@ def _retain_task1_materialization(
     if chunking.get("chunk_size") != 512 or chunking.get("overlap") != 64:
         raise RetrievalAblationError("Task 1 chunking differs from the ablation baseline")
 
-    source_generation = (
-        context.private_root
-        / "index"
-        / "generations"
-        / context.prepared.generation
-    )
+    source_generation = context.private_root / "index" / "generations" / context.prepared.generation
     source_paths = {
         "chunks": context.private_root / "corpus" / "chunks.json",
         "metadata": source_generation / "metadata.json",
@@ -734,9 +720,7 @@ def _retain_task1_materialization(
         raise RetrievalAblationError("validated Task 1 baseline artifacts are unavailable")
 
     paths = _materialization_paths(context, config.materialization_id)
-    staging = Path(
-        tempfile.mkdtemp(prefix=".retrieval-ablation-", dir=context.output_root)
-    )
+    staging = Path(tempfile.mkdtemp(prefix=".retrieval-ablation-", dir=context.output_root))
     try:
         for key in ("chunks", "metadata", "index"):
             shutil.copyfile(source_paths[key], staging / paths[key].name)
@@ -812,8 +796,7 @@ def _build_materialization(
         index = faiss.IndexFlatIP(config.embedding.dimension)
         index.add(vectors)
         metadata = [
-            {key: value for key, value in chunk.items() if key != "text"}
-            for chunk in chunks
+            {key: value for key, value in chunk.items() if key != "text"} for chunk in chunks
         ]
 
         chunks_path = staging / "chunks.json"
@@ -1107,9 +1090,11 @@ def execute_retrieval_ablation(
             "chunk_count": material.manifest["chunk_count"],
             "vector_count": material.manifest["vector_count"],
             "dimension": material.manifest["dimension"],
-            "index_size_bytes": _materialization_paths(
-                context, material.materialization_id
-            )["index"].stat().st_size,
+            "index_size_bytes": _materialization_paths(context, material.materialization_id)[
+                "index"
+            ]
+            .stat()
+            .st_size,
             "build_elapsed_ms": material.manifest["build_elapsed_ms"],
             "source": material.manifest["source"],
         }
@@ -1118,9 +1103,7 @@ def execute_retrieval_ablation(
             if existing is not None:
                 items.append(existing)
                 continue
-            query = build_dimension_query(
-                str(question["topic"]), str(question["dimension"])
-            )
+            query = build_dimension_query(str(question["topic"]), str(question["dimension"]))
             ranked, latency_ms = _retrieve(
                 material,
                 model=model,
@@ -1158,17 +1141,13 @@ def execute_retrieval_ablation(
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for item in items:
         grouped[str(item["config_key"])].append(item)
-    summaries = [
-        _aggregate(grouped[config.key], config)
-        for config in context.plan.configurations
-    ]
+    summaries = [_aggregate(grouped[config.key], config) for config in context.plan.configurations]
     baseline = summaries[0]
     baseline_metrics = baseline["overall"]
     for summary in summaries:
         summary["delta_from_baseline"] = {
             metric: round(
-                float(summary["overall"][metric])
-                - float(baseline_metrics[metric]),
+                float(summary["overall"][metric]) - float(baseline_metrics[metric]),
                 8,
             )
             for metric in _METRIC_NAMES

@@ -47,8 +47,7 @@ def prioritize_results_candidates(candidates: list[dict[str, Any]]) -> list[dict
     return sorted(
         candidates,
         key=lambda chunk: (
-            results_evidence_score(str(chunk.get("text", "")))
-            >= MIN_RESULTS_EVIDENCE_SCORE,
+            results_evidence_score(str(chunk.get("text", ""))) >= MIN_RESULTS_EVIDENCE_SCORE,
             results_evidence_score(str(chunk.get("text", ""))),
             float(chunk["score"]),
         ),

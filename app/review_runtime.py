@@ -62,9 +62,7 @@ class ReviewRuntimeRegistry:
     def result(self, result_id: str) -> Any:
         result = self._results.get(result_id)
         if result is None or getattr(result, "result_id", None) != result_id:
-            raise RuntimeResultMissing(
-                "review result runtime authority is unavailable"
-            )
+            raise RuntimeResultMissing("review result runtime authority is unavailable")
         return result
 
     def execute_once(
@@ -158,10 +156,7 @@ def _validate_result_authority(
 ) -> None:
     request = result.request
     requested = tuple(sorted(authority.selected_papers))
-    actual = tuple(
-        (paper.paper_id, paper.source_version)
-        for paper in request.selected_papers
-    )
+    actual = tuple((paper.paper_id, paper.source_version) for paper in request.selected_papers)
     if (
         request.source_mode.value != authority.source_mode
         or request.topic != authority.topic
@@ -253,9 +248,7 @@ def run_review_generation(
             for record in error.paper_records
             if record.error_code in recoverable_codes
         }
-        skipped = tuple(
-            paper for paper in authority.selected_papers if paper[0] in failed_ids
-        )
+        skipped = tuple(paper for paper in authority.selected_papers if paper[0] in failed_ids)
         survivors = tuple(
             paper for paper in authority.selected_papers if paper[0] not in failed_ids
         )
@@ -271,9 +264,7 @@ def run_review_generation(
         result=result,
         authority=effective,
         replayed=replayed,
-        progress_stages=(
-            _PROGRESS_ORDER if replayed else tuple(progress_stages)
-        ),
+        progress_stages=(_PROGRESS_ORDER if replayed else tuple(progress_stages)),
         skipped_papers=skipped,
     )
 

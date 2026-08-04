@@ -83,10 +83,7 @@ def _print_unit(unit: dict[str, object], index: int, total: int) -> None:
         for number, value in enumerate(evidence, 1):
             if not isinstance(value, dict):
                 continue
-            print(
-                f"\n[{number}] paper={value.get('paper_id')} "
-                f"chunk={value.get('chunk_id')}"
-            )
+            print(f"\n[{number}] paper={value.get('paper_id')} chunk={value.get('chunk_id')}")
             print(str(value.get("text", "")))
     else:
         print("\nEVIDENCE: not applicable for this rubric item")

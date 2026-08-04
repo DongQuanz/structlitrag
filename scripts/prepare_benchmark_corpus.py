@@ -18,8 +18,8 @@ from src.evaluation.corpus_acquisition import (  # noqa: E402
     acquire_benchmark_corpus,
 )
 from src.evaluation.corpus_readiness import (  # noqa: E402
-    BenchmarkCorpusPreparationError,
     DEFAULT_CREATED_AT,
+    BenchmarkCorpusPreparationError,
     DirectoryArtifactReader,
     PreparedBenchmarkCorpus,
     ZipArtifactReader,
@@ -152,9 +152,7 @@ def main() -> int:
                 receipt_path=None,
                 created_at=args.created_at,
             )
-        comparison = _require_tracked_receipt(
-            suite=suite, prepared=prepared, path=args.receipt
-        )
+        comparison = _require_tracked_receipt(suite=suite, prepared=prepared, path=args.receipt)
     except (BenchmarkCorpusAcquisitionError, BenchmarkCorpusPreparationError) as exc:
         print(f"Benchmark corpus preparation failed: {exc}", file=sys.stderr)
         return 2

@@ -379,9 +379,7 @@ def _fallback_synthesis(
         title = _as_non_empty_string(info.get("title"), _UNKNOWN_TITLE)
         evidence_span = " ".join(summary.split()).rstrip().rstrip(".")
         transition = "" if index == 0 else "By comparison, "
-        sentences.append(
-            f"{transition}{title} {lead}: {evidence_span} {citation}."
-        )
+        sentences.append(f"{transition}{title} {lead}: {evidence_span} {citation}.")
 
     return " ".join(sentences)
 

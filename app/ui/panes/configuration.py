@@ -17,10 +17,7 @@ def dimension_choices(locale: str) -> tuple[tuple[str, str], ...]:
 
 
 def render_selected_summary(papers: Sequence[PaperSummary]) -> str:
-    return "\n".join(
-        f"{index}. {paper.title}"
-        for index, paper in enumerate(papers, start=1)
-    )
+    return "\n".join(f"{index}. {paper.title}" for index, paper in enumerate(papers, start=1))
 
 
 __all__ = ["dimension_choices", "render_selected_summary"]

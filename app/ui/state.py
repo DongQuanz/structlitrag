@@ -149,9 +149,7 @@ def validate_ui_state(state: Mapping[str, Any]) -> None:
     dimensions = configuration["dimensions"]
     if not isinstance(dimensions, list):
         raise ValueError("review dimensions are invalid")
-    canonical = [
-        dimension for dimension in CANONICAL_DIMENSIONS if dimension in dimensions
-    ]
+    canonical = [dimension for dimension in CANONICAL_DIMENSIONS if dimension in dimensions]
     if canonical != dimensions or len(dimensions) != len(set(dimensions)):
         raise ValueError("review dimensions are invalid")
 
@@ -204,9 +202,7 @@ def add_basket_identity(
     return updated
 
 
-def remove_basket_identity(
-    state: Mapping[str, Any], selection_index: int
-) -> dict[str, Any]:
+def remove_basket_identity(state: Mapping[str, Any], selection_index: int) -> dict[str, Any]:
     updated = _normalized_state(state)
     if (
         isinstance(selection_index, bool)
@@ -256,10 +252,7 @@ def replace_basket_identities(
     papers = tuple(selected_papers)
     if not MIN_SELECTED_PAPERS <= len(papers) <= MAX_SELECTED_PAPERS:
         raise ValueError("basket paper count is invalid")
-    current = {
-        (item["paper_id"], item["source_version"])
-        for item in updated["basket_identities"]
-    }
+    current = {(item["paper_id"], item["source_version"]) for item in updated["basket_identities"]}
     if any(paper not in current for paper in papers):
         raise ValueError("basket replacement is not an authorized subset")
     updated["basket_identities"] = [

@@ -162,9 +162,7 @@ def _task1_view(prepared: PreparedBenchmarkCorpus) -> dict[str, Any]:
         "frozen_paper_order_match": comparison.get("frozen_paper_order_match"),
         "local_corpus_valid": comparison.get("local_corpus_valid", True),
         "local_index_valid": comparison.get("local_index_valid", True),
-        "tracked_chunk_reproduction_match": comparison.get(
-            "tracked_chunk_reproduction_match"
-        ),
+        "tracked_chunk_reproduction_match": comparison.get("tracked_chunk_reproduction_match"),
         "exact_receipt_match": comparison.get("exact_receipt_match"),
     }
 
@@ -199,15 +197,11 @@ def _read_inputs(
         retrieval_manifest=_strict_object(
             context.retrieval_root / "retrieval-ablation-manifest.json"
         ),
-        end_to_end_summary=_strict_object(
-            context.end_to_end_root / "end-to-end-summary.json"
-        ),
+        end_to_end_summary=_strict_object(context.end_to_end_root / "end-to-end-summary.json"),
         end_to_end_bertscore=_strict_object(
             context.end_to_end_root / "end-to-end-bertscore-summary.json"
         ),
-        end_to_end_selection=_strict_object(
-            context.end_to_end_root / "end-to-end-selection.json"
-        ),
+        end_to_end_selection=_strict_object(context.end_to_end_root / "end-to-end-selection.json"),
     )
 
 
@@ -221,8 +215,7 @@ def _status_from_inputs(inputs: EvaluationInputs) -> dict[str, Any]:
     )
     manual_metrics = inputs.manual_summary.get("metrics")
     task4_complete = (
-        isinstance(manual_metrics, Mapping)
-        and inputs.manual_summary.get("record_count", 0) >= 1
+        isinstance(manual_metrics, Mapping) and inputs.manual_summary.get("record_count", 0) >= 1
     )
     task5_complete = (
         inputs.retrieval_manifest.get("completed") is True
@@ -299,8 +292,7 @@ def evaluation_report_preflight(
         summary = _strict_object(context.bertscore_root / "bertscore-summary.json")
         manifest = _strict_object(context.bertscore_root / "bertscore-manifest.json")
         tasks["task_3"] = (
-            manifest.get("item_count") == 20
-            and summary.get("overall", {}).get("item_count") == 20
+            manifest.get("item_count") == 20 and summary.get("overall", {}).get("item_count") == 20
         )
         diagnostics["task_3"] = None if tasks["task_3"] else "Task 3 is incomplete"
     except (EvaluationReportError, OSError, ValueError) as exc:
@@ -310,8 +302,7 @@ def evaluation_report_preflight(
     try:
         manual = _strict_object(context.manual_root / "manual-audit-summary.json")
         tasks["task_4"] = (
-            isinstance(manual.get("metrics"), Mapping)
-            and manual.get("record_count", 0) >= 1
+            isinstance(manual.get("metrics"), Mapping) and manual.get("record_count", 0) >= 1
         )
         diagnostics["task_4"] = None if tasks["task_4"] else "Task 4 is incomplete"
     except (EvaluationReportError, OSError, ValueError) as exc:
@@ -319,9 +310,7 @@ def evaluation_report_preflight(
         diagnostics["task_4"] = str(exc)
 
     try:
-        retrieval = _strict_object(
-            context.retrieval_root / "retrieval-ablation-summary.json"
-        )
+        retrieval = _strict_object(context.retrieval_root / "retrieval-ablation-summary.json")
         retrieval_manifest = _strict_object(
             context.retrieval_root / "retrieval-ablation-manifest.json"
         )
@@ -337,9 +326,7 @@ def evaluation_report_preflight(
 
     try:
         end_to_end = _strict_object(context.end_to_end_root / "end-to-end-summary.json")
-        end_scores = _strict_object(
-            context.end_to_end_root / "end-to-end-bertscore-summary.json"
-        )
+        end_scores = _strict_object(context.end_to_end_root / "end-to-end-bertscore-summary.json")
         tasks["task_6"] = (
             end_to_end.get("generation_completed") is True
             and end_to_end.get("item_count") == 15
@@ -458,9 +445,7 @@ def _retrieval_rows(summary: Mapping[str, Any]) -> list[dict[str, Any]]:
             else {}
         )
         configuration = (
-            value.get("configuration")
-            if isinstance(value.get("configuration"), Mapping)
-            else value
+            value.get("configuration") if isinstance(value.get("configuration"), Mapping) else value
         )
         embedding = (
             configuration.get("embedding")
@@ -581,9 +566,7 @@ def _report_markdown(
     retrieval_rows: Sequence[Mapping[str, Any]],
     end_to_end_rows: Sequence[Mapping[str, Any]],
 ) -> str:
-    overall_bertscore = next(
-        (row for row in bertscore_rows if row["group"] == "overall"), None
-    )
+    overall_bertscore = next((row for row in bertscore_rows if row["group"] == "overall"), None)
     best_retrieval = _best_retrieval(retrieval_rows)
     best_end_to_end = _highest_end_to_end_f1(end_to_end_rows)
     total_cost = sum(

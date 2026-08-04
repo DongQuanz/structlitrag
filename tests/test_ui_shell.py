@@ -30,10 +30,7 @@ def test_new_shell_has_icon_toggles_and_no_source_or_status_bar() -> None:
 
     config = app.get_config_file()
     components = config["components"]
-    by_id = {
-        component.get("props", {}).get("elem_id"): component
-        for component in components
-    }
+    by_id = {component.get("props", {}).get("elem_id"): component for component in components}
     assert "structlitrag-paper-source" not in by_id
     assert "structlitrag-stepper" not in by_id
     assert "structlitrag-locale" in by_id

@@ -451,9 +451,7 @@ def test_failed_delivery_and_unavailable_usage_close_with_safe_terminal_records(
     assert unavailable_records[0].status == "usage_unavailable"
     assert unavailable_records[0].diagnostic_code == "usage_unavailable"
     assert {record.status for record in unavailable_records[1:]} == {"not_executed"}
-    assert {record.diagnostic_code for record in unavailable_records[1:]} == {
-        "prior_stop_boundary"
-    }
+    assert {record.diagnostic_code for record in unavailable_records[1:]} == {"prior_stop_boundary"}
 
 
 def test_selected_paper_leakage_and_relative_private_root_fail_closed(tmp_path: Path) -> None:
@@ -538,7 +536,5 @@ def test_local_receipt_serialization_failure_closes_without_uncaught_exception(
     assert records[0].status == "failed"
     assert records[0].diagnostic_code == "local_receipt_serialization_failed"
     assert {record.status for record in records[1:]} == {"not_executed"}
-    failure = (tmp_path / f"runner-failure-{records[0].item_id}.json").read_text(
-        encoding="utf-8"
-    )
+    failure = (tmp_path / f"runner-failure-{records[0].item_id}.json").read_text(encoding="utf-8")
     assert "local_receipt_serialization" in failure

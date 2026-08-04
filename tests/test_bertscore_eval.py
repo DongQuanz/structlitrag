@@ -15,7 +15,6 @@ from src.evaluation.bertscore_eval import (
 from src.evaluation.records import UsageRecord
 from src.evaluation.runner import TerminalRecord
 
-
 HEADINGS = {
     "Problem": "Research Problems",
     "Method": "Methods",

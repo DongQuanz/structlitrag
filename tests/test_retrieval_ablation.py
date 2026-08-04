@@ -151,9 +151,7 @@ def test_execute_path_produces_eighty_content_free_items(
         {
             "question_id": f"Q{index:03d}",
             "topic": f"topic {index}",
-            "dimension": ("Problem", "Method", "Dataset", "Results", "Limitations")[
-                index % 5
-            ],
+            "dimension": ("Problem", "Method", "Dataset", "Results", "Limitations")[index % 5],
             "paper_relevance": [
                 {"paper_id": paper_id, "label": 2 if offset < 2 else 0, "note": None}
                 for offset, paper_id in enumerate(paper_ids)

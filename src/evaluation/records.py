@@ -760,9 +760,7 @@ def _authoritative_extraction(run: AnalysisRun) -> tuple[dict[str, JSONValue], .
                     f"authoritative extraction status is unavailable for paper {paper_id!r}"
                 )
         else:
-            raise ValueError(
-                f"authoritative evidence status is unavailable for paper {paper_id!r}"
-            )
+            raise ValueError(f"authoritative evidence status is unavailable for paper {paper_id!r}")
         projected.append(
             _extraction_item(
                 {

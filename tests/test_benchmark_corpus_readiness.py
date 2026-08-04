@@ -118,9 +118,7 @@ def test_local_rebuild_accepts_only_index_byte_drift() -> None:
 
     local["readiness_id"] = _receipt_identity(local)
 
-    result = compare_benchmark_readiness_authority(
-        suite=_suite(), prepared=local, tracked=tracked
-    )
+    result = compare_benchmark_readiness_authority(suite=_suite(), prepared=local, tracked=tracked)
 
     assert result["schema_version"] == 2
     assert result["frozen_source_pdf_match"] is True
@@ -164,9 +162,7 @@ def test_local_rebuild_accepts_validated_parser_and_chunk_materialization_drift(
     local["index"]["manifest_sha256"] = "e" * 64
     local["readiness_id"] = _receipt_identity(local)
 
-    result = compare_benchmark_readiness_authority(
-        suite=_suite(), prepared=local, tracked=tracked
-    )
+    result = compare_benchmark_readiness_authority(suite=_suite(), prepared=local, tracked=tracked)
 
     assert result["frozen_source_pdf_match"] is True
     assert result["local_corpus_valid"] is True
@@ -196,6 +192,4 @@ def test_local_rebuild_rejects_immutable_source_authority_drift() -> None:
     local["readiness_id"] = _receipt_identity(local)
 
     with pytest.raises(BenchmarkCorpusPreparationError, match="rights policy mismatch"):
-        compare_benchmark_readiness_authority(
-            suite=_suite(), prepared=local, tracked=tracked
-        )
+        compare_benchmark_readiness_authority(suite=_suite(), prepared=local, tracked=tracked)

@@ -1,8 +1,8 @@
 """StructLitRAG public Gradio entry point."""
 
-from app.ui.app import build_app, component_inventory as component_inventory
+from app.ui.app import build_app
+from app.ui.app import component_inventory as component_inventory
 from app.ui.styles import BASE_CSS
-
 
 demo = build_app()
 

@@ -164,8 +164,7 @@ def _validate_retention_only_resume(
         path
         for path in changed
         if not any(
-            path == prefix or path.startswith(prefix)
-            for prefix in _RETENTION_ONLY_RESUME_PATHS
+            path == prefix or path.startswith(prefix) for prefix in _RETENTION_ONLY_RESUME_PATHS
         )
     )
     if forbidden:
@@ -641,8 +640,7 @@ def diagnose_baseline_output(output_root: str | Path) -> dict[str, JSONValue]:
             }
     terminal_ids = {record.item_id for record in terminals}
     retained_result_ids = {
-        path.stem.removeprefix("runner-result-")
-        for path in root.glob("runner-result-*.json")
+        path.stem.removeprefix("runner-result-") for path in root.glob("runner-result-*.json")
     }
     reservation_ids = {
         path.stem.removeprefix("runner-reservation-")
@@ -734,8 +732,7 @@ def terminal_summary(
         "expected_item_count": expected,
         "status_counts": statuses,
         "completed": (
-            len(records) == expected
-            and all(record.status == "completed" for record in records)
+            len(records) == expected and all(record.status == "completed" for record in records)
         ),
     }
 

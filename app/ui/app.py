@@ -147,8 +147,7 @@ def _public_result(
     return build_public_workspace_result(
         result,
         paper_order=tuple(
-            (item["paper_id"], item["source_version"])
-            for item in current["basket_identities"]
+            (item["paper_id"], item["source_version"]) for item in current["basket_identities"]
         ),
     )
 
@@ -179,11 +178,7 @@ def _result_group_visibility(view: str) -> tuple[Any, Any, Any]:
 
 
 def _header_html(locale: str, key: str) -> str:
-    return (
-        '<div class="slr-pane-header">'
-        f"<h2>{html.escape(text(locale, key))}</h2>"
-        "</div>"
-    )
+    return f'<div class="slr-pane-header"><h2>{html.escape(text(locale, key))}</h2></div>'
 
 
 def _search_html(locale: str, status: str, papers: Sequence[Any]) -> str:
@@ -200,7 +195,7 @@ def _loading_html(locale: str) -> str:
     return (
         '<div class="slr-loading-shell" role="status" aria-live="polite">'
         '<div class="slr-loader" aria-hidden="true"></div>'
-        f'<strong>{html.escape(text(locale, "results.loading"))}</strong>'
+        f"<strong>{html.escape(text(locale, 'results.loading'))}</strong>"
         "</div>"
     )
 
@@ -285,9 +280,7 @@ def build_app(
                     visible=False,
                     elem_classes=["slr-search-results"],
                 ) as search_result_group:
-                    results_heading = gr.Markdown(
-                        f"### {text(locale_value, 'papers.results')}"
-                    )
+                    results_heading = gr.Markdown(f"### {text(locale_value, 'papers.results')}")
                     search_cards = gr.HTML("", apply_default_css=False)
                     search_selection = gr.CheckboxGroup(
                         choices=(),
@@ -301,9 +294,7 @@ def build_app(
                         elem_classes=["slr-secondary-button"],
                     )
 
-                basket_heading = gr.Markdown(
-                    f"### {text(locale_value, 'papers.selected')} · 0/10"
-                )
+                basket_heading = gr.Markdown(f"### {text(locale_value, 'papers.selected')} · 0/10")
                 basket_cards = gr.HTML(
                     render_basket((), locale=locale_value),
                     apply_default_css=False,
@@ -471,8 +462,7 @@ def build_app(
                 execution = execute_arxiv_search(
                     submitted_query,
                     prior_search_ids=tuple(
-                        summary["search_id"]
-                        for summary in current["search_summaries"]
+                        summary["search_id"] for summary in current["search_summaries"]
                     ),
                     services=papers_service,
                 )
@@ -592,9 +582,7 @@ def build_app(
                 )
             updated = navigate_to(current, "configuration")
             try:
-                summary = render_selected_summary(
-                    _resolve_basket(updated, papers_service)
-                )
+                summary = render_selected_summary(_resolve_basket(updated, papers_service))
             except RuntimeAuthorityMissing:
                 summary = ""
             validation = _configuration_validation(updated, papers_service)
@@ -683,9 +671,7 @@ def build_app(
                     generation_service,
                     progress_sink=None,
                 )
-                effective_authority = getattr(
-                    execution, "authority", validation.authority
-                )
+                effective_authority = getattr(execution, "authority", validation.authority)
                 skipped_papers = tuple(getattr(execution, "skipped_papers", ()))
                 generated_state = working
                 if skipped_papers:
@@ -828,9 +814,7 @@ def build_app(
                 basket = ()
 
             latest_status = (
-                updated["search_summaries"][-1]["status"]
-                if updated["search_summaries"]
-                else None
+                updated["search_summaries"][-1]["status"] if updated["search_summaries"] else None
             )
             search_rendered = (
                 _search_html(locale_name, latest_status or "", latest)

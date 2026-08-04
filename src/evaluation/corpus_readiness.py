@@ -83,7 +83,9 @@ class DirectoryArtifactReader:
     def read(self, relative_path: str) -> bytes:
         path = self.root / PurePosixPath(relative_path)
         if not path.is_file():
-            raise BenchmarkCorpusPreparationError(f"missing private source artifact: {relative_path}")
+            raise BenchmarkCorpusPreparationError(
+                f"missing private source artifact: {relative_path}"
+            )
         return path.read_bytes()
 
 
@@ -175,7 +177,9 @@ def parse_indexflatip_header(raw: bytes) -> FaissFlatHeader:
     return FaissFlatHeader("IxFI", dimension, vector_count, payload_offset, len(raw))
 
 
-def _optional_faiss_validation(index_path: Path, expected_dimension: int, expected_count: int) -> str:
+def _optional_faiss_validation(
+    index_path: Path, expected_dimension: int, expected_count: int
+) -> str:
     try:
         import faiss  # type: ignore[import-not-found]
     except ImportError:
@@ -195,7 +199,9 @@ def _authority_papers(suite: BenchmarkSuiteV2) -> tuple[dict[str, Any], ...]:
     return papers
 
 
-def _validate_pdf_bytes(reader: ArtifactReader, papers: Sequence[Mapping[str, Any]]) -> dict[str, bytes]:
+def _validate_pdf_bytes(
+    reader: ArtifactReader, papers: Sequence[Mapping[str, Any]]
+) -> dict[str, bytes]:
     result: dict[str, bytes] = {}
     for paper in papers:
         paper_id = str(paper["paper_id"])
@@ -219,7 +225,9 @@ def _validate_chunks(
     try:
         validate_chunks(chunks)
     except (TypeError, ValueError) as exc:
-        raise BenchmarkCorpusPreparationError("chunks.json failed the accepted chunk schema") from exc
+        raise BenchmarkCorpusPreparationError(
+            "chunks.json failed the accepted chunk schema"
+        ) from exc
 
     authority = {str(paper["paper_id"]): paper for paper in papers}
     observed_ids = {str(chunk["paper_id"]) for chunk in chunks}
@@ -265,8 +273,7 @@ def _validate_index(
     if not isinstance(metadata, list):
         raise BenchmarkCorpusPreparationError("metadata.json must contain a list")
     expected_metadata = [
-        {key: value for key, value in chunk.items() if key != "text"}
-        for chunk in chunks
+        {key: value for key, value in chunk.items() if key != "text"} for chunk in chunks
     ]
     if metadata != expected_metadata:
         raise BenchmarkCorpusPreparationError("index metadata is not aligned with exact chunks")
@@ -535,9 +542,7 @@ def compare_benchmark_readiness_authority(
     def allowed_materialization_path(path: str) -> bool:
         if path in allowed_exact_paths:
             return True
-        if path.startswith("corpus.per_paper.") and path.endswith(
-            ".canonical_chunk_sha256"
-        ):
+        if path.startswith("corpus.per_paper.") and path.endswith(".canonical_chunk_sha256"):
             return True
         return False
 
@@ -568,8 +573,7 @@ def compare_benchmark_readiness_authority(
     content_paths = tuple(
         path
         for path in differing
-        if path.startswith("corpus.")
-        or path in {"index.metadata_digest", "index.metadata_sha256"}
+        if path.startswith("corpus.") or path in {"index.metadata_digest", "index.metadata_sha256"}
     )
     index_binary_paths = tuple(
         path
@@ -600,8 +604,7 @@ def compare_benchmark_readiness_authority(
         "local_index_valid": True,
         "tracked_chunk_reproduction_match": not content_paths,
         "index_binary_match": (
-            local["index"]["index_sha256"]
-            == reference["index"]["index_sha256"]
+            local["index"]["index_sha256"] == reference["index"]["index_sha256"]
         ),
         "exact_receipt_match": not differing,
         "local_readiness_id": local["readiness_id"],
