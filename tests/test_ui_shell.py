@@ -39,6 +39,10 @@ def test_new_shell_has_icon_toggles_and_no_source_or_status_bar() -> None:
     assert "structlitrag-locale" in by_id
     assert "structlitrag-appearance" in by_id
     assert "structlitrag-result-view" in by_id
+    assert "structlitrag-search" in by_id
+    assert "structlitrag-matrix" in by_id
+    assert "structlitrag-related-work" in by_id
+    assert "structlitrag-references" in by_id
 
     locale_choices = by_id["structlitrag-locale"]["props"]["choices"]
     appearance_choices = by_id["structlitrag-appearance"]["props"]["choices"]
@@ -57,6 +61,11 @@ def test_shell_css_contains_gradient_pills_matrix_and_full_width() -> None:
     assert 'input[type="radio"]' in css
     assert ".slr-matrix" in css
     assert ":focus-visible" in css
+    assert "#structlitrag-search button" in css
+    assert "#structlitrag-related-work .prose" in css
+    assert "#structlitrag-references .prose" in css
+    assert ".slr-result-panel" in css
+    assert "backdrop-filter: none" in css
 
 
 def test_generate_enters_results_before_backend_completion(monkeypatch) -> None:

@@ -277,7 +277,7 @@ def build_app(
                     )
                     search = gr.Button(
                         text(locale_value, "papers.search"),
-                        elem_classes=["slr-primary-button"],
+                        elem_classes=["slr-primary-button", "slr-search-button"],
                         elem_id="structlitrag-search",
                     )
 
@@ -409,12 +409,36 @@ def build_app(
                         elem_classes=["slr-segmented"],
                         elem_id="structlitrag-result-view",
                     )
-                    with gr.Group(visible=True) as matrix_group:
-                        matrix_html = gr.HTML("", apply_default_css=False)
-                    with gr.Group(visible=False) as related_work_group:
-                        related_work = gr.Markdown("")
-                    with gr.Group(visible=False) as references_group:
-                        references = gr.Markdown("")
+                    with gr.Group(
+                        visible=True,
+                        elem_id="structlitrag-matrix-panel",
+                        elem_classes=["slr-result-panel"],
+                    ) as matrix_group:
+                        matrix_html = gr.HTML(
+                            "",
+                            apply_default_css=False,
+                            elem_id="structlitrag-matrix",
+                        )
+                    with gr.Group(
+                        visible=False,
+                        elem_id="structlitrag-related-work-panel",
+                        elem_classes=["slr-result-panel"],
+                    ) as related_work_group:
+                        related_work = gr.Markdown(
+                            "",
+                            elem_id="structlitrag-related-work",
+                            elem_classes=["slr-result-markdown"],
+                        )
+                    with gr.Group(
+                        visible=False,
+                        elem_id="structlitrag-references-panel",
+                        elem_classes=["slr-result-panel"],
+                    ) as references_group:
+                        references = gr.Markdown(
+                            "",
+                            elem_id="structlitrag-references",
+                            elem_classes=["slr-result-markdown"],
+                        )
                     disclaimer = gr.Markdown(
                         text(locale_value, "results.disclaimer"),
                         elem_classes=["slr-muted"],

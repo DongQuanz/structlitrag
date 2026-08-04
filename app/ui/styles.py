@@ -238,19 +238,35 @@ body,
   margin: 0 !important;
 }
 
-.slr-switch fieldset,
+.slr-switch fieldset {
+  width: auto !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
 .slr-switch .wrap {
   position: relative !important;
   isolation: isolate;
   display: grid !important;
   grid-template-columns: repeat(2, minmax(39px, 1fr)) !important;
   gap: 0 !important;
+  width: auto !important;
+  min-width: 0 !important;
+  margin: 0 !important;
   padding: 3px !important;
   border: 1px solid color-mix(in srgb, var(--slr-border-strong) 72%, transparent) !important;
   border-radius: 999px !important;
   background: color-mix(in srgb, var(--slr-control-track) 88%, transparent) !important;
+  background-color: color-mix(in srgb, var(--slr-control-track) 88%, transparent) !important;
   box-shadow: 0 7px 18px rgba(31, 44, 70, 0.09) !important;
-  backdrop-filter: blur(14px);
+  backdrop-filter: none !important;
 }
 
 .slr-switch .wrap::before {
@@ -803,7 +819,6 @@ button.slr-secondary-button {
 .slr-secondary-button:is(.block, .form, .panel, .container),
 #structlitrag-locale,
 #structlitrag-appearance,
-#structlitrag-search,
 #structlitrag-search-selection,
 #structlitrag-basket-selection,
 #structlitrag-review-dimensions,
@@ -840,6 +855,142 @@ button.slr-secondary-button {
   border: 0 !important;
   background: transparent !important;
   background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+
+
+/* Runtime corrections for Gradio 6.x. The component ID can be placed
+   directly on the button or on a one-element wrapper, depending on the
+   mounted component version. Style both without allowing layout-only rules
+   to erase the interactive surface. */
+#structlitrag-search,
+#structlitrag-search:is(button),
+#structlitrag-search > button,
+#structlitrag-search button,
+button#structlitrag-search,
+.slr-search-button:is(button),
+.slr-search-button > button,
+.slr-search-button button {
+  flex: 0 0 clamp(132px, 18vw, 230px) !important;
+  width: clamp(132px, 18vw, 230px) !important;
+  min-width: clamp(132px, 18vw, 230px) !important;
+  max-width: 230px !important;
+  min-height: 46px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  margin: 0 !important;
+  padding: 0 22px !important;
+  border: 0 !important;
+  border-radius: var(--slr-radius-button) !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  background: var(--slr-gradient) !important;
+  background-color: #4f8ef7 !important;
+  font-weight: 700 !important;
+  box-shadow: 0 10px 24px rgba(79, 142, 247, 0.20) !important;
+}
+
+#structlitrag-search :is(span, p),
+.slr-search-button :is(span, p) {
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  background: transparent !important;
+}
+
+/* Only the rounded inner option track is visible. Gradio's outer radio,
+   row, fieldset and component shells remain fully transparent. */
+.slr-topbar-controls,
+.slr-topbar-controls > div,
+.slr-topbar-controls > div > div,
+#structlitrag-locale,
+#structlitrag-locale > div,
+#structlitrag-locale fieldset,
+#structlitrag-appearance,
+#structlitrag-appearance > div,
+#structlitrag-appearance fieldset {
+  --block-background-fill: transparent !important;
+  --panel-background-fill: transparent !important;
+  --background-fill-secondary: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.slr-switch .wrap {
+  filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* These three panels are mounted only after generation. Recursively remove
+   Gradio's Markdown/HTML/table canvases so the pane remains the sole large
+   surface. The matrix keeps borders for structure, not gray cell fills. */
+.slr-result-panel,
+.slr-result-panel * {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+#structlitrag-matrix-panel,
+#structlitrag-matrix-panel *,
+#structlitrag-related-work-panel,
+#structlitrag-related-work-panel *,
+#structlitrag-references-panel,
+#structlitrag-references-panel * {
+  --block-background-fill: transparent !important;
+  --panel-background-fill: transparent !important;
+  --background-fill-secondary: transparent !important;
+  box-shadow: none !important;
+}
+
+#structlitrag-matrix-panel,
+#structlitrag-matrix-panel > div,
+#structlitrag-matrix,
+#structlitrag-matrix > div,
+#structlitrag-related-work-panel,
+#structlitrag-related-work-panel > div,
+#structlitrag-related-work,
+#structlitrag-related-work > div,
+#structlitrag-related-work .prose,
+#structlitrag-related-work .markdown,
+#structlitrag-related-work [data-testid],
+#structlitrag-references-panel,
+#structlitrag-references-panel > div,
+#structlitrag-references,
+#structlitrag-references > div,
+#structlitrag-references .prose,
+#structlitrag-references .markdown,
+#structlitrag-references [data-testid] {
+  border-color: transparent !important;
+  color: var(--slr-text) !important;
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+#structlitrag-related-work :is(p, li, h1, h2, h3, h4, strong, em, a, code),
+#structlitrag-references :is(p, li, h1, h2, h3, h4, strong, em, a, code) {
+  color: var(--slr-text) !important;
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+.slr-matrix-wrap,
+.slr-matrix,
+.slr-matrix thead,
+.slr-matrix tbody,
+.slr-matrix tr,
+.slr-matrix th,
+.slr-matrix td {
+  background: transparent !important;
+  background-color: transparent !important;
+  backdrop-filter: none !important;
   box-shadow: none !important;
 }
 
