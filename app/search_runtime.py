@@ -51,7 +51,7 @@ def search_event_identity(
     )
 
 
-class Pane1RuntimeRegistry:
+class PaperDiscoveryRuntimeRegistry:
     """Identity-keyed catalogs, results, and one-use explicit search events."""
 
     def __init__(self) -> None:
@@ -144,17 +144,17 @@ class Pane1RuntimeRegistry:
         }
 
 
-_DEFAULT_RUNTIME = Pane1RuntimeRegistry()
+_DEFAULT_RUNTIME = PaperDiscoveryRuntimeRegistry()
 
 
-def default_pane1_runtime() -> Pane1RuntimeRegistry:
+def default_paper_discovery_runtime() -> PaperDiscoveryRuntimeRegistry:
     return _DEFAULT_RUNTIME
 
 
 __all__ = [
-    "Pane1RuntimeRegistry",
+    "PaperDiscoveryRuntimeRegistry",
     "RuntimeAuthorityMissing",
     "SearchEventAlreadyConsumed",
-    "default_pane1_runtime",
+    "default_paper_discovery_runtime",
     "search_event_identity",
 ]

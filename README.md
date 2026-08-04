@@ -29,9 +29,10 @@ The system combines dimension-aware retrieval, per-paper evidence extraction, cr
 synthesis, an evidence-derived literature matrix, and portable outputs while retaining
 exact evidence references and explicit failure states.
 
-The default application is a bilingual, three-pane Gradio workspace supporting both an
-inspected fixed/local corpus and explicit metadata-only arXiv discovery. It is a local
-research application, not a public hosted service or production deployment.
+The default application is a bilingual, three-step Gradio workspace for explicit
+metadata-only arXiv discovery. It is a local research application, not a public hosted
+service or production deployment. The public journey is intentionally minimal: select
+papers, configure the comparison, then inspect a Literature Matrix and Related Work draft.
 
 ## Why StructLitRAG?
 
@@ -117,21 +118,23 @@ data and must not be committed.
 
 ## Application workflow
 
-The same visible journey serves both source modes:
+The public application has three steps:
 
-1. In **Papers**, choose **Fixed corpus** or **arXiv**. An arXiv query runs only when
-   **Search arXiv** is submitted; repeated searches can add exact versioned papers to one
-   arXiv basket. Choose at least two papers.
-2. In **Review configuration**, enter the main review topic or question independently of
-   discovery topics. Under **Review dimensions**, keep all five canonical dimensions or select a
-   non-empty subset.
-3. In **Review and exports**, choose **Generate literature review** exactly once, read the
-   review-first result and selected references, then download Markdown, BibTeX, or LaTeX.
+1. In **Papers**, search arXiv explicitly and add exact versioned papers to a persistent
+   basket. Repeated searches can contribute papers from different discovery topics. Choose
+   between two and ten papers.
+2. In **Configure**, enter the main review topic or research question independently of the
+   discovery topics, then select a non-empty subset of `Problem`, `Method`, `Dataset`,
+   `Results`, and `Limitations`. Choose **Generate review** once.
+3. In **Results**, inspect the **Literature Matrix** first, then the **Related Work Draft**
+   and formatted **References**. Export the matrix as CSV, Markdown, or LaTeX; export the
+   Related Work draft as Markdown or LaTeX; export references as BibTeX.
 
-English and Vietnamese, and system/light/dark appearance, can be switched without losing
-the basket, configuration, or completed result. Those switches and pane navigation are
-passive. Changing result authority invalidates stale output and requires a new explicit
-Generate action. Internal evidence, matrix, provenance, and canonical JSON remain retained
+Language and appearance controls live in the top bar. English/Vietnamese and
+system/light/dark changes preserve the basket, configuration, and completed result. Those
+changes and step navigation are passive. Changing the paper basket or review configuration
+invalidates stale output and requires another explicit Generate action. Internal evidence,
+provenance, canonical JSON, retrieval diagnostics, and model configuration remain retained
 programmatically rather than exposed as public controls.
 
 For result-state details and recovery behavior, see
@@ -169,14 +172,14 @@ cross-paper synthesis
         ↓
 literature matrix + canonical JSON
         ↓
-derived workspace Markdown + review draft + citations + BibTeX
+public Literature Matrix + Related Work draft + references + deterministic exports
 ```
 
 Layer ownership stays deliberately clear:
 
 | Layer | Responsibility |
 | --- | --- |
-| Gradio presentation | Bilingual paper selection, review configuration, review-first result, recovery, and downloads |
+| Gradio presentation | Bilingual arXiv paper selection, minimal review configuration, Matrix-first results, recovery, and downloads |
 | Application services | Corpus/index lifecycle, requests, run persistence, progress, duplicate guards, and provenance |
 | Retrieval and synthesis | Dimension-aware retrieval, per-paper extraction, and cross-paper synthesis boundaries |
 | Output | Matrix assembly, JSON validation/persistence, Markdown, review draft, citation text, and BibTeX |

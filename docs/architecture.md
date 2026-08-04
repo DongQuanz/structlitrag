@@ -7,10 +7,12 @@ a deployment or an evaluation-execution architecture.
 
 ### Gradio presentation
 
-`app/gradio_app.py` is the sole default public application entry point. It assembles the
-three-pane workspace from pure state, localization, theme, paper, configuration, and result
-projections. Presentation callbacks may emit explicit Search, Generate, Retry, Reset, and
-navigation intents, but they do not:
+`app/gradio_app.py` is the small compatibility launcher for `app/ui/app.py`, the sole
+default public application composition. The presentation package assembles a three-step
+workspace from compact JSON-safe state, bilingual copy, appearance variables, paper discovery
+contracts, review authority, generation runtime, and safe public result projections.
+Presentation callbacks may emit explicit Search, Generate, Reset, export, and navigation
+intents, but they do not:
 
 - parse command-line stdout;
 - construct an Anthropic SDK client directly;
@@ -27,6 +29,24 @@ Portable Gradio state contains only versioned JSON-safe locale, appearance, pane
 search-summary, basket, configuration, and result-reference data. Runtime search and result
 objects remain in process-local identity registries. The former Streamlit presentation adapter,
 its tests, and its runtime dependency have been retired; no fallback public workspace remains.
+
+### Public application contracts
+
+The public presentation depends on four UI-neutral application modules:
+
+- `app/paper_discovery.py` executes explicit metadata search and resolves the ordered
+  multi-query basket from process-local retained search authority.
+- `app/review_authority.py` validates the exact selected papers, main topic, and canonical
+  dimensions and derives one deterministic generation authority.
+- `app/review_runtime.py` owns exactly-once generation intent handling and process-local
+  result authority.
+- `app/public_matrix.py` and `app/public_workspace_result.py` project the accepted canonical
+  workspace into a user-facing Literature Matrix, Related Work draft, references, and six
+  deterministic exports without copying internal run, chunk, model, or retrieval fields.
+
+The Gradio layer calls these modules rather than reconstructing backend objects inside widget
+callbacks. The generation service remains the only boundary that may download or parse PDFs,
+build or reuse an index, retrieve evidence, or call the configured model provider.
 
 ### Application services
 

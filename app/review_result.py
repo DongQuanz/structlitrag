@@ -72,6 +72,7 @@ class PublicReviewResultError(ValueError):
 class PublicReviewResult:
     """Source-neutral visible result and deterministic in-memory downloads."""
 
+    sections: tuple[tuple[str, str], ...]
     review_markdown: str
     review_display_markdown: str
     review_markdown_bytes: bytes
@@ -404,6 +405,7 @@ def build_public_review_result(result: GenerateReviewResult) -> PublicReviewResu
         )
     )
     return PublicReviewResult(
+        sections=sections,
         review_markdown=validated.literature_review,
         review_display_markdown=_build_public_review_markdown(validated, citation_records),
         review_markdown_bytes=review_bytes,

@@ -16,36 +16,33 @@ credentials remain in the process environment only and never enter application s
 
 ## Complete a literature review
 
-The visible journey is the same for both source modes:
+The public application has one arXiv-focused journey:
 
-1. In **Papers**, choose **Fixed corpus** or **arXiv** under **Paper source**.
-2. For arXiv, enter a discovery topic and choose **Search arXiv** explicitly. Editing the query,
-   switching locale/appearance, or navigating does not search automatically. Repeated searches
-   can contribute exact versioned papers to one arXiv basket.
-3. Select at least two papers for the selected-paper basket. Fixed and arXiv authority cannot be
-   mixed; switching a non-empty basket requires deliberate confirmation.
-4. In **Review configuration**, enter the main review topic or question independently of the
+1. In **Papers**, enter a discovery topic and choose **Search** explicitly. Editing the
+   query, changing language/appearance, or navigating does not search automatically.
+2. Select papers from the current results and add them to the basket. Repeated searches can
+   contribute papers from different topics without clearing existing selections. Choose
+   between two and ten exact versioned papers.
+3. In **Configure**, enter the main review topic or research question independently of the
    discovery topics.
-5. Under **Review dimensions**, keep all five defaults or choose a non-empty subset of
-   `Problem`, `Method`, `Dataset`, `Results`, and `Limitations`.
-6. Continue to **Review and exports** and choose **Generate literature review** once.
-7. Read the **Literature review** first, followed by the exact selected paper titles and
-   formatted references.
-8. If any selected dimension is degraded, partial, or failed, review the single concise quality
-   notice. Every result is a generated draft requiring human verification; it is not a
-   systematic review or publication-ready manuscript.
-9. Use **Download review Markdown**, **Download BibTeX**, and **Download LaTeX**.
-10. Choose **Start another review** for a fresh guided journey.
+4. Select a non-empty subset of `Problem`, `Method`, `Dataset`, `Results`, and
+   `Limitations`, then choose **Generate review** once.
+5. In **Results**, inspect the **Literature Matrix** first. Each row represents a selected
+   paper and each visible column represents a selected research dimension.
+6. Use **Related Work** for the grounded narrative draft and **References** for formatted
+   citations.
+7. Export the Literature Matrix as CSV, Markdown, or LaTeX; export the Related Work draft
+   as Markdown or LaTeX; export references as BibTeX.
+8. Choose **Start new review** for a fresh guided journey.
 
-English and Vietnamese application copy can be switched at any point. Source metadata and review
-content are not translated. System, light, and dark appearance changes preserve the exact basket,
-configuration, result, and download authority without operational work.
+English and Vietnamese application copy can be switched from the top bar. Source metadata
+and generated review content are not translated. System, light, and dark appearance changes
+preserve the exact basket, configuration, result, and download authority without operational
+work.
 
-The fixed catalog loads automatically from validated local corpus metadata. This is a local,
-read-only catalog operation: it does not derive or persist a selected subcorpus and does not
-inspect or build an index. arXiv search is metadata-only and occurs only after the explicit
-Search action. Generate is the sole action that enters source preparation, compatible-index,
-analysis, and review-generation services.
+The public interface does not expose fixed-corpus selection, model choice, chunk size,
+overlap, top-K, embedding configuration, provider diagnostics, or benchmark controls. The
+fixed/local corpus path remains available to internal services and deterministic evaluation.
 
 ## Deterministic arXiv discovery policy
 
@@ -73,47 +70,43 @@ binds attempted query identities, fallback use, pool attempt/failure counts, ord
 metadata, and rank contributions. Schema-version-1 request/result records migrate deterministically
 to the current authority; their obsolete identities are never reused as current identities.
 
-## Read the review-first result
+## Read the Matrix-first result
 
-The generated review draft is the primary result. It appears before the selected-paper list,
-formatted references, downloads, and start-over action. Selected titles and references are
-bound to the validated generation result rather than to widget values that may later change.
+The Literature Matrix is the default result view because structured paper comparison is the
+primary product output. Rows follow the selected-paper basket order. Columns follow the
+selected canonical dimensions. A cell contains a safe grounded per-paper summary or an
+explicit unavailable message; it never exposes run IDs, chunk IDs, grounding keys, model
+names, retrieval references, corpus/index identities, or provider payloads.
 
-Fully successful results have no quality warning. If one or more selected dimensions are
-degraded, partial, or failed, the application shows exactly one summary warning and does not
-expose raw warnings, errors, provider diagnostics, or internal identities. The separate
+The **Related Work** view contains the deterministic evidence-derived draft organized by the
+selected dimensions. **References** contains the exact selected papers and their formatted
+citations. Fully successful results have no quality warning. If one or more dimensions are
+degraded, partial, or failed, the application shows one concise warning. The separate
 human-verification disclaimer is always visible.
-
-The public result does not provide evidence chunks, retrieval snapshots, matrix controls,
-provider payloads, run/corpus/index identifiers, canonical JSON, workspace Markdown, or
-citation-registry text. Those structured backend records remain internal and testable outside
-the public UI.
 
 ## Deterministic downloads
 
-**Download review Markdown** provides `structlitrag-literature-review.md` as `text/markdown`.
-Its bytes are the accepted deterministic literature-review rendering of the validated canonical
-workspace.
+The result toolbar exposes six in-memory derived artifacts from the same validated canonical
+workspace:
 
-**Download BibTeX** provides `structlitrag-references.bib` as `application/x-bibtex`. It uses the
-accepted deterministic citation renderer and truthful `@misc` entries. Missing optional
-metadata is omitted; the application does not infer DOI, venue, journal, conference, pages, or
-publication status.
+- `structlitrag-literature-matrix.csv` (`text/csv`)
+- `structlitrag-literature-matrix.md` (`text/markdown`)
+- `structlitrag-literature-matrix.tex` (`application/x-tex`)
+- `structlitrag-related-work.md` (`text/markdown`)
+- `structlitrag-related-work.tex` (`application/x-tex`)
+- `structlitrag-references.bib` (`application/x-bibtex`)
 
-**Download LaTeX** provides `structlitrag-literature-review.tex` as `application/x-tex` with
-bounded deterministic escaping and no inferred metadata.
-
-All three downloads are in-memory derived views of the same validated canonical workspace. They are
-available by default with every displayed result, remain byte-identical across passive reruns,
-and require no temporary export file. Canonical JSON remains the internal source of truth and is
-not publicly downloadable.
+The public Matrix renderers expose only paper metadata and selected-dimension summaries. The
+Related Work and BibTeX renderers reuse the accepted citation projection. All artifacts are
+deterministic derived views; canonical JSON remains the internal source of truth and is not
+publicly downloadable.
 
 ## Start another review and recovery
 
-**Start another review** clears the guided portable record, source/topic/paper/dimension values,
-retained result, and retained arXiv search authority. The fresh journey starts with **Fixed
-corpus**, an empty topic, no selected papers, and all five canonical dimensions selected. Locale
-and appearance are preserved.
+**Start new review** clears the guided portable record, discovery queries, selected-paper
+basket, review topic/dimensions, retained result, and retained arXiv search authority. The fresh
+journey starts with an empty query and basket and all five canonical dimensions selected.
+Locale and appearance are preserved.
 
 Reset performs no search, download, parsing, corpus preparation, indexing, embedding, retrieval,
 analysis, or provider work. The following fresh rerun may repeat the permitted local read-only
