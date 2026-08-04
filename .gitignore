@@ -23,3 +23,6 @@ data/synthesis/*.json
 
 data/chunks/*
 !data/chunks/.gitkeep
+
+# Private benchmark corpora and indexes
+data/evaluation/

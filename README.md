@@ -116,6 +116,11 @@ The fixed/local workflow uses these default inputs:
 Generated corpora, PDFs, chunks, indexes, caches, and synthesis output are local runtime
 data and must not be committed.
 
+The frozen review benchmark has a separate local-only exact-five preparation gate. Its portable
+readiness receipt is tracked at
+`artifacts/evaluation/benchmark-v2-corpus-readiness.json`; recreate or validate the private
+artifacts with `python scripts/prepare_benchmark_corpus.py --help`.
+
 ## Application workflow
 
 The public application has three steps:

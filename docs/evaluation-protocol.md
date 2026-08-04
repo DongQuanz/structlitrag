@@ -216,10 +216,14 @@ under a changed subset.
 
 The corpus follows Mode C local-only handling. Exact source metadata and hashes may be tracked,
 but PDF, extracted text, chunks, and index redistribution remains prohibited while per-paper
-licenses are unknown. The current ten-paper runtime cache is only audit evidence and lacks the
-required corpus manifest. The frozen authority therefore is not execution-ready. A later
-authorized runner must validate a private exact-five-paper corpus/index manifest before creating
-an evaluation manifest or invoking any model.
+licenses are unknown. The frozen authority records the historical freeze-time state as not execution-ready. A later
+Evaluation Task 1 prepared the private exact-five corpus/index and emitted the portable readiness
+receipt `artifacts/evaluation/benchmark-v2-corpus-readiness.json`. Validation requires the exact
+five versioned PDF hashes, exact ordered paper set, accepted per-paper chunk counts, aligned
+chunk/index metadata, a 179-vector 384-dimensional `IndexFlatIP`, reloadable corpus/index
+manifests, and unchanged Mode C local-only rights. Private PDFs, chunks, and index artifacts stay
+under ignored `data/evaluation/benchmark-v2/` and are never retained in Git. The receipt is a
+pre-execution gate only; it does not authorize benchmark or paid provider execution.
 
 `BenchmarkSuiteV2` validates the cases and question artifact together. It uses the accepted
 canonical JSON and SHA-256 rules and fails closed on schema, hash, source authority, paper-set,

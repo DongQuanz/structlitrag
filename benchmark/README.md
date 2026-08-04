@@ -71,11 +71,43 @@ The fixed authority is a Mode C local-only metadata-and-hash record. Per-paper l
 unknown. PDF, extracted text, chunks, and indexes must not be redistributed. Their local hashes
 bind the audit without adding their content to Git.
 
-The current runtime artifacts contain ten papers and do not include
-`data/corpus_manifest.json`. Consequently, the frozen five-paper authority deliberately records
-`execution_ready: false`. Before any benchmark run, a later authorized runner task must prepare
-and validate a private exact-five-paper corpus and index manifest matching the frozen ordered
-paper IDs and content hashes. T01 does not perform that preparation.
+The frozen authority remains immutable and records the state at freeze time as
+`execution_ready: false`. Evaluation Task 1 subsequently prepared and validated the private
+exact-five corpus/index without changing that historical authority. The tracked, content-free
+readiness receipt is:
+
+```text
+artifacts/evaluation/benchmark-v2-corpus-readiness.json
+```
+
+It binds the exact paper order, five PDF hashes, 179 accepted chunks, the 384-dimensional
+`IndexFlatIP` artifact, aligned metadata, generated corpus/index manifests, and the local-only
+rights posture. The private PDFs, extracted chunks, and index remain under
+`data/evaluation/benchmark-v2/` and are excluded from Git.
+
+Recreate the private layout from an owner-provided runtime directory:
+
+```bash
+python scripts/prepare_benchmark_corpus.py \
+  --source-root /path/to/authorized/structlitrag-runtime
+```
+
+Or from an owner-provided repository archive:
+
+```bash
+python scripts/prepare_benchmark_corpus.py \
+  --source-zip /path/to/authorized-structlitrag.zip
+```
+
+Validate an already prepared private root without copying or rebuilding it:
+
+```bash
+python scripts/prepare_benchmark_corpus.py --validate-only
+```
+
+This task performs no network, embedding, retrieval, provider, or model operation. The fixed
+index is validated against its exact hashes and accepted binary structure; benchmark execution
+and paid calls remain separately blocked until owner authorization.
 
 The replay authority is an offline metadata snapshot. It has the same paper-set ID and paper
 order as the fixed authority, requires no network request, and explicitly marks dynamic search
