@@ -173,7 +173,8 @@ class SelectedConfiguration:
             "materialization_id": self.configuration.materialization_id,
             "configuration": self.configuration.to_dict(),
             "retrieval_metrics": {
-                key: round(value, 8) for key, value in sorted(self.retrieval_metrics.items())
+                key: format(Decimal(str(value)), ".8f")
+                for key, value in sorted(self.retrieval_metrics.items())
             },
         }
 

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from src.application.models import canonical_json
 from src.evaluation.end_to_end_ablation import (
     EndToEndAblationPlan,
     _select_configurations,
@@ -60,6 +61,12 @@ def test_selection_is_baseline_best_and_deliberately_weak() -> None:
     assert selected[0].configuration.key == "baseline"
     assert selected[1].configuration.key == retrieval_plan.configurations[-1].key
     assert selected[2].configuration.key == retrieval_plan.configurations[1].key
+
+    serialized = selected[0].to_dict()
+    assert serialized["retrieval_metrics"] == {
+        name: "0.50000000" for name in sorted(plan.selection_metric_order)
+    }
+    canonical_json({"selected_configurations": [item.to_dict() for item in selected]})
 
 
 def test_recovery_archives_only_zero_completed_runs(tmp_path: Path) -> None:
