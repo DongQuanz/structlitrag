@@ -44,22 +44,21 @@ PY
 
 ## 2. Restore or validate Evaluation Task 1
 
-The distributable ZIP does not contain the private PDFs, chunks, or FAISS index. Restore them
-from the authorized runtime used for Task 1:
+The distributable ZIP does not contain the private PDFs, chunks, or FAISS index. Rebuild from
+the local application's PDF cache when it contains all five exact versions:
 
 ```bash
-python scripts/prepare_benchmark_corpus.py \
-  --source-root /absolute/path/to/authorized/structlitrag-runtime
+python scripts/prepare_benchmark_corpus.py --from-app-cache
 ```
 
-Or from an authorized archive:
+After deleting the cache, reacquire the exact versioned PDFs from arXiv and rebuild locally:
 
 ```bash
-python scripts/prepare_benchmark_corpus.py \
-  --source-zip /absolute/path/to/authorized-runtime.zip
+python scripts/prepare_benchmark_corpus.py --download-arxiv
 ```
 
-Then validate without copying or rebuilding:
+The owner-provided `--source-root` and `--source-zip` import modes remain supported. Then validate
+without copying or rebuilding:
 
 ```bash
 python scripts/prepare_benchmark_corpus.py --validate-only

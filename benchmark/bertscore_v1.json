@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "metric_version": "structlitrag-bertscore-v1",
+  "package": "bert-score",
+  "package_version": "0.3.13",
+  "model_type": "roberta-large",
+  "num_layers": 17,
+  "language": "en",
+  "idf": false,
+  "rescale_with_baseline": true,
+  "batch_size": 4,
+  "nthreads": 4,
+  "use_fast_tokenizer": true,
+  "candidate_normalization": "dimension-section-citations-stripped-v1"
+}

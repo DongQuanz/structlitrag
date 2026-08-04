@@ -118,8 +118,11 @@ data and must not be committed.
 
 The frozen review benchmark has a separate local-only exact-five preparation gate. Its portable
 readiness receipt is tracked at
-`artifacts/evaluation/benchmark-v2-corpus-readiness.json`; recreate or validate the private
-artifacts with `python scripts/prepare_benchmark_corpus.py --help`.
+`artifacts/evaluation/benchmark-v2-corpus-readiness.json`. Rebuild from the application's PDF
+cache with `python scripts/prepare_benchmark_corpus.py --from-app-cache`, or reacquire the exact
+versions with `python scripts/prepare_benchmark_corpus.py --download-arxiv`. The frozen baseline
+and BERTScore procedures are documented in
+[Evaluation Tasks 1–3](docs/evaluation-pipeline.md).
 
 ## Application workflow
 
@@ -303,6 +306,8 @@ content restrictions, and scanner behavior.
   boundaries.
 - [Artifact and security policy](docs/artifact-policy.md) — tracked-artifact allowlists
   and privacy rules.
+- [Evaluation Tasks 1–3](docs/evaluation-pipeline.md) — rebuild the exact-five corpus,
+  execute the frozen baseline, and compute the pinned BERTScore evaluation.
 
 ## Ingestion utilities
 

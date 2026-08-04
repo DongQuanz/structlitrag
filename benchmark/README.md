@@ -85,21 +85,23 @@ It binds the exact paper order, five PDF hashes, 179 accepted chunks, the 384-di
 rights posture. The private PDFs, extracted chunks, and index remain under
 `data/evaluation/benchmark-v2/` and are excluded from Git.
 
-Recreate the private layout from an owner-provided runtime directory:
+Recreate the private layout from PDFs already downloaded by the local web application:
 
 ```bash
-python scripts/prepare_benchmark_corpus.py \
-  --source-root /path/to/authorized/structlitrag-runtime
+python scripts/prepare_benchmark_corpus.py --from-app-cache
 ```
 
-Or from an owner-provided repository archive:
+If that cache was deleted or does not contain all five exact versions, reacquire the versioned
+PDFs from arXiv and rebuild through the accepted parser, chunker, embedding, and index pipeline:
 
 ```bash
-python scripts/prepare_benchmark_corpus.py \
-  --source-zip /path/to/authorized-structlitrag.zip
+python scripts/prepare_benchmark_corpus.py --download-arxiv
 ```
 
-Validate an already prepared private root without copying or rebuilding it:
+The older owner-provided runtime and ZIP import modes remain available through `--source-root`
+and `--source-zip`. Every mode must reproduce the immutable tracked readiness receipt; the
+preparation command validates that receipt and never overwrites it. Validate an already prepared
+private root without copying or rebuilding it:
 
 ```bash
 python scripts/prepare_benchmark_corpus.py --validate-only
@@ -122,6 +124,17 @@ python scripts/run_baseline_benchmark.py execute \
 
 The complete procedure, expected counts, resume semantics, and artifact layout are documented in
 `docs/evaluation-baseline.md`.
+
+Evaluation Task 3 consumes only a complete twenty-item baseline and computes the pinned secondary
+BERTScore metric:
+
+```bash
+python scripts/run_bertscore.py preflight
+python scripts/run_bertscore.py execute --authorize-model-download
+python scripts/run_bertscore.py status
+```
+
+The complete Tasks 1–3 procedure is documented in `docs/evaluation-pipeline.md`.
 
 The replay authority is an offline metadata snapshot. It has the same paper-set ID and paper
 order as the fixed authority, requires no network request, and explicitly marks dynamic search
