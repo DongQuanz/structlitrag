@@ -220,7 +220,7 @@ def build_app(
     with gr.Blocks(
         analytics_enabled=False,
         title="StructLitRAG",
-        fill_height=True,
+        fill_height=False,
         fill_width=True,
     ) as demo:
         state = gr.State(value=initial)

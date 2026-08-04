@@ -31,6 +31,10 @@ def test_public_style_is_full_screen_responsive_and_uses_pill_actions() -> None:
     assert "linear-gradient" in folded
     assert "max-width: none" in folded
     assert "min-height: 100dvh" in folded
+    assert "overflow-y: auto" in folded
+    assert "\n  height: 100dvh !important;" not in BASE_CSS
+    assert ".slr-workspace" in folded
+    assert "overflow: visible !important" in folded
     assert "auto-fit" in folded
     assert "border-radius: 999px" in folded
     assert ":focus-visible" in folded

@@ -29,14 +29,20 @@ body,
 #root {
   width: 100%;
   min-width: 0;
-  height: 100%;
   min-height: 100%;
   margin: 0;
 }
 
-html,
+html {
+  overflow-x: hidden;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+}
+
 body {
-  overflow: hidden;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 body,
@@ -64,11 +70,11 @@ body,
   gap: 10px !important;
   width: 100% !important;
   max-width: none !important;
-  height: 100dvh !important;
   min-height: 100dvh !important;
+  height: auto !important;
   margin: 0 !important;
-  padding: 0 14px 14px !important;
-  overflow: hidden !important;
+  padding: 0 14px 18px !important;
+  overflow: visible !important;
 }
 
 .gradio-container .block,
@@ -105,8 +111,12 @@ body,
   gap: 16px !important;
   padding: 0 8px !important;
   margin: 0 !important;
+  position: sticky !important;
+  top: 0;
+  z-index: 20;
   border: 0 !important;
-  background: transparent !important;
+  background: color-mix(in srgb, var(--slr-page) 88%, transparent) !important;
+  backdrop-filter: blur(16px);
   box-shadow: none !important;
 }
 
@@ -255,24 +265,24 @@ body,
 }
 
 .slr-workspace {
-  flex: 1 1 auto !important;
+  flex: 1 0 auto !important;
   width: 100%;
   min-width: 0;
-  min-height: 0 !important;
+  min-height: calc(100dvh - 92px) !important;
+  height: auto !important;
   margin: 0 !important;
   padding: 0 !important;
   border: 1px solid var(--slr-border) !important;
   border-radius: var(--slr-radius-workspace) !important;
   background: var(--slr-surface) !important;
   box-shadow: var(--slr-shadow) !important;
-  overflow: auto !important;
-  scrollbar-gutter: stable;
+  overflow: visible !important;
 }
 
 .slr-pane {
   width: 100%;
   min-width: 0;
-  min-height: 100%;
+  min-height: calc(100dvh - 92px);
   padding: clamp(20px, 3vw, 46px) !important;
   border: 0 !important;
   background: transparent !important;
