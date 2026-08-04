@@ -101,14 +101,16 @@ body,
   box-shadow: none !important;
 }
 
-/* Keep only the actual switch track and actual button visible. Gradio's
-   component root must not create a second square canvas around either. */
+/* Keep only the actual rounded switch track and actual button visible.
+   Every Gradio ancestor is flattened; the single visible outline belongs to
+   .slr-switch .wrap so no square/blur canvas can surround the pill. */
 .slr-switch,
 .slr-switch.block,
 .slr-switch > div,
 .slr-switch .block,
 .slr-switch .form,
 .slr-switch .panel,
+.slr-switch fieldset,
 .slr-primary-button,
 .slr-primary-button > div,
 .slr-primary-button .block,
@@ -231,11 +233,22 @@ body,
 
 .slr-switch > div,
 .slr-switch fieldset,
-.slr-switch .wrap,
-.slr-switch .form {
+.slr-switch .form,
+.slr-switch .block,
+.slr-switch .panel {
   width: auto !important;
   min-width: 0 !important;
   margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  outline: 0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  filter: none !important;
+  backdrop-filter: none !important;
+  overflow: visible !important;
 }
 
 .slr-switch fieldset {
@@ -261,11 +274,14 @@ body,
   min-width: 0 !important;
   margin: 0 !important;
   padding: 3px !important;
-  border: 1px solid color-mix(in srgb, var(--slr-border-strong) 72%, transparent) !important;
+  border: 1.5px solid color-mix(in srgb, var(--slr-border-strong) 88%, var(--slr-brand) 12%) !important;
   border-radius: 999px !important;
-  background: color-mix(in srgb, var(--slr-control-track) 88%, transparent) !important;
-  background-color: color-mix(in srgb, var(--slr-control-track) 88%, transparent) !important;
-  box-shadow: 0 7px 18px rgba(31, 44, 70, 0.09) !important;
+  outline: 0 !important;
+  background: color-mix(in srgb, var(--slr-control-track) 82%, transparent) !important;
+  background-color: color-mix(in srgb, var(--slr-control-track) 82%, transparent) !important;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--slr-surface-solid) 55%, transparent),
+    0 5px 14px rgba(31, 44, 70, 0.08) !important;
   backdrop-filter: none !important;
 }
 
@@ -1145,19 +1161,3 @@ def appearance_style(appearance: str) -> str:
 
 
 __all__ = ["BASE_CSS", "appearance_style"]
-
-# Final Gradio-runtime correction: preserve one visible outline around each
-# language/appearance slider after all canvas-flattening rules have run.
-BASE_CSS += r"""
-.slr-topbar-controls .slr-switch .wrap,
-#structlitrag-locale .wrap,
-#structlitrag-appearance .wrap {
-  border: 1px solid color-mix(in srgb, var(--slr-border-strong) 88%, transparent) !important;
-  outline: 1px solid color-mix(in srgb, #4f8ef7 20%, transparent) !important;
-  outline-offset: 0 !important;
-  background: color-mix(in srgb, var(--slr-control-track) 94%, transparent) !important;
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--slr-surface-solid) 72%, transparent),
-    0 7px 18px rgba(31, 44, 70, 0.09) !important;
-}
-"""

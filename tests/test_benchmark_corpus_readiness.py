@@ -99,3 +99,60 @@ def test_artifact_readers_use_explicit_root_and_unique_zip_suffix(tmp_path: Path
     with zipfile.ZipFile(archive, "w") as bundle:
         bundle.writestr("repo/data/chunks/chunks.json", b"[]")
     assert ZipArtifactReader(archive).read("data/chunks/chunks.json") == b"[]"
+
+
+def test_local_rebuild_accepts_only_index_byte_drift() -> None:
+    from src.evaluation.corpus_readiness import compare_benchmark_readiness_authority
+
+    tracked = json.loads(
+        (ROOT / "artifacts" / "evaluation" / "benchmark-v2-corpus-readiness.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    local = json.loads(json.dumps(tracked))
+    local["index"]["index_sha256"] = "1" * 64
+    local["index"]["index_id"] = "2" * 64
+    local["index"]["generation"] = "2" * 16 + "-benchmark-v2"
+    local["index"]["manifest_sha256"] = "3" * 64
+    # Recompute the dependent readiness identity through the private helper's
+    # public validator contract by reproducing the canonical identity shape.
+    from src.evaluation.corpus_readiness import _receipt_identity
+
+    local["readiness_id"] = _receipt_identity(local)
+
+    result = compare_benchmark_readiness_authority(
+        suite=_suite(), prepared=local, tracked=tracked
+    )
+
+    assert result["frozen_corpus_match"] is True
+    assert result["local_index_valid"] is True
+    assert result["exact_receipt_match"] is False
+    assert result["index_binary_match"] is False
+    assert set(result["allowed_index_drift"]) == {
+        "index.generation",
+        "index.index_id",
+        "index.index_sha256",
+        "index.manifest_sha256",
+        "readiness_id",
+    }
+
+
+def test_local_rebuild_rejects_chunk_content_drift() -> None:
+    from src.evaluation.corpus_readiness import (
+        _receipt_identity,
+        compare_benchmark_readiness_authority,
+    )
+
+    tracked = json.loads(
+        (ROOT / "artifacts" / "evaluation" / "benchmark-v2-corpus-readiness.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    local = json.loads(json.dumps(tracked))
+    local["corpus"]["raw_chunks_sha256"] = "4" * 64
+    local["readiness_id"] = _receipt_identity(local)
+
+    with pytest.raises(BenchmarkCorpusPreparationError, match="raw_chunks_sha256"):
+        compare_benchmark_readiness_authority(
+            suite=_suite(), prepared=local, tracked=tracked
+        )

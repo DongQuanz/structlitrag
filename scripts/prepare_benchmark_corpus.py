@@ -23,6 +23,7 @@ from src.evaluation.corpus_readiness import (  # noqa: E402
     DirectoryArtifactReader,
     PreparedBenchmarkCorpus,
     ZipArtifactReader,
+    compare_benchmark_readiness_authority,
     prepare_benchmark_corpus,
     validate_benchmark_readiness_receipt,
     validate_prepared_benchmark_corpus,
@@ -77,7 +78,7 @@ def _require_tracked_receipt(
     suite: BenchmarkSuiteV2,
     prepared: PreparedBenchmarkCorpus,
     path: Path,
-) -> None:
+) -> dict[str, object]:
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -89,10 +90,17 @@ def _require_tracked_receipt(
             "tracked benchmark readiness receipt must contain an object"
         )
     expected = validate_benchmark_readiness_receipt(suite=suite, value=raw)
-    if prepared.receipt != expected:
-        raise BenchmarkCorpusPreparationError(
-            "prepared corpus/index does not reproduce the tracked Task 1 readiness authority"
-        )
+    comparison = compare_benchmark_readiness_authority(
+        suite=suite,
+        prepared=prepared.receipt,
+        tracked=expected,
+    )
+    comparison_path = prepared.private_root / "authority-comparison.json"
+    comparison_path.write_text(
+        json.dumps(comparison, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    return dict(comparison)
 
 
 def main() -> int:
@@ -144,7 +152,9 @@ def main() -> int:
                 receipt_path=None,
                 created_at=args.created_at,
             )
-        _require_tracked_receipt(suite=suite, prepared=prepared, path=args.receipt)
+        comparison = _require_tracked_receipt(
+            suite=suite, prepared=prepared, path=args.receipt
+        )
     except (BenchmarkCorpusAcquisitionError, BenchmarkCorpusPreparationError) as exc:
         print(f"Benchmark corpus preparation failed: {exc}", file=sys.stderr)
         return 2
@@ -158,6 +168,7 @@ def main() -> int:
         "chunk_count": prepared.index_manifest.chunk_count,
         "execution_ready": prepared.receipt["validation"]["execution_ready"],
         "private_root": str(prepared.private_root),
+        "tracked_authority": comparison,
     }
     print(json.dumps(summary, indent=2, sort_keys=True))
     return 0

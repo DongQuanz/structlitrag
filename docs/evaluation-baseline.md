@@ -71,8 +71,13 @@ paper_count: 5
 chunk_count: 179
 execution_ready: true
 corpus_id: ba0d4f4055b89ce007d9961937934d8a99469c193d14ef707ad26e8cc54afc9e
-index_id: fc2f8d558af7284113cf56aad1edb1252ed92146c00679aac8bf16b4c3fb226b
+tracked_authority.frozen_corpus_match: true
+tracked_authority.local_index_valid: true
 ```
+
+The local `index_id` can differ from the historical receipt because that receipt recorded the
+embedding revision as `UNPINNED`. The command accepts only index-byte-derived drift and retains the
+local index identity in every Task 2 manifest.
 
 ## 3. Freeze a conservative pricing policy
 
