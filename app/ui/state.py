@@ -8,9 +8,9 @@ from typing import Any
 
 from src.dimensions import CANONICAL_DIMENSIONS
 
-UI_STATE_SCHEMA_VERSION = 1
+UI_STATE_SCHEMA_VERSION = 2
 LOCALES = ("en", "vi")
-APPEARANCE_MODES = ("system", "light", "dark")
+APPEARANCE_MODES = ("light", "dark")
 STEP_IDS = ("papers", "configuration", "results")
 RESULT_VIEW_IDS = ("matrix", "related_work", "references")
 EXPORT_KINDS = (
@@ -29,7 +29,7 @@ def new_ui_state() -> dict[str, Any]:
     return {
         "schema_version": UI_STATE_SCHEMA_VERSION,
         "locale": "en",
-        "appearance": "system",
+        "appearance": "light",
         "active_step": "papers",
         "search_summaries": [],
         "basket_identities": [],

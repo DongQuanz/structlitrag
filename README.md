@@ -131,7 +131,7 @@ The public application has three steps:
    Related Work draft as Markdown or LaTeX; export references as BibTeX.
 
 Language and appearance controls live in the top bar. English/Vietnamese and
-system/light/dark changes preserve the basket, configuration, and completed result. Those
+light/dark changes preserve the basket, configuration, and completed result. Those
 changes and step navigation are passive. Changing the paper basket or review configuration
 invalidates stale output and requires another explicit Generate action. Internal evidence,
 provenance, canonical JSON, retrieval diagnostics, and model configuration remain retained

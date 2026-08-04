@@ -4,39 +4,142 @@ from app.search_runtime import PaperDiscoveryRuntimeRegistry
 from app.ui.app import build_app
 
 
-def test_new_shell_has_three_steps_and_no_source_selector() -> None:
-    app = build_app(
-        paper_services=PaperDiscoveryServices(PaperDiscoveryRuntimeRegistry(), lambda _request: None),
+def _app():
+    return build_app(
+        paper_services=PaperDiscoveryServices(
+            PaperDiscoveryRuntimeRegistry(),
+            lambda _request: None,
+        ),
         review_services=ReviewGenerationServices(
             ReviewRuntimeRegistry(),
             lambda _authority, _papers, _progress: None,
         ),
     )
+
+
+def test_new_shell_has_icon_toggles_and_no_source_or_status_bar() -> None:
+    app = _app()
     inventory = app.structlitrag_inventory
     assert inventory["steps"] == ("papers", "configuration", "results")
     assert inventory["public_source"] == "arxiv"
-    assert inventory["result_views"][0] == "matrix"
-    config = app.get_config_file()
-    elem_ids = {
-        component.get("props", {}).get("elem_id")
-        for component in config["components"]
-    }
-    assert "structlitrag-paper-source" not in elem_ids
-    assert "structlitrag-locale" in elem_ids
-    assert "structlitrag-appearance" in elem_ids
-    assert "structlitrag-result-view" in elem_ids
-
-
-def test_shell_css_contains_gradient_pills_and_matrix() -> None:
-    app = build_app(
-        paper_services=PaperDiscoveryServices(PaperDiscoveryRuntimeRegistry(), lambda _request: None),
-        review_services=ReviewGenerationServices(
-            ReviewRuntimeRegistry(),
-            lambda _authority, _papers, _progress: None,
-        ),
+    assert inventory["topbar_controls"] == (
+        "locale_toggle",
+        "appearance_toggle",
     )
-    css = app.structlitrag_css
+    assert inventory["status_bar"] is False
+
+    config = app.get_config_file()
+    components = config["components"]
+    by_id = {
+        component.get("props", {}).get("elem_id"): component
+        for component in components
+    }
+    assert "structlitrag-paper-source" not in by_id
+    assert "structlitrag-stepper" not in by_id
+    assert "structlitrag-locale" in by_id
+    assert "structlitrag-appearance" in by_id
+    assert "structlitrag-result-view" in by_id
+
+    locale_choices = by_id["structlitrag-locale"]["props"]["choices"]
+    appearance_choices = by_id["structlitrag-appearance"]["props"]["choices"]
+    assert locale_choices == [("EN", "en"), ("VI", "vi")]
+    assert appearance_choices == [("☀", "light"), ("☾", "dark")]
+
+
+def test_shell_css_contains_gradient_pills_matrix_and_full_width() -> None:
+    css = _app().structlitrag_css
     assert "linear-gradient" in css
+    assert "max-width: none" in css
     assert "border-radius: var(--slr-radius-button)" in css
+    assert ".slr-toggle" in css
     assert ".slr-matrix" in css
     assert ":focus-visible" in css
+
+
+def test_generate_enters_results_before_backend_completion(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    import app.ui.app as ui_app
+    from app.review_authority import validate_review_configuration
+    from app.ui.state import (
+        add_basket_identity,
+        new_ui_state,
+        set_review_configuration,
+    )
+
+    app = _app()
+    generate = next(
+        dependency.fn
+        for dependency in app.fns.values()
+        if getattr(dependency.fn, "__name__", "") == "generate_callback"
+    )
+
+    state = new_ui_state()
+    state = add_basket_identity(
+        state,
+        paper_id="2501.00001v1",
+        source_version="v1",
+    )
+    state = add_basket_identity(
+        state,
+        paper_id="2501.00002v1",
+        source_version="v1",
+    )
+    state = set_review_configuration(
+        state,
+        topic="grounded review",
+        dimensions=("Problem",),
+    )
+    validation = validate_review_configuration(
+        basket_identities=state["basket_identities"],
+        topic="grounded review",
+        dimensions=("Problem",),
+        search_summaries=(),
+        basket_runtime_ready=True,
+    )
+    assert validation.authority is not None
+
+    fake_result = SimpleNamespace(
+        result_id="r" * 64,
+        request=SimpleNamespace(request_id="q" * 64),
+    )
+    fake_public = SimpleNamespace(
+        matrix=SimpleNamespace(
+            topic="grounded review",
+            rows=(1, 2),
+            dimensions=("Problem",),
+        ),
+        related_work=SimpleNamespace(
+            review_display_markdown="review",
+            references=("reference",),
+        ),
+        export=lambda _kind: SimpleNamespace(
+            payload=b"x",
+            filename="result.txt",
+            mime="text/plain",
+        ),
+    )
+
+    monkeypatch.setattr(ui_app, "_configuration_validation", lambda *_args: validation)
+    monkeypatch.setattr(
+        ui_app,
+        "run_review_generation",
+        lambda *_args, **_kwargs: SimpleNamespace(result=fake_result),
+    )
+    monkeypatch.setattr(
+        ui_app,
+        "build_public_workspace_result",
+        lambda *_args, **_kwargs: fake_public,
+    )
+    monkeypatch.setattr(ui_app, "_matrix_html", lambda *_args: "matrix")
+    monkeypatch.setattr(ui_app, "references_markdown", lambda *_args: "references")
+    monkeypatch.setattr(ui_app, "download_html", lambda *_args, **_kwargs: "download")
+
+    emissions = list(generate(state))
+
+    assert len(emissions) == 2
+    first, completed = emissions
+    assert first[0]["active_step"] == "results"
+    assert first[3]["visible"] is True
+    assert completed[0]["active_step"] == "results"
+    assert completed[6] == "matrix"

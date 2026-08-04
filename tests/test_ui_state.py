@@ -16,6 +16,7 @@ def test_new_ui_state_is_minimal_and_arxiv_only() -> None:
     assert "source_mode" not in state
     assert state["active_step"] == "papers"
     assert state["result_view"] == "matrix"
+    assert state["appearance"] == "light"
 
 
 def test_basket_and_configuration_invalidate_stale_result() -> None:

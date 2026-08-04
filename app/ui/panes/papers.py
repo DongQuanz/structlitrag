@@ -23,9 +23,20 @@ def _abstract(paper: PaperSummary, locale: str) -> str:
     return compact if len(compact) <= 260 else compact[:259].rstrip() + "…"
 
 
+def empty_search_html(locale: str, status: str | None = None) -> str:
+    key = {
+        "no_results": "papers.search.no_results",
+        "unavailable": "papers.search.unavailable",
+        "failed": "papers.search.failed",
+        "invalid": "papers.search.invalid",
+    }.get(status, "papers.empty")
+    css_class = "slr-error" if status in {"unavailable", "failed", "invalid"} else "slr-empty"
+    return f'<div class="{css_class}">{html.escape(text(locale, key))}</div>'
+
+
 def render_paper_cards(papers: Sequence[PaperSummary], *, locale: str) -> str:
     if not papers:
-        return f'<div class="slr-status">{html.escape(text(locale, "papers.empty"))}</div>'
+        return empty_search_html(locale)
     cards = []
     for paper in papers:
         title = html.escape(paper.title)
@@ -58,7 +69,7 @@ def paper_choices(papers: Sequence[PaperSummary]) -> tuple[tuple[str, str], ...]
 
 def render_basket(papers: Sequence[PaperSummary], *, locale: str) -> str:
     if not papers:
-        return f'<div class="slr-status">{html.escape(text(locale, "papers.minimum"))}</div>'
+        return f'<div class="slr-empty">{html.escape(text(locale, "papers.minimum"))}</div>'
     items = "".join(
         '<div class="slr-basket-item">'
         f'<span class="slr-basket-index">{index}</span>'
@@ -73,15 +84,10 @@ def basket_choices(papers: Sequence[PaperSummary]) -> tuple[tuple[str, str], ...
     return tuple((paper.title, str(index)) for index, paper in enumerate(papers))
 
 
-def search_status(locale: str, status: str | None) -> str:
-    key = status if status in {"success", "partial", "no_results", "unavailable", "failed"} else "invalid"
-    return text(locale, f"papers.status.{key}")
-
-
 __all__ = [
     "basket_choices",
+    "empty_search_html",
     "paper_choices",
     "render_basket",
     "render_paper_cards",
-    "search_status",
 ]

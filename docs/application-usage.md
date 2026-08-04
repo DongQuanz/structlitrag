@@ -36,7 +36,7 @@ The public application has one arXiv-focused journey:
 8. Choose **Start new review** for a fresh guided journey.
 
 English and Vietnamese application copy can be switched from the top bar. Source metadata
-and generated review content are not translated. System, light, and dark appearance changes
+and generated review content are not translated. Light and dark appearance changes
 preserve the exact basket, configuration, result, and download authority without operational
 work.
 

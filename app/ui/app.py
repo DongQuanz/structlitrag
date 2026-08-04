@@ -1,8 +1,9 @@
-"""Spec-aligned minimal Gradio application for StructLitRAG."""
+"""Responsive minimal Gradio application for StructLitRAG."""
 
 from __future__ import annotations
 
 import html
+import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -17,10 +18,7 @@ from app.paper_discovery import (
     resolve_latest_search_papers,
 )
 from app.public_matrix import render_public_matrix_html
-from app.public_workspace_result import (
-    PublicWorkspaceResult,
-    build_public_workspace_result,
-)
+from app.public_workspace_result import PublicWorkspaceResult, build_public_workspace_result
 from app.review_authority import validate_review_configuration
 from app.review_runtime import (
     ReviewGenerationServices,
@@ -29,25 +27,15 @@ from app.review_runtime import (
     run_review_generation,
 )
 from app.search_runtime import RuntimeAuthorityMissing
-from app.ui.components.status import status_html
-from app.ui.components.stepper import render_stepper
-from app.ui.components.topbar import (
-    appearance_choices,
-    brand_html,
-    locale_choices,
-)
+from app.ui.components.topbar import appearance_choices, brand_html, locale_choices
 from app.ui.copy import text
-from app.ui.panes.configuration import (
-    dimension_choices,
-    render_selected_summary,
-    validation_message,
-)
+from app.ui.panes.configuration import dimension_choices, render_selected_summary
 from app.ui.panes.papers import (
     basket_choices,
+    empty_search_html,
     paper_choices,
     render_basket,
     render_paper_cards,
-    search_status,
 )
 from app.ui.panes.results import (
     download_html,
@@ -75,12 +63,16 @@ from app.ui.state import (
 )
 from app.ui.styles import BASE_CSS, appearance_style
 
+logger = logging.getLogger(__name__)
+
 
 def component_inventory() -> dict[str, Any]:
     return {
         "app": "StructLitRAG",
         "steps": ("papers", "configuration", "results"),
         "public_source": "arxiv",
+        "topbar_controls": ("locale_toggle", "appearance_toggle"),
+        "status_bar": False,
         "result_views": ("matrix", "related_work", "references"),
         "exports": (
             "matrix_csv",
@@ -163,7 +155,7 @@ def _public_result(
 def _matrix_html(public: PublicWorkspaceResult, locale: str) -> str:
     return render_public_matrix_html(
         public.matrix,
-        paper_label=text(locale, "step.papers"),
+        paper_label=text(locale, "papers.selected"),
         unavailable_label=text(locale, "results.unavailable_cell"),
         dimension_labels=_dimension_labels(locale),
     )
@@ -185,13 +177,22 @@ def _result_group_visibility(view: str) -> tuple[Any, Any, Any]:
     )
 
 
-def _header_html(locale: str, title_key: str, description_key: str) -> str:
+def _header_html(locale: str, key: str) -> str:
     return (
         '<div class="slr-pane-header">'
-        f"<h2>{html.escape(text(locale, title_key))}</h2>"
-        f"<p>{html.escape(text(locale, description_key))}</p>"
+        f"<h2>{html.escape(text(locale, key))}</h2>"
         "</div>"
     )
+
+
+def _search_html(locale: str, status: str, papers: Sequence[Any]) -> str:
+    if papers:
+        return render_paper_cards(papers, locale=locale)
+    return empty_search_html(locale, status)
+
+
+def _error_html(locale: str) -> str:
+    return f'<div class="slr-error">{html.escape(text(locale, "results.failed"))}</div>'
 
 
 def build_app(
@@ -200,7 +201,7 @@ def build_app(
     paper_services: PaperDiscoveryServices | None = None,
     review_services: ReviewGenerationServices | None = None,
 ) -> gr.Blocks:
-    """Construct the new public UI without triggering operational work."""
+    """Construct the public UI without triggering operational work."""
 
     papers_service = paper_services or default_paper_discovery_services()
     generation_service = review_services or default_review_generation_services()
@@ -225,31 +226,26 @@ def build_app(
                 elem_classes=["slr-brand-wrap"],
             )
             with gr.Row(elem_classes=["slr-topbar-controls"]):
-                locale = gr.Dropdown(
+                locale = gr.Radio(
                     choices=locale_choices(),
                     value=locale_value,
-                    label=text(locale_value, "topbar.language"),
+                    label="",
+                    show_label=False,
+                    container=False,
                     interactive=True,
-                    filterable=False,
                     elem_id="structlitrag-locale",
+                    elem_classes=["slr-toggle", "slr-language-toggle"],
                 )
-                appearance = gr.Dropdown(
-                    choices=appearance_choices(locale_value),
+                appearance = gr.Radio(
+                    choices=appearance_choices(),
                     value=initial["appearance"],
-                    label=text(locale_value, "topbar.appearance"),
+                    label="",
+                    show_label=False,
+                    container=False,
                     interactive=True,
-                    filterable=False,
                     elem_id="structlitrag-appearance",
+                    elem_classes=["slr-toggle", "slr-theme-toggle"],
                 )
-
-        stepper = gr.HTML(
-            value=render_stepper(
-                active_step=initial["active_step"],
-                locale=locale_value,
-            ),
-            apply_default_css=False,
-            elem_id="structlitrag-stepper",
-        )
 
         with gr.Group(elem_classes=["slr-workspace"]):
             with gr.Group(
@@ -257,20 +253,14 @@ def build_app(
                 elem_classes=["slr-pane"],
             ) as papers_group:
                 papers_header = gr.HTML(
-                    _header_html(
-                        locale_value,
-                        "papers.title",
-                        "papers.description",
-                    ),
+                    _header_html(locale_value, "papers.title"),
                     apply_default_css=False,
                 )
                 with gr.Row(elem_classes=["slr-search-row"]):
                     query = gr.Textbox(
                         label="",
-                        placeholder=text(
-                            locale_value,
-                            "papers.query.placeholder",
-                        ),
+                        show_label=False,
+                        placeholder=text(locale_value, "papers.query.placeholder"),
                         elem_id="structlitrag-search-query",
                     )
                     search = gr.Button(
@@ -278,27 +268,27 @@ def build_app(
                         elem_classes=["slr-primary-button"],
                         elem_id="structlitrag-search",
                     )
-                paper_status = gr.HTML(
-                    status_html(text(locale_value, "papers.empty")),
-                    apply_default_css=False,
-                )
-                results_heading = gr.Markdown(
-                    f"### {text(locale_value, 'papers.results')}"
-                )
-                search_cards = gr.HTML(
-                    render_paper_cards((), locale=locale_value),
-                    apply_default_css=False,
-                )
-                search_selection = gr.CheckboxGroup(
-                    choices=(),
-                    label="",
-                    value=[],
-                    elem_id="structlitrag-search-selection",
-                )
-                add_selected = gr.Button(
-                    text(locale_value, "papers.add"),
-                    elem_classes=["slr-secondary-button"],
-                )
+
+                with gr.Group(
+                    visible=False,
+                    elem_classes=["slr-search-results"],
+                ) as search_result_group:
+                    results_heading = gr.Markdown(
+                        f"### {text(locale_value, 'papers.results')}"
+                    )
+                    search_cards = gr.HTML("", apply_default_css=False)
+                    search_selection = gr.CheckboxGroup(
+                        choices=(),
+                        label="",
+                        show_label=False,
+                        value=[],
+                        elem_id="structlitrag-search-selection",
+                    )
+                    add_selected = gr.Button(
+                        text(locale_value, "papers.add"),
+                        elem_classes=["slr-secondary-button"],
+                    )
+
                 basket_heading = gr.Markdown(
                     f"### {text(locale_value, 'papers.selected')} · 0/10"
                 )
@@ -310,6 +300,7 @@ def build_app(
                     choices=(),
                     value=None,
                     label="",
+                    show_label=False,
                     elem_id="structlitrag-basket-selection",
                 )
                 with gr.Row():
@@ -336,20 +327,13 @@ def build_app(
                 elem_classes=["slr-pane"],
             ) as configuration_group:
                 configuration_header = gr.HTML(
-                    _header_html(
-                        locale_value,
-                        "configuration.title",
-                        "configuration.description",
-                    ),
+                    _header_html(locale_value, "configuration.title"),
                     apply_default_css=False,
                 )
                 review_topic = gr.Textbox(
                     value=initial["review_configuration"]["topic"],
                     label=text(locale_value, "configuration.topic"),
-                    placeholder=text(
-                        locale_value,
-                        "configuration.topic.placeholder",
-                    ),
+                    placeholder=text(locale_value, "configuration.topic.placeholder"),
                     elem_id="structlitrag-review-topic",
                 )
                 review_dimensions = gr.CheckboxGroup(
@@ -362,15 +346,6 @@ def build_app(
                     f"### {text(locale_value, 'configuration.selected')}"
                 )
                 configuration_basket = gr.Markdown("")
-                configuration_status = gr.HTML(
-                    status_html(
-                        text(
-                            locale_value,
-                            "configuration.status.papers_required",
-                        )
-                    ),
-                    apply_default_css=False,
-                )
                 with gr.Row():
                     back = gr.Button(
                         text(locale_value, "configuration.back"),
@@ -387,20 +362,16 @@ def build_app(
                 elem_classes=["slr-pane"],
             ) as results_group:
                 results_header = gr.HTML(
-                    '<div class="slr-pane-header">'
-                    f"<h2>{html.escape(text(locale_value, 'results.title'))}</h2>"
-                    "</div>",
+                    _header_html(locale_value, "results.title"),
                     apply_default_css=False,
                 )
                 result_topic = gr.Markdown("")
-                result_status = gr.HTML(
-                    status_html(text(locale_value, "results.generating")),
-                    apply_default_css=False,
-                )
+                result_error = gr.HTML("", visible=False, apply_default_css=False)
                 result_view = gr.Radio(
                     choices=result_view_choices(locale_value),
                     value="matrix",
                     label="",
+                    show_label=False,
                     elem_classes=["slr-segmented"],
                     elem_id="structlitrag-result-view",
                 )
@@ -410,15 +381,6 @@ def build_app(
                     related_work = gr.Markdown("")
                 with gr.Group(visible=False) as references_group:
                     references = gr.Markdown("")
-                result_warning = gr.HTML(
-                    "",
-                    visible=False,
-                    apply_default_css=False,
-                )
-                disclaimer = gr.Markdown(
-                    text(locale_value, "results.disclaimer"),
-                    elem_classes=["slr-muted"],
-                )
                 with gr.Row(elem_classes=["slr-result-toolbar"]):
                     export_kind = gr.Dropdown(
                         choices=export_choices(locale_value),
@@ -428,6 +390,10 @@ def build_app(
                         filterable=False,
                     )
                     download = gr.HTML("", apply_default_css=False)
+                disclaimer = gr.Markdown(
+                    text(locale_value, "results.disclaimer"),
+                    elem_classes=["slr-muted"],
+                )
                 new_review = gr.Button(
                     text(locale_value, "results.new_review"),
                     elem_classes=["slr-secondary-button"],
@@ -447,29 +413,23 @@ def build_app(
                     ),
                     services=papers_service,
                 )
-                updated = append_search_summary(current, execution.summary)
-                papers = execution.papers
-                message_text = search_status(
-                    updated["locale"],
-                    execution.summary["status"],
-                )
-                kind = (
-                    "success"
-                    if execution.summary["status"] == "success"
-                    else "warning"
-                    if execution.summary["status"] == "partial"
-                    else "error"
-                )
             except PaperSearchInputError:
-                updated = current
-                papers = ()
-                message_text = text(updated["locale"], "papers.status.invalid")
-                kind = "error"
+                gr.Warning(text(current["locale"], "papers.search.invalid"))
+                return current, gr.update(), gr.update(), gr.update()
+
+            updated = append_search_summary(current, execution.summary)
             return (
                 updated,
-                status_html(message_text, kind=kind),
-                render_paper_cards(papers, locale=updated["locale"]),
-                gr.update(choices=paper_choices(papers), value=[]),
+                gr.update(visible=True),
+                _search_html(
+                    updated["locale"],
+                    execution.summary["status"],
+                    execution.papers,
+                ),
+                gr.update(
+                    choices=paper_choices(execution.papers),
+                    value=[],
+                ),
             )
 
         def add_callback(
@@ -477,13 +437,22 @@ def build_app(
             portable: Mapping[str, Any],
         ) -> tuple[Any, ...]:
             current = copy_ui_state(portable)
-            locale_name = current["locale"]
+            if not selected:
+                gr.Warning(text(current["locale"], "papers.action.select"))
+                return (
+                    current,
+                    gr.update(),
+                    gr.update(),
+                    gr.update(),
+                    gr.update(),
+                    gr.update(),
+                )
             try:
                 papers = resolve_latest_search_papers(
                     current["search_summaries"],
                     papers_service,
                 )
-                indexes = tuple(int(value) for value in (selected or ()))
+                indexes = tuple(int(value) for value in selected)
                 if len(indexes) != len(set(indexes)) or any(
                     index < 0 or index >= len(papers) for index in indexes
                 ):
@@ -497,24 +466,23 @@ def build_app(
                         source_version=paper.source_version,
                     )
                 basket = _resolve_basket(updated, papers_service)
-                notice = text(locale_name, "papers.status.added")
-                kind = "success"
             except (RuntimeAuthorityMissing, TypeError, ValueError):
-                updated = current
-                try:
-                    basket = _resolve_basket(current, papers_service)
-                except RuntimeAuthorityMissing:
-                    basket = ()
-                notice = text(locale_name, "papers.status.basket_action")
-                kind = "error"
+                gr.Warning(text(current["locale"], "papers.action.select"))
+                return (
+                    current,
+                    gr.update(),
+                    gr.update(),
+                    gr.update(),
+                    gr.update(),
+                    gr.update(),
+                )
             return (
                 updated,
-                render_basket(basket, locale=locale_name),
+                render_basket(basket, locale=updated["locale"]),
                 gr.update(choices=basket_choices(basket), value=None),
-                f"### {text(locale_name, 'papers.selected')} · {len(basket)}/10",
+                f"### {text(updated['locale'], 'papers.selected')} · {len(basket)}/10",
                 gr.update(interactive=basket_ready(updated)),
                 gr.update(value=[]),
-                status_html(notice, kind=kind),
             )
 
         def basket_callback(
@@ -523,7 +491,6 @@ def build_app(
             portable: Mapping[str, Any],
         ) -> tuple[Any, ...]:
             current = copy_ui_state(portable)
-            locale_name = current["locale"]
             try:
                 index = int(selected) if selected is not None else -1
                 if action == "remove":
@@ -533,61 +500,45 @@ def build_app(
                 else:
                     updated = move_basket_identity(current, index, 1)
                 basket = _resolve_basket(updated, papers_service)
-                notice = ""
             except (RuntimeAuthorityMissing, TypeError, ValueError):
-                updated = current
-                try:
-                    basket = _resolve_basket(current, papers_service)
-                except RuntimeAuthorityMissing:
-                    basket = ()
-                notice = status_html(
-                    text(locale_name, "papers.status.basket_action"),
-                    kind="error",
+                gr.Warning(text(current["locale"], "papers.action.basket"))
+                return (
+                    current,
+                    gr.update(),
+                    gr.update(),
+                    gr.update(),
+                    gr.update(),
                 )
             return (
                 updated,
-                render_basket(basket, locale=locale_name),
+                render_basket(basket, locale=updated["locale"]),
                 gr.update(choices=basket_choices(basket), value=None),
-                f"### {text(locale_name, 'papers.selected')} · {len(basket)}/10",
+                f"### {text(updated['locale'], 'papers.selected')} · {len(basket)}/10",
                 gr.update(interactive=basket_ready(updated)),
-                notice,
             )
 
-        def continue_callback(
-            portable: Mapping[str, Any],
-        ) -> tuple[Any, ...]:
+        def continue_callback(portable: Mapping[str, Any]) -> tuple[Any, ...]:
             current = copy_ui_state(portable)
             if not basket_ready(current):
+                gr.Warning(text(current["locale"], "papers.minimum"))
                 return (
                     current,
                     *_pane_visibility("papers"),
-                    render_stepper(active_step="papers", locale=current["locale"]),
-                    "",
-                    status_html(
-                        text(current["locale"], "papers.minimum"),
-                        kind="error",
-                    ),
+                    gr.update(),
                     gr.update(interactive=False),
                 )
             updated = navigate_to(current, "configuration")
             try:
-                basket = _resolve_basket(updated, papers_service)
-                summary = render_selected_summary(basket)
+                summary = render_selected_summary(
+                    _resolve_basket(updated, papers_service)
+                )
             except RuntimeAuthorityMissing:
                 summary = ""
             validation = _configuration_validation(updated, papers_service)
             return (
                 updated,
                 *_pane_visibility("configuration"),
-                render_stepper(
-                    active_step="configuration",
-                    locale=updated["locale"],
-                ),
                 summary,
-                status_html(
-                    validation_message(updated["locale"], validation),
-                    kind="success" if validation.valid else "neutral",
-                ),
                 gr.update(interactive=validation.valid),
             )
 
@@ -606,78 +557,60 @@ def build_app(
             except (TypeError, ValueError):
                 updated = current
             validation = _configuration_validation(updated, papers_service)
-            return (
-                updated,
-                status_html(
-                    validation_message(updated["locale"], validation),
-                    kind="success" if validation.valid else "neutral",
-                ),
-                gr.update(interactive=validation.valid),
-            )
+            return updated, gr.update(interactive=validation.valid)
 
         def back_callback(portable: Mapping[str, Any]) -> tuple[Any, ...]:
             updated = navigate_to(portable, "papers")
-            return (
-                updated,
-                *_pane_visibility("papers"),
-                render_stepper(
-                    active_step="papers",
-                    locale=updated["locale"],
-                ),
-            )
+            return updated, *_pane_visibility("papers")
 
-        def generate_callback(
-            portable: Mapping[str, Any],
-            progress: gr.Progress = gr.Progress(),
-        ) -> tuple[Any, ...]:
+        def generate_callback(portable: Mapping[str, Any]):
             current = copy_ui_state(portable)
             validation = _configuration_validation(current, papers_service)
             if not validation.valid or validation.authority is None:
-                failed = set_result_status(current, "failed")
-                return (
-                    failed,
+                gr.Warning(text(current["locale"], "results.failed"))
+                yield (
+                    current,
                     *_pane_visibility("configuration"),
-                    render_stepper(
-                        active_step="configuration",
-                        locale=failed["locale"],
-                    ),
-                    status_html(
-                        validation_message(failed["locale"], validation),
-                        kind="error",
-                    ),
                     "",
-                    gr.update(choices=result_view_choices(failed["locale"]), value="matrix"),
+                    gr.update(choices=result_view_choices(current["locale"]), value="matrix"),
                     "",
                     "",
                     "",
                     gr.update(visible=False, value=""),
-                    gr.update(choices=export_choices(failed["locale"]), value="matrix_csv"),
+                    gr.update(choices=export_choices(current["locale"]), value="matrix_csv"),
                     "",
                     *_result_group_visibility("matrix"),
                 )
+                return
 
-            progress_map = {
-                "preparing_papers": 0.15,
-                "preparing_index": 0.35,
-                "analyzing": 0.65,
-                "writing": 0.88,
-            }
-
-            def sink(stage: str) -> None:
-                progress(
-                    progress_map.get(stage, 0.5),
-                    desc=text(current["locale"], f"progress.{stage}"),
-                )
+            working = set_result_status(
+                navigate_to(current, "results"),
+                "generating",
+            )
+            topic_summary = f"**{validation.authority.topic}**"
+            yield (
+                working,
+                *_pane_visibility("results"),
+                topic_summary,
+                gr.update(choices=result_view_choices(working["locale"]), value="matrix"),
+                "",
+                "",
+                "",
+                gr.update(visible=False, value=""),
+                gr.update(choices=export_choices(working["locale"]), value=working["export_kind"]),
+                "",
+                *_result_group_visibility("matrix"),
+            )
 
             try:
                 execution = run_review_generation(
                     validation.authority,
                     papers_service,
                     generation_service,
-                    progress_sink=sink,
+                    progress_sink=None,
                 )
                 updated = set_result_reference(
-                    current,
+                    working,
                     result_id=execution.result.result_id,
                     request_id=execution.result.request.request_id,
                 )
@@ -686,55 +619,39 @@ def build_app(
                     paper_order=validation.authority.selected_papers,
                 )
                 artifact = public.export(updated["export_kind"])
-                warning = (
-                    status_html(
-                        text(updated["locale"], "results.warning"),
-                        kind="warning",
-                    )
-                    if public.related_work.quality_notice
-                    else ""
-                )
-                progress(1.0, desc=text(updated["locale"], "results.ready"))
-                return (
+                yield (
                     updated,
                     *_pane_visibility("results"),
-                    render_stepper(
-                        active_step="results",
-                        locale=updated["locale"],
+                    (
+                        f"**{public.matrix.topic}** · "
+                        f"{len(public.matrix.rows)} papers · "
+                        f"{len(public.matrix.dimensions)} dimensions"
                     ),
-                    status_html(
-                        text(updated["locale"], "results.ready"),
-                        kind="success",
-                    ),
-                    f"**{public.matrix.topic}** · {len(public.matrix.rows)} papers · {len(public.matrix.dimensions)} dimensions",
                     gr.update(choices=result_view_choices(updated["locale"]), value="matrix"),
                     _matrix_html(public, updated["locale"]),
                     public.related_work.review_display_markdown,
                     references_markdown(public),
-                    gr.update(visible=bool(warning), value=warning),
-                    gr.update(choices=export_choices(updated["locale"]), value=updated["export_kind"]),
+                    gr.update(visible=False, value=""),
+                    gr.update(
+                        choices=export_choices(updated["locale"]),
+                        value=updated["export_kind"],
+                    ),
                     download_html(artifact, locale=updated["locale"]),
                     *_result_group_visibility("matrix"),
                 )
             except Exception:
-                failed = set_result_status(current, "failed")
-                return (
+                logger.exception("Review generation failed after entering Pane 3")
+                failed = set_result_status(working, "failed")
+                gr.Warning(text(failed["locale"], "results.failed"))
+                yield (
                     failed,
-                    *_pane_visibility("configuration"),
-                    render_stepper(
-                        active_step="configuration",
-                        locale=failed["locale"],
-                    ),
-                    status_html(
-                        text(failed["locale"], "results.failed"),
-                        kind="error",
-                    ),
-                    "",
+                    *_pane_visibility("results"),
+                    topic_summary,
                     gr.update(choices=result_view_choices(failed["locale"]), value="matrix"),
                     "",
                     "",
                     "",
-                    gr.update(visible=False, value=""),
+                    gr.update(visible=True, value=_error_html(failed["locale"])),
                     gr.update(choices=export_choices(failed["locale"]), value="matrix_csv"),
                     "",
                     *_result_group_visibility("matrix"),
@@ -748,7 +665,7 @@ def build_app(
                 updated = set_result_view(portable, selected_view)
             except ValueError:
                 updated = copy_ui_state(portable)
-            return (updated, *_result_group_visibility(updated["result_view"]))
+            return updated, *_result_group_visibility(updated["result_view"])
 
         def export_callback(
             selected_export: str,
@@ -772,10 +689,10 @@ def build_app(
             return (
                 updated,
                 *_pane_visibility("papers"),
-                render_stepper(active_step="papers", locale=updated["locale"]),
+                "",
+                gr.update(visible=False),
                 "",
                 gr.update(choices=(), value=[]),
-                render_paper_cards((), locale=updated["locale"]),
                 render_basket((), locale=updated["locale"]),
                 gr.update(choices=(), value=None),
                 f"### {text(updated['locale'], 'papers.selected')} · 0/10",
@@ -783,6 +700,8 @@ def build_app(
                 "",
                 gr.update(value=""),
                 gr.update(value=list(updated["review_configuration"]["dimensions"])),
+                "",
+                gr.update(visible=False, value=""),
             )
 
         def locale_callback(
@@ -793,7 +712,8 @@ def build_app(
             locale_name = updated["locale"]
             try:
                 latest = resolve_latest_search_papers(
-                    updated["search_summaries"], papers_service
+                    updated["search_summaries"],
+                    papers_service,
                 )
             except RuntimeAuthorityMissing:
                 latest = ()
@@ -801,56 +721,49 @@ def build_app(
                 basket = _resolve_basket(updated, papers_service)
             except RuntimeAuthorityMissing:
                 basket = ()
-            validation = _configuration_validation(updated, papers_service)
-            result_matrix = ""
-            result_related = ""
-            result_references = ""
-            result_download = ""
-            warning = ""
-            if updated["result_reference"] is not None:
-                try:
-                    public = _public_result(updated, generation_service)
-                    result_matrix = _matrix_html(public, locale_name)
-                    result_related = public.related_work.review_display_markdown
-                    result_references = references_markdown(public)
-                    result_download = download_html(
-                        public.export(updated["export_kind"]),
-                        locale=locale_name,
-                    )
-                    if public.related_work.quality_notice:
-                        warning = status_html(
-                            text(locale_name, "results.warning"),
-                            kind="warning",
-                        )
-                except Exception:
-                    pass
+
             latest_status = (
                 updated["search_summaries"][-1]["status"]
                 if updated["search_summaries"]
                 else None
             )
+            search_rendered = (
+                _search_html(locale_name, latest_status or "", latest)
+                if updated["search_summaries"]
+                else ""
+            )
+
+            matrix_rendered = ""
+            related_rendered = ""
+            references_rendered = ""
+            download_rendered = ""
+            error_rendered: Any = gr.update(visible=False, value="")
+            if updated["result_reference"] is not None:
+                try:
+                    public = _public_result(updated, generation_service)
+                    matrix_rendered = _matrix_html(public, locale_name)
+                    related_rendered = public.related_work.review_display_markdown
+                    references_rendered = references_markdown(public)
+                    download_rendered = download_html(
+                        public.export(updated["export_kind"]),
+                        locale=locale_name,
+                    )
+                except Exception:
+                    logger.exception("Failed to reproject result after locale change")
+            elif updated["result_status"] == "failed":
+                error_rendered = gr.update(
+                    visible=True,
+                    value=_error_html(locale_name),
+                )
+
             return (
                 updated,
                 brand_html(locale_name),
-                gr.update(label=text(locale_name, "topbar.language")),
-                gr.update(
-                    label=text(locale_name, "topbar.appearance"),
-                    choices=appearance_choices(locale_name),
-                    value=updated["appearance"],
-                ),
-                render_stepper(
-                    active_step=updated["active_step"], locale=locale_name
-                ),
-                _header_html(locale_name, "papers.title", "papers.description"),
+                _header_html(locale_name, "papers.title"),
                 gr.update(placeholder=text(locale_name, "papers.query.placeholder")),
                 text(locale_name, "papers.search"),
                 f"### {text(locale_name, 'papers.results')}",
-                render_paper_cards(latest, locale=locale_name),
-                status_html(
-                    search_status(locale_name, latest_status)
-                    if latest_status
-                    else text(locale_name, "papers.empty")
-                ),
+                search_rendered,
                 text(locale_name, "papers.add"),
                 f"### {text(locale_name, 'papers.selected')} · {len(basket)}/10",
                 render_basket(basket, locale=locale_name),
@@ -858,11 +771,7 @@ def build_app(
                 text(locale_name, "papers.move_up"),
                 text(locale_name, "papers.move_down"),
                 text(locale_name, "papers.continue"),
-                _header_html(
-                    locale_name,
-                    "configuration.title",
-                    "configuration.description",
-                ),
+                _header_html(locale_name, "configuration.title"),
                 gr.update(
                     label=text(locale_name, "configuration.topic"),
                     placeholder=text(locale_name, "configuration.topic.placeholder"),
@@ -875,27 +784,22 @@ def build_app(
                 f"### {text(locale_name, 'configuration.selected')}",
                 text(locale_name, "configuration.back"),
                 text(locale_name, "configuration.generate"),
-                status_html(
-                    validation_message(locale_name, validation),
-                    kind="success" if validation.valid else "neutral",
-                ),
-                '<div class="slr-pane-header">'
-                f"<h2>{html.escape(text(locale_name, 'results.title'))}</h2></div>",
+                _header_html(locale_name, "results.title"),
                 gr.update(
                     choices=result_view_choices(locale_name),
                     value=updated["result_view"],
                 ),
-                result_matrix,
-                result_related,
-                result_references,
-                gr.update(visible=bool(warning), value=warning),
-                text(locale_name, "results.disclaimer"),
+                matrix_rendered,
+                related_rendered,
+                references_rendered,
+                error_rendered,
                 gr.update(
                     label=text(locale_name, "results.export"),
                     choices=export_choices(locale_name),
                     value=updated["export_kind"],
                 ),
-                result_download,
+                download_rendered,
+                text(locale_name, "results.disclaimer"),
                 text(locale_name, "results.new_review"),
             )
 
@@ -906,13 +810,18 @@ def build_app(
             updated = set_appearance(portable, selected_appearance)
             return updated, appearance_style(updated["appearance"])
 
-        search_outputs = [state, paper_status, search_cards, search_selection]
+        search_outputs = [
+            state,
+            search_result_group,
+            search_cards,
+            search_selection,
+        ]
         search.click(
             search_callback,
             inputs=[query, state],
             outputs=search_outputs,
             queue=True,
-            show_progress="minimal",
+            show_progress="hidden",
             api_visibility="private",
         )
         query.submit(
@@ -920,7 +829,7 @@ def build_app(
             inputs=[query, state],
             outputs=search_outputs,
             queue=True,
-            show_progress="minimal",
+            show_progress="hidden",
             api_visibility="private",
         )
         add_selected.click(
@@ -933,7 +842,6 @@ def build_app(
                 basket_heading,
                 continue_button,
                 search_selection,
-                paper_status,
             ],
             queue=False,
             api_visibility="private",
@@ -947,7 +855,6 @@ def build_app(
                 basket_selection,
                 basket_heading,
                 continue_button,
-                paper_status,
             ],
             queue=False,
             api_visibility="private",
@@ -961,7 +868,6 @@ def build_app(
                 basket_selection,
                 basket_heading,
                 continue_button,
-                paper_status,
             ],
             queue=False,
             api_visibility="private",
@@ -975,7 +881,6 @@ def build_app(
                 basket_selection,
                 basket_heading,
                 continue_button,
-                paper_status,
             ],
             queue=False,
             api_visibility="private",
@@ -988,9 +893,7 @@ def build_app(
                 papers_group,
                 configuration_group,
                 results_group,
-                stepper,
                 configuration_basket,
-                configuration_status,
                 generate,
             ],
             queue=False,
@@ -999,21 +902,21 @@ def build_app(
         review_topic.change(
             configuration_callback,
             inputs=[review_topic, review_dimensions, state],
-            outputs=[state, configuration_status, generate],
+            outputs=[state, generate],
             queue=False,
             api_visibility="private",
         )
         review_dimensions.change(
             configuration_callback,
             inputs=[review_topic, review_dimensions, state],
-            outputs=[state, configuration_status, generate],
+            outputs=[state, generate],
             queue=False,
             api_visibility="private",
         )
         back.click(
             back_callback,
             inputs=[state],
-            outputs=[state, papers_group, configuration_group, results_group, stepper],
+            outputs=[state, papers_group, configuration_group, results_group],
             queue=False,
             api_visibility="private",
         )
@@ -1025,14 +928,12 @@ def build_app(
                 papers_group,
                 configuration_group,
                 results_group,
-                stepper,
-                result_status,
                 result_topic,
                 result_view,
                 matrix_html,
                 related_work,
                 references,
-                result_warning,
+                result_error,
                 export_kind,
                 download,
                 matrix_group,
@@ -1040,7 +941,7 @@ def build_app(
                 references_group,
             ],
             queue=True,
-            show_progress="minimal",
+            show_progress="hidden",
             api_visibility="private",
         )
         result_view.change(
@@ -1065,10 +966,10 @@ def build_app(
                 papers_group,
                 configuration_group,
                 results_group,
-                stepper,
                 query,
-                search_selection,
+                search_result_group,
                 search_cards,
+                search_selection,
                 basket_cards,
                 basket_selection,
                 basket_heading,
@@ -1076,6 +977,8 @@ def build_app(
                 configuration_basket,
                 review_topic,
                 review_dimensions,
+                result_topic,
+                result_error,
             ],
             queue=False,
             api_visibility="private",
@@ -1086,15 +989,11 @@ def build_app(
             outputs=[
                 state,
                 brand,
-                locale,
-                appearance,
-                stepper,
                 papers_header,
                 query,
                 search,
                 results_heading,
                 search_cards,
-                paper_status,
                 add_selected,
                 basket_heading,
                 basket_cards,
@@ -1108,16 +1007,15 @@ def build_app(
                 configuration_basket_heading,
                 back,
                 generate,
-                configuration_status,
                 results_header,
                 result_view,
                 matrix_html,
                 related_work,
                 references,
-                result_warning,
-                disclaimer,
+                result_error,
                 export_kind,
                 download,
+                disclaimer,
                 new_review,
             ],
             queue=False,

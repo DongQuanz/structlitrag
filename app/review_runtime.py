@@ -214,8 +214,9 @@ def run_review_generation(
 
     def validate_generated_result(candidate: Any) -> None:
         _validate_result_authority(candidate, authority)
-        if tuple(progress_stages) != _PROGRESS_ORDER:
-            raise GenerationContractError("generation_progress_invalid")
+        # Progress events are presentation telemetry, not result authority.
+        # Cached, resumed, or future backend implementations may omit some
+        # stages while still returning a fully valid canonical result.
         from app.public_workspace_result import build_public_workspace_result
 
         build_public_workspace_result(

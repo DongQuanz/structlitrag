@@ -12,6 +12,8 @@ if __name__ == "__main__":
         server_name="127.0.0.1",
         share=False,
         show_error=False,
+        width="100%",
+        footer_links=[],
         css=BASE_CSS,
     )
 
