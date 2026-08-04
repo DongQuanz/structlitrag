@@ -267,14 +267,20 @@ body,
 .slr-switch .wrap {
   position: relative !important;
   isolation: isolate;
+  box-sizing: border-box !important;
   display: grid !important;
-  grid-template-columns: repeat(2, minmax(39px, 1fr)) !important;
+  grid-template-columns: repeat(2, 40px) !important;
+  grid-template-rows: 32px !important;
+  place-items: center !important;
   gap: 0 !important;
-  width: auto !important;
-  min-width: 0 !important;
+  width: 86px !important;
+  min-width: 86px !important;
+  height: 38px !important;
+  min-height: 38px !important;
   margin: 0 !important;
-  padding: 3px !important;
-  border: 1.5px solid color-mix(in srgb, var(--slr-border-strong) 88%, var(--slr-brand) 12%) !important;
+  padding: 2px !important;
+  border: 1px solid
+    color-mix(in srgb, var(--slr-border-strong) 88%, var(--slr-brand) 12%) !important;
   border-radius: 999px !important;
   outline: 0 !important;
   background: color-mix(in srgb, var(--slr-control-track) 82%, transparent) !important;
@@ -283,16 +289,17 @@ body,
     inset 0 0 0 1px color-mix(in srgb, var(--slr-surface-solid) 55%, transparent),
     0 5px 14px rgba(31, 44, 70, 0.08) !important;
   backdrop-filter: none !important;
+  overflow: hidden !important;
 }
 
 .slr-switch .wrap::before {
   content: "";
   position: absolute;
   z-index: 0;
-  top: 3px;
-  bottom: 3px;
-  left: 3px;
-  width: calc(50% - 3px);
+  top: 2px;
+  left: 2px;
+  width: 40px;
+  height: 32px;
   border-radius: 999px;
   background: var(--slr-gradient);
   box-shadow: 0 5px 14px rgba(79, 142, 247, 0.24);
@@ -301,20 +308,24 @@ body,
 }
 
 .slr-switch .wrap:has(label:nth-of-type(2) input:checked)::before {
-  transform: translateX(100%);
+  transform: translateX(40px);
 }
 
 .slr-switch label {
   position: relative !important;
   z-index: 1;
+  box-sizing: border-box !important;
+  width: 40px !important;
   min-width: 40px !important;
-  min-height: 34px !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
+  height: 32px !important;
+  min-height: 32px !important;
+  display: grid !important;
+  place-items: center !important;
+  align-self: center !important;
+  justify-self: center !important;
   gap: 0 !important;
   margin: 0 !important;
-  padding: 0 10px !important;
+  padding: 0 !important;
   border: 0 !important;
   border-radius: 999px !important;
   color: var(--slr-muted) !important;
@@ -323,15 +334,38 @@ body,
   font-size: 0.78rem !important;
   font-weight: 760 !important;
   line-height: 1 !important;
+  text-align: center !important;
   cursor: pointer !important;
   user-select: none;
   transition: color 140ms ease;
 }
 
+.slr-switch label > span,
+.slr-switch label .label,
+.slr-switch label .label-wrap {
+  box-sizing: border-box !important;
+  width: 100% !important;
+  height: 100% !important;
+  display: grid !important;
+  place-items: center !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  line-height: 1 !important;
+  text-align: center !important;
+  transform: none !important;
+}
+
 .slr-theme-switch label {
-  min-width: 39px !important;
-  padding: 0 8px !important;
+  width: 40px !important;
+  min-width: 40px !important;
+  padding: 0 !important;
   font-size: 1rem !important;
+  font-family:
+    "Noto Sans Symbols 2",
+    "Segoe UI Symbol",
+    ui-sans-serif,
+    system-ui,
+    sans-serif !important;
 }
 
 .slr-switch label::before,
@@ -1026,10 +1060,29 @@ button#structlitrag-search,
     font-size: 1.02rem;
   }
 
+  .slr-switch .wrap {
+    grid-template-columns: repeat(2, 36px) !important;
+    grid-template-rows: 30px !important;
+    width: 78px !important;
+    min-width: 78px !important;
+    height: 36px !important;
+    min-height: 36px !important;
+  }
+
+  .slr-switch .wrap::before {
+    width: 36px;
+    height: 30px;
+  }
+
   .slr-switch label {
-    min-width: 35px !important;
-    min-height: 31px !important;
-    padding-inline: 7px !important;
+    width: 36px !important;
+    min-width: 36px !important;
+    height: 30px !important;
+    min-height: 30px !important;
+  }
+
+  .slr-switch .wrap:has(label:nth-of-type(2) input:checked)::before {
+    transform: translateX(36px);
   }
 
   .slr-pane {

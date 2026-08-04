@@ -57,7 +57,7 @@ def test_shell_css_contains_gradient_pills_matrix_and_full_width() -> None:
     assert "border-radius: var(--slr-radius-button)" in css
     assert ".slr-switch" in css
     assert ".slr-switch .wrap::before" in css
-    assert "translateX(100%)" in css
+    assert "translateX(40px)" in css
     assert 'input[type="radio"]' in css
     assert ".slr-matrix" in css
     assert ":focus-visible" in css
@@ -223,7 +223,13 @@ def test_slider_uses_one_rounded_pill_border_without_square_outline() -> None:
     from app.ui.styles import BASE_CSS
 
     assert ".slr-switch .wrap" in BASE_CSS
-    assert "border: 1.5px solid" in BASE_CSS
+    assert "border: 1px solid" in BASE_CSS
     assert "border-radius: 999px" in BASE_CSS
     assert "outline: 1px solid" not in BASE_CSS
     assert "var(--slr-border-strong)" in BASE_CSS
+    assert "grid-template-columns: repeat(2, 40px)" in BASE_CSS
+    assert "width: 86px" in BASE_CSS
+    assert "height: 38px" in BASE_CSS
+    assert "place-items: center" in BASE_CSS
+    assert "translateX(40px)" in BASE_CSS
+    assert ".slr-switch label > span" in BASE_CSS
