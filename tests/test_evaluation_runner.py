@@ -344,6 +344,34 @@ def test_resume_at_every_atomic_boundary_never_duplicates_delivery(
     assert boundary.invocations == expected_invocations
 
 
+def test_reconcile_finalizes_retained_result_without_new_delivery(tmp_path: Path) -> None:
+    _, plan, manifests = _plan()
+    boundary = _FixtureBoundary()
+    runner = BenchmarkRunner(output_root=tmp_path.resolve(), plan=plan, manifests=manifests)
+
+    with pytest.raises(RunnerInterrupted, match="after_result"):
+        runner.run(
+            request_factory=_request,
+            reservation_factory=lambda _: Reservation.zero(),
+            executor=boundary,
+            interrupt_after="after_result",
+        )
+
+    reconciled = runner.reconcile_retained_results()
+    assert len(reconciled) == 1
+    assert reconciled[0].status == "completed"
+    assert boundary.invocations == 1
+
+    completed = runner.run(
+        request_factory=_request,
+        reservation_factory=lambda _: Reservation.zero(),
+        executor=boundary,
+    )
+    assert len(completed) == 20
+    assert {record.status for record in completed} == {"completed"}
+    assert boundary.invocations == 20
+
+
 def test_incompatible_resume_and_idempotent_replay(tmp_path: Path) -> None:
     _, plan, manifests = _plan()
     boundary = _FixtureBoundary()

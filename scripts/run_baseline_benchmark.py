@@ -21,6 +21,7 @@ from src.evaluation.baseline import (  # noqa: E402
     execute_frozen_baseline,
     load_pricing_policy,
     recover_failed_baseline_output,
+    reconcile_retained_baseline_output,
     terminal_summary,
 )
 
@@ -29,7 +30,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "command",
-        choices=("preflight", "execute", "status", "diagnose", "recover"),
+        choices=("preflight", "execute", "reconcile", "status", "diagnose", "recover"),
     )
     parser.add_argument("--private-root", type=Path, default=ROOT / DEFAULT_PRIVATE_ROOT)
     parser.add_argument("--output-root", type=Path, default=ROOT / DEFAULT_OUTPUT_ROOT)
@@ -51,7 +52,13 @@ def _terminal_records(output_root: Path):
 def main() -> int:
     args = _parser().parse_args()
     if args.command == "status":
-        print(json.dumps(terminal_summary(_terminal_records(args.output_root)), indent=2, sort_keys=True))
+        print(
+            json.dumps(
+                terminal_summary(_terminal_records(args.output_root)),
+                indent=2,
+                sort_keys=True,
+            )
+        )
         return 0
     if args.command == "diagnose":
         print(json.dumps(diagnose_baseline_output(args.output_root), indent=2, sort_keys=True))
@@ -69,7 +76,7 @@ def main() -> int:
         return 0
 
     if args.pricing is None:
-        print("--pricing is required for preflight and execute", file=sys.stderr)
+        print("--pricing is required for preflight, reconcile, and execute", file=sys.stderr)
         return 2
     try:
         pricing = load_pricing_policy(args.pricing)
@@ -81,6 +88,10 @@ def main() -> int:
         )
         if args.command == "preflight":
             print(json.dumps(baseline_preflight(context), indent=2, sort_keys=True))
+            return 0
+        if args.command == "reconcile":
+            records = reconcile_retained_baseline_output(context)
+            print(json.dumps(terminal_summary(records), indent=2, sort_keys=True))
             return 0
         records = execute_frozen_baseline(
             context,

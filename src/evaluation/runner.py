@@ -1007,6 +1007,57 @@ class BenchmarkRunner:
             raise ValueError("runner inventory is not closed over retained artifacts")
         return value
 
+    def reconcile_retained_results(self) -> tuple[TerminalRecord, ...]:
+        """Finalize already-retained execution receipts without invoking a provider.
+
+        This is intentionally narrower than :meth:`run`: it never creates a
+        reservation, constructs a request, or calls an execution boundary. It
+        exists for recovery after a local retention/projection defect where the
+        provider-backed result receipt is already safely present but its terminal
+        and evidence records were not written.
+        """
+
+        plan_path = self.store.root / "runner-plan.json"
+        if not plan_path.is_file():
+            return ()
+        if plan_path.read_bytes() != self.plan.canonical_bytes():
+            raise ValueError("incompatible resume plan")
+
+        terminals: list[TerminalRecord] = []
+        for item in self.plan.items:
+            existing = self._load_terminal(item)
+            if existing is not None:
+                terminals.append(existing)
+                if existing.status != "completed":
+                    break
+                continue
+
+            result_path = self.store.root / self._name("result", item.item_id)
+            if not result_path.is_file():
+                break
+            reservation_path = self.store.root / self._name("reservation", item.item_id)
+            if not reservation_path.is_file():
+                raise ValueError("retained result is missing its reservation")
+
+            manifest = self.manifests[item.manifest_id]
+            retained_manifest = self.store.root / self._name("manifest", item.item_id)
+            if retained_manifest.is_file():
+                prior = EvaluationManifest.from_json(retained_manifest.read_bytes())
+                validate_resume_compatibility(prior, manifest)
+            else:
+                raise ValueError("retained result is missing its evaluation manifest")
+
+            receipt = ExecutionReceipt.from_json(result_path.read_bytes())
+            reservation_value = load_strict_json_object(reservation_path.read_bytes())
+            reservation = Reservation.from_dict(reservation_value["reservation"])
+            record = self._terminal_from_receipt(item, manifest, receipt, reservation)
+            self._write_terminal(record)
+            terminals.append(record)
+            if record.status != "completed":
+                break
+
+        return tuple(terminals)
+
     def run(
         self,
         *,

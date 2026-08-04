@@ -80,6 +80,7 @@ class BaselineReservationPolicy:
 @dataclass(frozen=True, slots=True)
 class FrozenBaselineContext:
     software_commit: str
+    runtime_commit: str
     private_root: Path
     output_root: Path
     pricing_policy: PricingPolicy
@@ -98,6 +99,67 @@ def current_commit(repository_root: Path) -> str:
         text=True,
     )
     return completed.stdout.strip()
+
+
+_RETENTION_ONLY_RESUME_PATHS = (
+    "src/evaluation/",
+    "scripts/run_baseline_benchmark.py",
+    "tests/",
+    "docs/",
+)
+
+
+def _retained_evaluated_commit(output_root: Path) -> str | None:
+    plan_path = output_root / "runner-plan.json"
+    if not plan_path.is_file():
+        return None
+    value = json.loads(plan_path.read_text(encoding="utf-8"))
+    accepted = value.get("accepted_commit") if isinstance(value, Mapping) else None
+    if not isinstance(accepted, str) or len(accepted) != 40:
+        raise ValueError("retained baseline plan has an invalid accepted commit")
+    try:
+        int(accepted, 16)
+    except ValueError as exc:
+        raise ValueError("retained baseline plan has an invalid accepted commit") from exc
+    return accepted
+
+
+def _validate_retention_only_resume(
+    repository_root: Path,
+    *,
+    evaluated_commit: str,
+    runtime_commit: str,
+) -> None:
+    if evaluated_commit == runtime_commit:
+        return
+    ancestor = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", evaluated_commit, runtime_commit],
+        cwd=repository_root,
+        capture_output=True,
+        text=True,
+    )
+    if ancestor.returncode != 0:
+        raise ValueError("retained evaluated commit is not an ancestor of the runtime commit")
+    changed = subprocess.run(
+        ["git", "diff", "--name-only", f"{evaluated_commit}..{runtime_commit}"],
+        cwd=repository_root,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.splitlines()
+    forbidden = sorted(
+        path
+        for path in changed
+        if not any(
+            path == prefix or path.startswith(prefix)
+            for prefix in _RETENTION_ONLY_RESUME_PATHS
+        )
+    )
+    if forbidden:
+        raise ValueError(
+            "retained baseline cannot resume across generation-affecting changes: "
+            + ", ".join(forbidden)
+        )
 
 
 def load_pricing_policy(path: str | Path) -> PricingPolicy:
@@ -187,13 +249,21 @@ def build_frozen_baseline_context(
     output_root: str | Path,
     pricing_policy: PricingPolicy,
     reservation_policy: BaselineReservationPolicy | None = None,
+    evaluated_commit: str | None = None,
 ) -> FrozenBaselineContext:
     root = Path(repository_root).resolve()
     private = Path(private_root).resolve()
     output = Path(output_root).resolve()
     suite = load_accepted_suite(root / CANONICAL_CASES, root / CANONICAL_QUESTIONS)
     prepared = validate_prepared_benchmark_corpus(suite=suite, private_root=private)
-    commit = current_commit(root)
+    runtime_commit = current_commit(root)
+    retained_commit = _retained_evaluated_commit(output)
+    commit = evaluated_commit or retained_commit or runtime_commit
+    _validate_retention_only_resume(
+        root,
+        evaluated_commit=commit,
+        runtime_commit=runtime_commit,
+    )
     policy_versions, models, prompt_hashes = _policy_contracts()
     environment = _environment()
     papers = tuple(dict(value) for value in prepared.corpus_manifest.papers)
@@ -248,6 +318,7 @@ def build_frozen_baseline_context(
     )
     return FrozenBaselineContext(
         software_commit=commit,
+        runtime_commit=runtime_commit,
         private_root=private,
         output_root=output,
         pricing_policy=pricing_policy,
@@ -276,6 +347,8 @@ def baseline_preflight(context: FrozenBaselineContext) -> dict[str, JSONValue]:
     return {
         "schema_version": 1,
         "software_commit": context.software_commit,
+        "runtime_commit": context.runtime_commit,
+        "retention_only_resume": context.software_commit != context.runtime_commit,
         "suite_id": context.plan.suite_id,
         "plan_id": context.plan.plan_id,
         "pricing_policy_id": context.pricing_policy.policy_id,
@@ -497,6 +570,19 @@ def execute_frozen_baseline(
     )
 
 
+def reconcile_retained_baseline_output(
+    context: FrozenBaselineContext,
+) -> tuple[TerminalRecord, ...]:
+    """Finalize retained result receipts without making provider calls."""
+
+    runner = BenchmarkRunner(
+        output_root=context.output_root,
+        plan=context.plan,
+        manifests=context.manifests_by_id,
+    )
+    return runner.reconcile_retained_results()
+
+
 def diagnose_baseline_output(output_root: str | Path) -> dict[str, JSONValue]:
     root = Path(output_root).resolve()
     terminals: list[TerminalRecord] = []
@@ -527,12 +613,36 @@ def diagnose_baseline_output(output_root: str | Path) -> dict[str, JSONValue]:
                 "diagnostic_code": record.diagnostic_code,
                 "failure_type": failure_type,
             }
+    terminal_ids = {record.item_id for record in terminals}
+    retained_result_ids = {
+        path.stem.removeprefix("runner-result-")
+        for path in root.glob("runner-result-*.json")
+    }
+    reservation_ids = {
+        path.stem.removeprefix("runner-reservation-")
+        for path in root.glob("runner-reservation-*.json")
+    }
+    retained_without_terminal = sorted(retained_result_ids - terminal_ids)
+    reservation_without_result = sorted(reservation_ids - retained_result_ids - terminal_ids)
+    if retained_without_terminal:
+        recommended_action = "reconcile_retained_results"
+    elif reservation_without_result:
+        recommended_action = "inspect_unknown_execution"
+    elif any(record.status != "completed" for record in terminals):
+        recommended_action = "inspect_terminal_failure"
+    else:
+        recommended_action = "resume_execution"
     return {
         "schema_version": 1,
         "output_root": str(root),
         "terminal_count": len(terminals),
         "status_counts": status_counts,
         "first_blocking_item": first_blocking,
+        "retained_result_without_terminal_count": len(retained_without_terminal),
+        "retained_result_without_terminal_ids": retained_without_terminal,
+        "reservation_without_result_count": len(reservation_without_result),
+        "reservation_without_result_ids": reservation_without_result,
+        "recommended_action": recommended_action,
         "recoverable_without_completed_item_replay": not any(
             record.status == "completed" for record in terminals
         ),
@@ -601,5 +711,6 @@ __all__ = [
     "load_pricing_policy",
     "provider_usage_evidence",
     "recover_failed_baseline_output",
+    "reconcile_retained_baseline_output",
     "terminal_summary",
 ]

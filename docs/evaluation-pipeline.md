@@ -227,6 +227,14 @@ python scripts/run_baseline_benchmark.py execute \
 The runner is append-only and resumable. Re-run the exact same command after an interruption.
 Completed terminal items are not delivered again.
 
+When `diagnose` reports a retained result without a terminal, finalize that result locally before
+making another provider call:
+
+```bash
+python scripts/run_baseline_benchmark.py reconcile \
+  --pricing benchmark/baseline_pricing.local.json
+```
+
 A `stopped_unknown_execution` item means a reservation was written but no trustworthy receipt was
 retained. Diagnose it before retrying:
 

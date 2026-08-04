@@ -7,10 +7,11 @@ import pytest
 
 from src.evaluation.baseline import (
     BaselineReservationPolicy,
-    recover_failed_baseline_output,
     baseline_preflight,
     build_frozen_baseline_context,
+    diagnose_baseline_output,
     load_pricing_policy,
+    recover_failed_baseline_output,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -103,3 +104,18 @@ def test_failed_zero_completion_baseline_can_be_quarantined(tmp_path: Path) -> N
     assert result["recovered"] is True
     assert not root.exists()
     assert Path(str(result["archived_output_root"])).is_dir()
+
+
+def test_diagnose_reports_retained_result_without_terminal(tmp_path: Path) -> None:
+    root = tmp_path / "baseline"
+    root.mkdir()
+    item_id = "a" * 64
+    (root / f"runner-result-{item_id}.json").write_text("{}", encoding="utf-8")
+    (root / f"runner-reservation-{item_id}.json").write_text("{}", encoding="utf-8")
+
+    result = diagnose_baseline_output(root)
+
+    assert result["retained_result_without_terminal_count"] == 1
+    assert result["retained_result_without_terminal_ids"] == [item_id]
+    assert result["reservation_without_result_count"] == 0
+    assert result["recommended_action"] == "reconcile_retained_results"

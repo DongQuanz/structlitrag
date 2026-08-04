@@ -637,6 +637,35 @@ def test_analysis_run_outcome_is_authoritative() -> None:
         record_from_run(analysis_run(status="success"), values)
 
 
+def test_successful_extraction_call_may_return_explicit_unavailable_evidence() -> None:
+    values = record_values(
+        synthesis_value=synthesis(
+            status="degraded",
+            contract_compliant=False,
+            validation_failures=["insufficient_evidence"],
+            cited_paper_ids=["synthetic-paper-001"],
+        )
+    )
+    values["usable_paper_count"] = 1
+    values["extraction"][1]["status"] = "unavailable"
+    values["final_outcome"] = "degraded"
+    values["retrospective_classification"] = "insufficient_evidence"
+
+    run = analysis_run(values=values, status="degraded")
+    run_value = run.to_dict()
+    unavailable = run_value["sprint2_result"]["paper_summaries"]["synthetic-paper-002"]
+    unavailable["summary"] = "N/A"
+    unavailable["evidence_status"] = "unavailable"
+    unavailable["extraction_status"] = "success"
+    run = AnalysisRun.from_dict(run_value)
+
+    record = record_from_run(run, values)
+
+    assert record.usable_paper_count == 1
+    assert record.extraction[1]["status"] == "unavailable"
+    assert record.retrospective_classification == "insufficient_evidence"
+
+
 @pytest.mark.parametrize("status", ["success", "degraded", "partial", "failed"])
 def test_all_authoritative_analysis_run_outcomes_are_retained_when_consistent(status: str) -> None:
     if status == "success":

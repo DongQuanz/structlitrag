@@ -90,7 +90,10 @@ Every retrieved paper has exactly one extraction record. Extraction paper IDs, r
 references, and source chunk IDs must match the same paper-specific retrieval-snapshot
 bindings. Unknown, cross-paper, missing, duplicate, or empty usable bindings fail closed. One
 central rule counts `success` and `degraded` extraction records as usable, while `unavailable`
-and `failed` records are not usable. The recorded usable-paper count must equal that derived
+and `failed` records are not usable. Model-call completion and evidence availability are distinct:
+a successful extraction call that returns the explicit `N/A` sentinel is projected as
+`unavailable`, while the successful provider completion remains retained in the authoritative
+analysis run and provider diagnostics. The recorded usable-paper count must equal that derived
 count.
 
 Citation IDs must be selected by the manifest. A citation marked `validated` must also refer

@@ -148,8 +148,16 @@ python scripts/run_baseline_benchmark.py execute \
 ```
 
 The runner is append-only and resumable. Re-run the exact same command after a process
-interruption. It will not redeliver completed items. If it finds a reservation without a retained
-result, it stops conservatively instead of guessing whether the provider call occurred.
+interruption. It will not redeliver completed items. If a provider-backed result receipt is already
+present but its evidence/terminal projection is missing, finalize it without provider calls first:
+
+```bash
+python scripts/run_baseline_benchmark.py reconcile \
+  --pricing benchmark/baseline_pricing.local.json
+```
+
+If the runner instead finds a reservation without a retained result, it stops conservatively
+instead of guessing whether the provider call occurred.
 
 Default private output:
 
@@ -227,6 +235,23 @@ stores the validated application result as an application-JSON envelope inside t
 evaluation receipt, so retrieval similarity floats no longer cross the evaluation canonicalizer.
 An existing v13 reservation must still be quarantined with the recovery command before rerunning,
 because the original provider call may have been charged.
+
+A v14 run may also stop while projecting a retained result with:
+
+```text
+authoritative unavailable evidence contradicts extraction status
+```
+
+That state occurs when the extraction model completed successfully and returned the explicit
+`N/A` sentinel for one retrieved paper. Model-call completion and evidence availability are
+separate authorities. The corrected evaluator projects that paper as `unavailable`, retains the
+successful provider completion in the AnalysisRun, and classifies the dimension from the remaining
+usable papers. Use `reconcile` to finalize the already-retained result without repeating its calls,
+then continue with `execute`.
+
+When a retained baseline plan was created on an ancestor commit, the corrected runner preserves
+that accepted commit automatically only when every intervening change is confined to evaluation,
+tests, scripts, or documentation. Any generation-affecting source change still blocks resume.
 
 ## 9. Verify retained artifacts
 

@@ -737,18 +737,32 @@ def _authoritative_extraction(run: AnalysisRun) -> tuple[dict[str, JSONValue], .
     for index, (paper_id, summary) in enumerate(sorted(records.items())):
         evidence_status = summary.get("evidence_status")
         extraction_status = summary.get("extraction_status")
-        if extraction_status in {"success", "degraded", "failed"}:
+
+        # ``extraction_status`` records whether the extraction operation completed,
+        # whereas ``evidence_status`` records whether that operation found usable
+        # evidence for the requested dimension. A successful Haiku call may return
+        # the explicit sentinel ``N/A``; that is a valid completed extraction with
+        # unavailable evidence, not a contradictory state. Evaluation records use
+        # their compact ``status`` field as the evidence-usability authority, while
+        # provider completion remains retained in the authoritative AnalysisRun and
+        # provider diagnostics.
+        if evidence_status == "usable":
+            if extraction_status not in {"success", "degraded"}:
+                raise ValueError("authoritative usable evidence contradicts extraction status")
             status = str(extraction_status)
-        elif extraction_status in {None, "not_run"} and evidence_status == "unavailable":
-            status = "unavailable"
+        elif evidence_status == "unavailable":
+            if extraction_status == "failed":
+                status = "failed"
+            elif extraction_status in {"success", "degraded", "not_run", None}:
+                status = "unavailable"
+            else:
+                raise ValueError(
+                    f"authoritative extraction status is unavailable for paper {paper_id!r}"
+                )
         else:
             raise ValueError(
-                f"authoritative extraction status is unavailable for paper {paper_id!r}"
+                f"authoritative evidence status is unavailable for paper {paper_id!r}"
             )
-        if evidence_status == "usable" and status not in {"success", "degraded"}:
-            raise ValueError("authoritative usable evidence contradicts extraction status")
-        if evidence_status == "unavailable" and status in {"success", "degraded"}:
-            raise ValueError("authoritative unavailable evidence contradicts extraction status")
         projected.append(
             _extraction_item(
                 {
