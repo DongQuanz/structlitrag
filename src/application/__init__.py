@@ -24,6 +24,7 @@ from .discovery import (
     canonical_arxiv_id,
     resolve_literature_search,
     search_literature,
+    search_literature_resilient,
 )
 from .errors import (
     ApplicationErrorRecord,

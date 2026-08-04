@@ -9,7 +9,7 @@ from enum import Enum
 
 from .models import IDENTITY_VERSION, JSONValue, identity_digest
 
-SEARCH_POLICY_VERSION = "arxiv-discovery-v1"
+SEARCH_POLICY_VERSION = "arxiv-discovery-v2"
 QUERY_PLAN_SCHEMA_VERSION = 1
 QUERY_TERM_LIMIT = 8
 QUERY_TOKEN_LIMIT = 80
@@ -44,6 +44,26 @@ _STOP_WORDS = frozenset(
         "who",
         "why",
         "with",
+        "approach",
+        "approaches",
+        "based",
+        "compare",
+        "compares",
+        "improve",
+        "improves",
+        "method",
+        "methods",
+        "model",
+        "models",
+        "paper",
+        "papers",
+        "study",
+        "studies",
+        "system",
+        "systems",
+        "use",
+        "uses",
+        "using",
     }
 )
 
@@ -109,25 +129,33 @@ def normalize_search_topic(topic: str) -> str:
 
 
 def _topic_terms(topic: str) -> tuple[str, ...]:
+    tokenizable_topic = re.sub(r"[-_/]+", " ", topic)
+    raw_tokens = _WORD_RE.findall(tokenizable_topic)
+
     candidates = [
         token[:QUERY_TOKEN_LIMIT]
-        for token in _WORD_RE.findall(topic)
+        for token in raw_tokens
         if token and token.casefold() not in _STOP_WORDS
     ]
     if not candidates:
-        candidates = [token[:QUERY_TOKEN_LIMIT] for token in _WORD_RE.findall(topic) if token]
+        candidates = [token[:QUERY_TOKEN_LIMIT] for token in raw_tokens if token]
+
     unique: list[str] = []
     seen: set[str] = set()
+
     for token in candidates:
         folded = token.casefold()
         if folded in seen:
             continue
         seen.add(folded)
         unique.append(token)
+
         if len(unique) >= QUERY_TERM_LIMIT:
             break
+
     if not unique:
         raise ValueError("topic contains no searchable terms")
+
     return tuple(unique)
 
 
@@ -166,16 +194,8 @@ def build_query_plan(topic: str) -> SearchQueryPlan:
 
     relaxed: SearchQuery | None = None
     if len(terms) > 1:
-        if len(terms) <= 3:
-            relaxed_terms = terms
-            joiner = " OR "
-        else:
-            selected_positions = sorted(
-                sorted(range(len(terms)), key=lambda index: (-len(terms[index]), index))[:3]
-            )
-            relaxed_terms = tuple(terms[index] for index in selected_positions)
-            joiner = " AND "
-        relaxed_text = joiner.join(_field_clause(term) for term in relaxed_terms)
+        relaxed_text = " OR ".join(_field_clause(term) for term in terms)
+
         if relaxed_text != primary_text:
             relaxed = _search_query(QueryKind.RELAXED, relaxed_text)
 

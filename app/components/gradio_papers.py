@@ -8,6 +8,9 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
+import logging
+
+logger = logging.getLogger(__name__)
 
 from app.gradio_state import (
     MAX_SELECTED_PAPERS,
@@ -66,9 +69,9 @@ class PaperCard:
 
 
 def _default_search_service(request: Any) -> Any:
-    from src.application.discovery import search_literature
+    from src.application.discovery import search_literature_resilient
 
-    return search_literature(request)
+    return search_literature_resilient(request)
 
 
 def default_pane1_services() -> Pane1Services:
@@ -401,6 +404,7 @@ def submit_arxiv_search(
             "result_count": len(result.papers),
         }
     except Exception:
+        logger.exception("Explicit Gradio paper search failed")
         summary = {
             "search_id": event_id,
             "query": request.topic,
