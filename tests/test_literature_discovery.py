@@ -378,8 +378,11 @@ def test_relaxed_fallback_runs_once_only_below_two_usable_papers() -> None:
     ]
 
 
-def test_fallback_does_not_run_after_two_primary_papers_or_rate_limit() -> None:
-    request = LiteratureSearchRequest.create(topic="grounded citation retrieval", result_limit=5)
+def test_relaxed_query_does_not_run_after_enough_results_or_temporary_failure() -> None:
+    request = LiteratureSearchRequest.create(
+        topic="grounded citation retrieval",
+        result_limit=5,
+    )
     calls: list[SearchPool] = []
 
     def complete(_query: str, _limit: int, pool: SearchPool):
@@ -389,23 +392,38 @@ def test_fallback_does_not_run_after_two_primary_papers_or_rate_limit() -> None:
             _paper("2501.00002v1", year=2025),
         ]
 
-    complete_result = search_literature(request, pool_backend=complete)
+    complete_result = search_literature(
+        request,
+        pool_backend=complete,
+    )
+
     assert complete_result.fallback_used is False
-    assert calls == [SearchPool.RELEVANCE, SearchPool.RECENT]
+    assert calls == [
+        SearchPool.RELEVANCE,
+        SearchPool.RECENT,
+    ]
 
     rate_limited_calls: list[SearchPool] = []
 
     def rate_limited(_query: str, _limit: int, pool: SearchPool):
         rate_limited_calls.append(pool)
+
         if pool is SearchPool.RELEVANCE:
             raise arxiv.HTTPError("safe-url", 1, 429)
+
         return [_paper("2501.00003v1", year=2025)]
 
-    partial = search_literature(request, pool_backend=rate_limited)
-    assert partial.status is SearchStatus.PARTIAL
-    assert partial.pool_failure_count == 1
-    assert partial.fallback_used is False
-    assert rate_limited_calls == [SearchPool.RELEVANCE, SearchPool.RECENT]
+    unavailable = search_literature(
+        request,
+        pool_backend=rate_limited,
+    )
+
+    assert unavailable.status is SearchStatus.UNAVAILABLE
+    assert unavailable.error_code == "search_temporarily_unavailable"
+    assert unavailable.fallback_used is False
+    assert unavailable.pool_attempt_count == 1
+    assert unavailable.pool_failure_count == 1
+    assert rate_limited_calls == [SearchPool.RELEVANCE]
 
 
 def test_current_result_round_trip_and_schema_one_result_migration() -> None:

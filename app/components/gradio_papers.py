@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import logging
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -31,6 +32,8 @@ from app.search_runtime import (
 
 DEFAULT_ARXIV_RESULT_LIMIT = 10
 ABSTRACT_CHARACTER_LIMIT = 600
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,9 +69,9 @@ class PaperCard:
 
 
 def _default_search_service(request: Any) -> Any:
-    from src.application.discovery import search_literature
+    from src.application.discovery import search_literature_resilient
 
-    return search_literature(request)
+    return search_literature_resilient(request)
 
 
 def default_pane1_services() -> Pane1Services:
@@ -401,6 +404,7 @@ def submit_arxiv_search(
             "result_count": len(result.papers),
         }
     except Exception:
+        logger.exception("Explicit Gradio paper search failed")
         summary = {
             "search_id": event_id,
             "query": request.topic,
