@@ -43,6 +43,9 @@ def test_public_style_is_full_screen_responsive_and_uses_pill_actions() -> None:
     assert "-webkit-text-fill-color: var(--slr-brand)" in folded
     assert ".slr-search-results .block" in folded
     assert ".slr-result-content .block" in folded
+    assert '.slr-result-content :is(.block, .form, .panel' in folded
+    assert '#structlitrag-appearance' in folded
+    assert '#structlitrag-search' in folded
     assert "label > span:has(svg)" in folded
     assert ".slr-workspace" in folded
     assert "border-radius: 0" in folded

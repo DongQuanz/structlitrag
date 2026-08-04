@@ -77,16 +77,51 @@ body,
   overflow: visible !important;
 }
 
-/* Remove Gradio's nested rectangular panels. The pane itself is the only
-   product surface; inputs and cards provide the remaining visual hierarchy. */
+/* Gradio adds runtime block/form/panel canvases around components. The
+   rounded pane is the only large surface; component roots and operational
+   wrappers must remain visually transparent in both themes. */
 .gradio-container .slr-workspace,
 .gradio-container .slr-workspace > div,
-.gradio-container .slr-pane > .form,
-.gradio-container .slr-pane > .panel,
+.gradio-container .slr-pane > div,
+.gradio-container .slr-pane .block,
 .gradio-container .slr-pane .form,
-.gradio-container .slr-pane .panel {
+.gradio-container .slr-pane .panel,
+.gradio-container .slr-pane .wrap,
+.gradio-container .slr-pane fieldset,
+.gradio-container .slr-pane .container,
+.gradio-container .slr-pane .prose,
+.gradio-container .slr-pane .markdown,
+.gradio-container .slr-pane .html-container {
+  --block-background-fill: transparent !important;
+  --panel-background-fill: transparent !important;
+  --background-fill-secondary: transparent !important;
+  border-color: transparent !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Keep only the actual switch track and actual button visible. Gradio's
+   component root must not create a second square canvas around either. */
+.slr-switch,
+.slr-switch.block,
+.slr-switch > div,
+.slr-switch .block,
+.slr-switch .form,
+.slr-switch .panel,
+.slr-primary-button,
+.slr-primary-button > div,
+.slr-primary-button .block,
+.slr-primary-button .form,
+.slr-primary-button .wrap,
+.slr-secondary-button,
+.slr-secondary-button > div,
+.slr-secondary-button .block,
+.slr-secondary-button .form,
+.slr-secondary-button .wrap {
   border: 0 !important;
   background: transparent !important;
+  background-color: transparent !important;
   box-shadow: none !important;
 }
 
@@ -366,16 +401,30 @@ body,
 .slr-search-results .panel,
 .slr-search-results fieldset,
 .slr-search-results .wrap,
+.slr-search-results .container,
+.slr-search-results .prose,
+.slr-search-results .markdown,
+.slr-search-results .html-container,
 .slr-result-content,
 .slr-result-content > div,
 .slr-result-content .block,
 .slr-result-content .form,
 .slr-result-content .panel,
 .slr-result-content fieldset,
-.slr-result-content .wrap {
-  border: 0 !important;
+.slr-result-content .wrap,
+.slr-result-content .container,
+.slr-result-content .prose,
+.slr-result-content .markdown,
+.slr-result-content .html-container,
+.slr-result-content [data-testid],
+.slr-search-results [data-testid] {
+  --block-background-fill: transparent !important;
+  --panel-background-fill: transparent !important;
+  --background-fill-secondary: transparent !important;
+  border-color: transparent !important;
   border-radius: 0 !important;
   background: transparent !important;
+  background-color: transparent !important;
   box-shadow: none !important;
 }
 
@@ -665,7 +714,8 @@ button.slr-secondary-button {
   overflow-x: auto;
   border: 1px solid var(--slr-border);
   border-radius: 18px;
-  background: var(--slr-control);
+  background: transparent;
+  box-shadow: none;
 }
 
 .slr-matrix {
@@ -688,7 +738,8 @@ button.slr-secondary-button {
 
 .slr-matrix thead th,
 .slr-matrix tbody th {
-  background: var(--slr-control);
+  background: color-mix(in srgb, var(--slr-surface-solid) 76%, transparent);
+  backdrop-filter: blur(12px);
 }
 
 .slr-matrix thead th {
@@ -736,6 +787,60 @@ button.slr-secondary-button {
 :focus-visible {
   outline: 3px solid rgba(79, 142, 247, 0.50) !important;
   outline-offset: 3px !important;
+}
+
+
+
+/* Flatten late-mounted Gradio canvases. These wrappers appear only after
+   search results or Pane 3 content is rendered and otherwise expose the
+   framework's square gray background. Keep the real controls and our HTML
+   cards visible while making their generated component shells transparent. */
+.slr-topbar :is(.block, .form, .panel, .container, [class*="block"], [class*="panel"]),
+.slr-search-results :is(.block, .form, .panel, .container, [class*="block"], [class*="panel"]),
+.slr-result-content :is(.block, .form, .panel, .container, [class*="block"], [class*="panel"]),
+.slr-result-actions :is(.block, .form, .panel, .container, [class*="block"], [class*="panel"]),
+.slr-primary-button:is(.block, .form, .panel, .container),
+.slr-secondary-button:is(.block, .form, .panel, .container),
+#structlitrag-locale,
+#structlitrag-appearance,
+#structlitrag-search,
+#structlitrag-search-selection,
+#structlitrag-basket-selection,
+#structlitrag-review-dimensions,
+#structlitrag-result-view {
+  --block-background-fill: transparent !important;
+  --panel-background-fill: transparent !important;
+  --background-fill-secondary: transparent !important;
+  border: 0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.slr-search-results,
+.slr-result-content,
+.slr-result-actions {
+  padding: 0 !important;
+}
+
+/* Action rows and dropdowns are layout-only. Their generated Gradio canvases
+   blend into the pane; only the input, pill, or download link is visible. */
+.slr-result-actions,
+.slr-result-actions > div,
+.slr-result-actions .block,
+.slr-result-actions .form,
+.slr-result-actions .panel,
+.slr-result-actions .wrap,
+.slr-search-row,
+.slr-search-row > div,
+.slr-search-row .block,
+.slr-search-row .form,
+.slr-search-row .panel,
+.slr-search-row .wrap {
+  border: 0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
 }
 
 @media (max-width: 760px) {
