@@ -13,7 +13,12 @@ from app.public_matrix import (
     public_matrix_latex_bytes,
     public_matrix_markdown_bytes,
 )
-from app.review_result import PublicReviewResult, build_public_review_result
+from app.review_result import (
+    PublicReviewResult,
+    PublicReviewResultError,
+    build_degraded_public_review_result,
+    build_public_review_result,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,7 +75,13 @@ def build_public_workspace_result(
         validated,
         paper_order=paper_order,
     )
-    related_work = build_public_review_result(validated)
+    try:
+        related_work = build_public_review_result(validated)
+    except PublicReviewResultError:
+        # Presentation failures must not invalidate a canonical Matrix result.
+        # Keep the workspace usable with explicit unavailable Related Work
+        # sections and the validated reference authority.
+        related_work = build_degraded_public_review_result(validated)
     related_markdown = _related_work_markdown(
         related_work,
         validated.request.topic,

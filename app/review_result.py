@@ -279,6 +279,15 @@ def _internal_identities(
     result: GenerateReviewResult,
     records: Sequence[CitationExportRecord],
 ) -> tuple[str, ...]:
+    """Return only high-entropy implementation identities.
+
+    Paper IDs, grounding keys, and BibTeX keys are intentionally excluded.
+    They may legitimately resemble ordinary academic prose or citation text.
+    Short generation labels are also excluded because substring matching them
+    caused valid reviews to fail nondeterministically.
+    """
+
+    del records
     values = [
         result.result_id,
         result.request.request_id,
@@ -289,9 +298,11 @@ def _internal_identities(
     values.extend(request.request_id for request in result.analysis_requests)
     for run in result.analysis_runs:
         values.extend((run.run_id, run.logical_run_key))
-    for record in records:
-        values.extend((record.paper_id, record.grounding_key, record.bibtex_key))
-    return tuple(value for value in values if isinstance(value, str) and value)
+    return tuple(
+        value
+        for value in values
+        if isinstance(value, str) and len(value.strip()) >= 16
+    )
 
 
 def _status_value(value: Any) -> str:
@@ -362,7 +373,10 @@ def _build_public_review_markdown(
     )
     if not is_safe_presentation_text(display):
         _fail("review_text_unsafe")
-    if any(identity in display for identity in _internal_identities(result, citation_records)):
+    if any(
+        identity in display
+        for identity in _internal_identities(result, citation_records)
+    ):
         _fail("review_identity_forbidden")
     return display
 
@@ -523,6 +537,86 @@ def build_public_review_result(result: GenerateReviewResult) -> PublicReviewResu
     )
 
 
+def build_degraded_public_review_result(
+    result: GenerateReviewResult,
+) -> PublicReviewResult:
+    """Build a safe result when narrative projection cannot be completed.
+
+    The canonical generation result and Literature Matrix remain authoritative.
+    This fallback exposes references and explicit unavailable sections instead
+    of making the entire result workspace fail because of presentation text.
+    """
+
+    from src.application.models import GenerateReviewResult
+    from src.output import (
+        LatexReviewDocument,
+        LatexReviewSection,
+        build_workspace_citation_records,
+        review_latex_bytes,
+        workspace_bibtex_bytes,
+    )
+
+    if type(result) is not GenerateReviewResult:
+        raise TypeError("result must be an exact GenerateReviewResult")
+
+    try:
+        validated = GenerateReviewResult.from_dict(result.to_dict())
+        citation_records = build_workspace_citation_records(
+            validated.workspace_export
+        )
+        selected_titles = _selected_titles(validated)
+        references = tuple(
+            format_public_reference(record) for record in citation_records
+        )
+        bibtex_bytes = workspace_bibtex_bytes(validated.workspace_export)
+    except PublicReviewResultError:
+        raise
+    except Exception as exc:
+        raise PublicReviewResultError("canonical_result_invalid") from exc
+
+    sections = tuple(
+        (dimension, _UNAVAILABLE_SYNTHESIS)
+        for dimension in validated.request.dimensions
+    )
+    display = unicodedata.normalize(
+        "NFC",
+        "\n\n".join(
+            f"## {dimension}\n\n{narrative}"
+            for dimension, narrative in sections
+        ).rstrip()
+        + "\n",
+    )
+    markdown_bytes = display.encode("utf-8")
+    latex_bytes = review_latex_bytes(
+        LatexReviewDocument(
+            topic=validated.request.topic,
+            sections=tuple(
+                LatexReviewSection(heading=dimension, narrative=narrative)
+                for dimension, narrative in sections
+            ),
+            selected_titles=selected_titles,
+            references=references,
+            quality_notice=QUALITY_NOTICE,
+            disclaimer=HUMAN_VERIFICATION_DISCLAIMER,
+        )
+    )
+    return PublicReviewResult(
+        sections=sections,
+        review_markdown=display,
+        review_display_markdown=display,
+        review_markdown_bytes=markdown_bytes,
+        review_markdown_sha256=hashlib.sha256(markdown_bytes).hexdigest(),
+        bibtex_bytes=bibtex_bytes,
+        bibtex_sha256=hashlib.sha256(bibtex_bytes).hexdigest(),
+        latex_bytes=latex_bytes,
+        latex_sha256=hashlib.sha256(latex_bytes).hexdigest(),
+        selected_titles=selected_titles,
+        references=references,
+        quality_notice=QUALITY_NOTICE,
+        disclaimer=HUMAN_VERIFICATION_DISCLAIMER,
+    )
+
+
 __all__ = [
     "BIBTEX_FILENAME",
     "BIBTEX_MIME",
@@ -534,6 +628,7 @@ __all__ = [
     "QUALITY_NOTICE",
     "REVIEW_MARKDOWN_FILENAME",
     "REVIEW_MARKDOWN_MIME",
+    "build_degraded_public_review_result",
     "build_public_review_markdown",
     "build_public_review_result",
     "convert_public_citations",

@@ -216,13 +216,10 @@ def run_review_generation(
 
     def execute(effective: ReviewRequestAuthority) -> tuple[Any, bool]:
         def validate_generated_result(candidate: Any) -> None:
+            # The runtime validates canonical generation authority only. Public
+            # projections are presentation concerns and must not make a valid
+            # generated Matrix disappear from the process-local result cache.
             _validate_result_authority(candidate, effective)
-            from app.public_workspace_result import build_public_workspace_result
-
-            build_public_workspace_result(
-                candidate,
-                paper_order=effective.selected_papers,
-            )
 
         return active.runtime.execute_once(
             intent_id=effective.request_authority_id,

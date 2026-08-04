@@ -13,6 +13,7 @@ BASE_CSS = r"""
   --slr-control: #ffffff;
   --slr-control-track: #edf1f7;
   --slr-text: #172033;
+  --slr-brand: #5669f2;
   --slr-muted: #667085;
   --slr-border: #e2e8f0;
   --slr-border-strong: #cbd5e1;
@@ -163,12 +164,15 @@ body,
 }
 
 .slr-wordmark span {
-  color: transparent;
-  background: var(--slr-gradient);
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 0 11px rgba(79, 142, 247, 0.34));
+  color: var(--slr-brand) !important;
+  background: none !important;
+  background-clip: border-box !important;
+  -webkit-background-clip: border-box !important;
+  -webkit-text-fill-color: var(--slr-brand) !important;
+  filter: none !important;
+  text-shadow:
+    0 0 18px color-mix(in srgb, var(--slr-brand) 34%, transparent),
+    0 1px 0 color-mix(in srgb, var(--slr-surface-solid) 70%, transparent);
 }
 
 .slr-topbar-controls {
@@ -350,6 +354,37 @@ body,
   border-color: transparent !important;
   background: transparent !important;
   box-shadow: none !important;
+}
+
+/* Dynamic Gradio components add block/form/fieldset canvases only after they
+   become visible. Flatten those runtime wrappers so paper cards and result
+   content sit directly on the rounded pane surface. */
+.slr-search-results,
+.slr-search-results > div,
+.slr-search-results .block,
+.slr-search-results .form,
+.slr-search-results .panel,
+.slr-search-results fieldset,
+.slr-search-results .wrap,
+.slr-result-content,
+.slr-result-content > div,
+.slr-result-content .block,
+.slr-result-content .form,
+.slr-result-content .panel,
+.slr-result-content fieldset,
+.slr-result-content .wrap {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.slr-search-results fieldset,
+#structlitrag-search-selection fieldset,
+#structlitrag-basket-selection fieldset,
+#structlitrag-review-dimensions fieldset,
+#structlitrag-result-view fieldset {
+  padding: 0 !important;
 }
 
 .slr-pane-header h2 {
@@ -590,11 +625,12 @@ button.slr-secondary-button {
 .slr-segmented fieldset,
 .slr-segmented .wrap {
   display: flex !important;
-  gap: 4px !important;
-  padding: 4px !important;
-  border: 1px solid var(--slr-border) !important;
-  border-radius: 999px !important;
-  background: var(--slr-control-track) !important;
+  gap: 6px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
 }
 
 .slr-segmented input[type="radio"] {
@@ -774,6 +810,7 @@ def appearance_style(appearance: str) -> str:
             "--slr-control": "#fbfdff",
             "--slr-control-track": "#edf3fb",
             "--slr-text": "#152033",
+            "--slr-brand": "#4f63e8",
             "--slr-muted": "#647188",
             "--slr-border": "#dce6f2",
             "--slr-border-strong": "#c8d6e7",
@@ -812,6 +849,7 @@ def appearance_style(appearance: str) -> str:
             "--slr-control": "#0f1726",
             "--slr-control-track": "#1c293d",
             "--slr-text": "#f6f8fc",
+            "--slr-brand": "#a9b8ff",
             "--slr-muted": "#a8b3c7",
             "--slr-border": "#2b3850",
             "--slr-border-strong": "#3a4860",
