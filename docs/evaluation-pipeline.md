@@ -1,4 +1,4 @@
-# Evaluation Tasks 1–6: frozen baseline, audits, and ablations
+# Evaluation Tasks 1–7: frozen baseline, audits, ablations, and report
 
 This document starts from a clean StructLitRAG repository checkout. Tasks 1–4 form the frozen baseline evaluation chain. Task 5 branches from Task 1 and evaluates retrieval without model calls. Task 6 then selects three Task 5 configurations for model-backed end-to-end comparison:
 
@@ -16,6 +16,10 @@ Task 1 exact-five PDFs/local materialization
 Task 5 retrieval-only ablation
     ↓ selects three configurations for
 Task 6 selected end-to-end ablation
+
+Tasks 1–6 completed retained artifacts
+    ↓ consolidated by
+Task 7 comparison tables and evaluation report
 ```
 
 Task 3 cannot be executed against arbitrary application output. It consumes the exact twenty
@@ -33,7 +37,7 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements-dev.txt
 ```
 
-Verify the packages needed across Tasks 1–6:
+Verify the packages needed across Tasks 1–7:
 
 ```bash
 python - <<'PY'
@@ -514,3 +518,34 @@ judgments.
 
 See [Evaluation Task 6](evaluation-end-to-end-ablation.md) for the retained artifact structure and
 selection policy.
+
+## Task 7 — comparison tables and evaluation report
+
+Task 7 consumes the completed retained outputs from Tasks 1-6 and generates deterministic CSV,
+Markdown, and JSON comparisons. It performs no provider or model calls.
+
+### Preflight
+
+```bash
+python scripts/run_evaluation_report.py preflight
+```
+
+### Generate
+
+```bash
+python scripts/run_evaluation_report.py generate
+```
+
+### Inspect
+
+```bash
+python scripts/run_evaluation_report.py status
+```
+
+```bash
+sed -n '1,240p' \
+  data/evaluation/benchmark-v2-report/evaluation-report.md
+```
+
+See [Evaluation Task 7](evaluation-report.md) for the complete artifact list and interpretation
+boundaries.

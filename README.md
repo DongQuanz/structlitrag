@@ -122,7 +122,7 @@ readiness receipt is tracked at
 cache with `python scripts/prepare_benchmark_corpus.py --from-app-cache`, or reacquire the exact
 versions with `python scripts/prepare_benchmark_corpus.py --download-arxiv`. The frozen
 baseline, BERTScore, manual-audit, retrieval-ablation, and selected end-to-end-ablation procedures are documented in
-[Evaluation Tasks 1–6](docs/evaluation-pipeline.md).
+[Evaluation Tasks 1–7](docs/evaluation-pipeline.md).
 
 ## Application workflow
 
@@ -307,9 +307,9 @@ content restrictions, and scanner behavior.
   boundaries.
 - [Artifact and security policy](docs/artifact-policy.md) — tracked-artifact allowlists
   and privacy rules.
-- [Evaluation Tasks 1–6](docs/evaluation-pipeline.md) — rebuild the exact-five source
+- [Evaluation Tasks 1–7](docs/evaluation-pipeline.md) — rebuild the exact-five source
   authority, execute the frozen baseline, compute pinned BERTScore, run blinded manual audits,
-  execute the retrieval-only ablation, and compare selected configurations end to end.
+  execute the retrieval-only ablation, compare selected configurations end to end, and generate the consolidated comparison report.
 - [Manual audit workflow](docs/evaluation-manual.md) — citation support, grounding, numerical
   preservation, and human-rubric review.
 
