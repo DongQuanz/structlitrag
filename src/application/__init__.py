@@ -238,6 +238,7 @@ __all__ = [
     "canonical_arxiv_id",
     "resolve_literature_search",
     "search_literature",
+    "search_literature_resilient",
     "MIN_RESULTS_BEFORE_FALLBACK",
     "QUERY_PLAN_SCHEMA_VERSION",
     "RRF_K",
