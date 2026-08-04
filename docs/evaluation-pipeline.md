@@ -1,8 +1,6 @@
-# Evaluation Tasks 1–5: corpus, baseline, BERTScore, manual audits, and retrieval ablation
+# Evaluation Tasks 1–6: frozen baseline, audits, and ablations
 
-This document starts from a clean StructLitRAG repository checkout. Tasks 1–4 form the
-end-to-end evaluation chain; Task 5 branches from Task 1 and evaluates retrieval without model
-provider calls:
+This document starts from a clean StructLitRAG repository checkout. Tasks 1–4 form the frozen baseline evaluation chain. Task 5 branches from Task 1 and evaluates retrieval without model calls. Task 6 then selects three Task 5 configurations for model-backed end-to-end comparison:
 
 ```text
 Task 1 exact-five corpus/index
@@ -16,6 +14,8 @@ Task 4 blinded citation/grounding/numerical audits
 Task 1 exact-five PDFs/local materialization
     ↓ independently required by
 Task 5 retrieval-only ablation
+    ↓ selects three configurations for
+Task 6 selected end-to-end ablation
 ```
 
 Task 3 cannot be executed against arbitrary application output. It consumes the exact twenty
@@ -33,7 +33,7 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements-dev.txt
 ```
 
-Verify the packages needed across Tasks 1–5:
+Verify the packages needed across Tasks 1–6:
 
 ```bash
 python - <<'PY'
@@ -172,8 +172,20 @@ paired `fixed_local` and offline `arxiv_replay` source authorities.
 cp benchmark/baseline_pricing.example.json benchmark/baseline_pricing.local.json
 ```
 
-Edit the local file and replace the placeholders with conservative current rates per one million
-tokens. The local file is ignored by Git.
+The tracked example uses one conservative shared ceiling for the two frozen models:
+
+```json
+{
+  "currency": "USD",
+  "unit_tokens": 1000000,
+  "input_rate": "3",
+  "output_rate": "15"
+}
+```
+
+The rates are **dollars per one million tokens**, not dollars per one billion tokens and not
+micro-dollars. Values such as `2000` and `6000` therefore mean $2,000 and $6,000 per million
+tokens and are rejected as a unit error. The local file is ignored by Git.
 
 ### Configure the provider credential
 
@@ -210,6 +222,24 @@ python scripts/run_baseline_benchmark.py execute \
 
 The runner is append-only and resumable. Re-run the exact same command after an interruption.
 Completed terminal items are not delivered again.
+
+A `stopped_unknown_execution` item means a reservation was written but no trustworthy receipt was
+retained. Diagnose it before retrying:
+
+```bash
+python scripts/run_baseline_benchmark.py diagnose
+```
+
+When the report shows zero completed items, archive the failed attempt while acknowledging that the
+first provider request may have been charged:
+
+```bash
+python scripts/run_baseline_benchmark.py recover \
+  --acknowledge-possible-charge
+```
+
+Correct the pricing file, run preflight again, then execute. Recovery never deletes the old output;
+it renames it to a timestamped quarantine directory.
 
 ### Inspect Task 2
 
@@ -410,3 +440,77 @@ python scripts/run_retrieval_ablation.py execute --offline
 BERTScore is a secondary semantic-similarity metric. It does not establish citation support,
 factual correctness, grounding, or numerical preservation. Those are provided by Task 4
 through retained evidence and blinded human judgments.
+
+## Task 6 — selected end-to-end ablations
+
+Task 6 consumes the complete 80-item Task 5 retrieval result. Its frozen policy selects:
+
+1. the baseline configuration;
+2. the strongest non-baseline configuration;
+3. the weakest remaining configuration.
+
+It evaluates five audited support questions, one per canonical dimension, for 15 total generation
+items and at most 105 provider calls.
+
+### Preflight
+
+```bash
+python scripts/run_end_to_end_ablation.py preflight \
+  --pricing benchmark/baseline_pricing.local.json
+```
+
+### Execute or resume
+
+```bash
+python scripts/run_end_to_end_ablation.py execute \
+  --pricing benchmark/baseline_pricing.local.json \
+  --authorize-provider-calls
+```
+
+### Diagnose or recover a zero-completion unknown boundary
+
+```bash
+python scripts/run_end_to_end_ablation.py diagnose
+python scripts/run_end_to_end_ablation.py recover \
+  --acknowledge-possible-charge
+```
+
+### Inspect generation status
+
+```bash
+python scripts/run_end_to_end_ablation.py status
+```
+
+Required state before scoring:
+
+```text
+generation_completed: true
+item_count: 15
+configuration_count: 3
+```
+
+### Compute Task 6 BERTScore
+
+First model-backed metric run:
+
+```bash
+python scripts/run_end_to_end_ablation.py score \
+  --pricing benchmark/baseline_pricing.local.json \
+  --authorize-model-download
+```
+
+Later offline rerun:
+
+```bash
+python scripts/run_end_to_end_ablation.py score \
+  --pricing benchmark/baseline_pricing.local.json \
+  --offline
+```
+
+The generated comparison includes completion, success/degradation, citation validation, synthesis
+contract compliance, token usage, latency, cost, and BERTScore by selected configuration. Task 4
+remains the authority for human citation-support, grounding, numerical-preservation, and usefulness
+judgments.
+
+See [Evaluation Task 6](evaluation-end-to-end-ablation.md) for the retained artifact structure and
+selection policy.

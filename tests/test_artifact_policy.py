@@ -138,7 +138,7 @@ def test_default_cli_scans_current_tracked_artifact_fixtures(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     assert main([]) == 0
-    assert "Artifact policy check passed: 10 file(s) scanned." in capsys.readouterr().out
+    assert "Artifact policy check passed: 11 file(s) scanned." in capsys.readouterr().out
 
 
 def test_ci_workflow_is_valid_yaml_and_runs_required_gates() -> None:

@@ -204,3 +204,26 @@ suite = BenchmarkSuiteV2.from_paths(
 The loader rejects duplicate or unversioned IDs, unknown fields, changed hashes, invalid
 dimensions, mixed authorities, paper-set/order drift, budget drift, post-output subset changes,
 private paths, secret-shaped values, and raw paper/provider/model content.
+
+## Evaluation Task 6: selected end-to-end ablation
+
+Task 6 consumes the complete Task 5 retrieval result and deterministically selects the baseline,
+the strongest non-baseline configuration, and the weakest remaining configuration. It evaluates
+five support questions through retrieval, extraction, and synthesis for 15 model-backed items.
+
+Operate it through:
+
+```bash
+python scripts/run_end_to_end_ablation.py preflight \
+  --pricing benchmark/baseline_pricing.local.json
+
+python scripts/run_end_to_end_ablation.py execute \
+  --pricing benchmark/baseline_pricing.local.json \
+  --authorize-provider-calls
+
+python scripts/run_end_to_end_ablation.py score \
+  --pricing benchmark/baseline_pricing.local.json \
+  --authorize-model-download
+```
+
+See `docs/evaluation-end-to-end-ablation.md` for selection, recovery, and artifact details.

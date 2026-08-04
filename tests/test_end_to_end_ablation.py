@@ -1,0 +1,100 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from src.evaluation.end_to_end_ablation import (
+    EndToEndAblationPlan,
+    _select_configurations,
+    diagnose_end_to_end_ablation,
+    recover_end_to_end_ablation,
+)
+from src.evaluation.retrieval_ablation import RetrievalAblationPlan
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_end_to_end_plan_is_frozen_and_selects_five_support_questions() -> None:
+    plan = EndToEndAblationPlan.from_path(ROOT / "benchmark/end_to_end_ablation_v1.json")
+
+    assert plan.protocol_version == "end-to-end-ablation-v1"
+    assert plan.selected_configuration_count == 3
+    assert plan.baseline_configuration == "baseline"
+    assert len(plan.support_subset_question_ids) == 5
+    assert plan.max_logical_calls_per_item == 7
+
+
+def test_selection_is_baseline_best_and_deliberately_weak() -> None:
+    plan = EndToEndAblationPlan.from_path(ROOT / "benchmark/end_to_end_ablation_v1.json")
+    retrieval_plan = RetrievalAblationPlan.from_path(
+        ROOT / "benchmark/retrieval_ablation_v1.json"
+    )
+    summaries = []
+    for index, config in enumerate(retrieval_plan.configurations):
+        value = 0.5 + index / 100
+        summaries.append(
+            {
+                "config_key": config.key,
+                "overall": {
+                    "primary_recall": value,
+                    "ndcg": value,
+                    "graded_precision": value,
+                    "mrr_primary": value,
+                    "context_recall": value,
+                },
+            }
+        )
+    selected = _select_configurations(
+        plan=plan,
+        retrieval_plan=retrieval_plan,
+        retrieval_summary={"configurations": summaries},
+    )
+
+    assert [item.role for item in selected] == [
+        "baseline",
+        "best_retrieval",
+        "weak_retrieval",
+    ]
+    assert selected[0].configuration.key == "baseline"
+    assert selected[1].configuration.key == retrieval_plan.configurations[-1].key
+    assert selected[2].configuration.key == retrieval_plan.configurations[1].key
+
+
+def test_recovery_archives_only_zero_completed_runs(tmp_path: Path) -> None:
+    output = tmp_path / "task6"
+    items = output / "items"
+    items.mkdir(parents=True)
+    terminal = {
+        "schema_version": 1,
+        "item_id": "a" * 64,
+        "plan_id": "b" * 64,
+        "software_commit": "c" * 40,
+        "config_role": "baseline",
+        "config_key": "baseline",
+        "config_id": "d" * 64,
+        "question_id": "RBV2-Q001",
+        "dimension": "Problem",
+        "status": "stopped_unknown_execution",
+        "outcome": "unknown",
+        "diagnostic_code": "reservation_without_retained_result",
+        "result_id": None,
+        "candidate_sha256": None,
+        "reference_sha256": "e" * 64,
+        "contract_compliant": False,
+        "citations_validated": False,
+        "usage": {},
+    }
+    (items / f"terminal-{'a' * 64}.json").write_text(json.dumps(terminal), encoding="utf-8")
+
+    diagnosis = diagnose_end_to_end_ablation(output)
+    assert diagnosis["recoverable_without_completed_item_replay"] is True
+
+    with pytest.raises(PermissionError):
+        recover_end_to_end_ablation(output, acknowledge_possible_charge=False)
+
+    result = recover_end_to_end_ablation(output, acknowledge_possible_charge=True)
+    assert result["recovered"] is True
+    assert not output.exists()
+    assert Path(str(result["archived_output_root"])).is_dir()
