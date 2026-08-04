@@ -210,7 +210,18 @@ class CitationExportRecord:
 def _observed_registry_papers(
     export: WorkspaceExport,
     canonical: Mapping[str, Any],
+    summaries: Mapping[str, Mapping[str, Any]],
 ) -> set[str]:
+    """Validate each run-local citation registry against its observed subset.
+
+    Analysis runs are dimension-specific. A retrieval may legitimately observe only a
+    subset of the selected papers, so its local render numbers can start at one even
+    when those papers have different render numbers in the complete workspace
+    registry. The run-local identity remains valid when it is exactly the deterministic
+    registry for that observed subset. Public renderers later translate those local
+    grounding keys onto the complete workspace numbering.
+    """
+
     observed: set[str] = set()
     for run in export.analysis_runs:
         supplied = run.sprint2_result.get("citation_registry")
@@ -218,13 +229,31 @@ def _observed_registry_papers(
             continue
         if not isinstance(supplied, list):
             _fail("citation_registry_invalid")
+
+        supplied_by_paper: dict[str, Mapping[str, Any]] = {}
         for item in supplied:
             if not isinstance(item, Mapping):
                 _fail("citation_registry_invalid")
             paper_id = item.get("paper_id")
             if not isinstance(paper_id, str) or paper_id not in canonical:
                 _fail("citation_registry_unknown_paper")
-            expected = canonical[paper_id]
+            if paper_id in supplied_by_paper:
+                _fail("citation_registry_invalid")
+            supplied_by_paper[paper_id] = item
+
+        try:
+            expected_subset = CitationRegistry.from_paper_summaries(
+                {paper_id: summaries[paper_id] for paper_id in supplied_by_paper}
+            )
+        except Exception:
+            _fail("citation_registry_invalid")
+
+        expected_by_paper = {entry.paper_id: entry for entry in expected_subset.entries}
+        if set(expected_by_paper) != set(supplied_by_paper):
+            _fail("citation_registry_invalid")
+
+        for paper_id, item in supplied_by_paper.items():
+            expected = expected_by_paper[paper_id]
             if (
                 item.get("grounding_key") != expected.grounding_key
                 or item.get("render_number") != expected.render_number
@@ -261,7 +290,7 @@ def build_workspace_citation_records(
     except Exception:
         _fail("citation_registry_invalid")
     canonical = {entry.paper_id: entry for entry in registry.entries}
-    observed = _observed_registry_papers(export, canonical)
+    observed = _observed_registry_papers(export, canonical, summaries)
 
     metadata: dict[str, Mapping[str, Any]] = {}
     key_inputs: list[tuple[str, tuple[str, ...], int | str | None, str | None]] = []

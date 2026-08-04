@@ -166,7 +166,7 @@ def _atomic_write_text(path: Path, text: str) -> None:
     )
     temporary_path = Path(temporary_name)
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as file:
             file.write(text)
             file.flush()
             os.fsync(file.fileno())
@@ -230,6 +230,22 @@ class IndexBuildConfig:
             index_type=str(manifest.index["type"]),
             metadata_schema_version=int(manifest.index["metadata_schema_version"]),
         )
+
+
+def compute_index_id(*, corpus_id: str, config: IndexBuildConfig) -> str:
+    """Return the normative index identity without inspecting or building an index."""
+    _sha256(corpus_id, "corpus_id")
+    if not isinstance(config, IndexBuildConfig):
+        raise TypeError("config must be an IndexBuildConfig")
+    return identity_digest(
+        {
+            "identity_type": "index",
+            "identity_version": IDENTITY_VERSION,
+            "corpus_id": corpus_id,
+            "embedding": config.embedding,
+            "index": config.index,
+        }
+    )
 
 
 @dataclass(frozen=True)
@@ -304,7 +320,7 @@ class IndexManifest:
         _reject_absolute_paths(normalized_extensions, "$.extensions")
         object.__setattr__(self, "extensions", normalized_extensions)
 
-        expected_index_id = identity_digest(self.identity_fields())
+        expected_index_id = compute_index_id(corpus_id=self.corpus_id, config=config)
         if self.index_id != expected_index_id:
             raise ValueError("index_id does not match the normative index identity")
 
@@ -330,16 +346,9 @@ class IndexManifest:
         metadata_sha256: str,
         extensions: Mapping[str, Any] | None = None,
     ) -> IndexManifest:
-        identity = {
-            "identity_type": "index",
-            "identity_version": IDENTITY_VERSION,
-            "corpus_id": corpus.corpus_id,
-            "embedding": config.embedding,
-            "index": config.index,
-        }
         return cls(
             schema_version=cls.SCHEMA_VERSION,
-            index_id=identity_digest(identity),
+            index_id=compute_index_id(corpus_id=corpus.corpus_id, config=config),
             created_at=created_at,
             corpus_id=corpus.corpus_id,
             chunks_digest=corpus.chunks_digest,

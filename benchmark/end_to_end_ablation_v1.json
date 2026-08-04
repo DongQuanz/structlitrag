@@ -1,0 +1,42 @@
+{
+  "baseline_configuration": "baseline",
+  "max_logical_calls_per_item": 7,
+  "max_transport_attempts_per_item": 7,
+  "metrics": [
+    "completion_rate",
+    "successful_outcome_rate",
+    "degraded_outcome_rate",
+    "citation_validation_rate",
+    "contract_compliance_rate",
+    "input_tokens",
+    "output_tokens",
+    "monetary_cost_usd",
+    "elapsed_ms",
+    "bertscore_precision",
+    "bertscore_recall",
+    "bertscore_f1"
+  ],
+  "paper_set_id": "2c6413fc968be539206f8be2983e75cf8158bb710677a7348cd0eada180bc550",
+  "plan_id": "4a0466bff78de14b6cedfbddd2eb0cde88e1b5eeca0a9c4e47a95c372f04a235",
+  "protocol_version": "end-to-end-ablation-v1",
+  "question_set_id": "23850d778387b11bc5ee18b19c04ff0a201eb3cb917d12688193a0408ee01465",
+  "retrieval_plan_id": "fd7514857acfcc98f5f2a91576450b99f3f1488fc8febd248dd27d5728b910dc",
+  "schema_version": 1,
+  "search_k": 50,
+  "selected_configuration_count": 3,
+  "selection_metric_order": [
+    "primary_recall",
+    "ndcg",
+    "graded_precision",
+    "mrr_primary",
+    "context_recall"
+  ],
+  "source_mode": "fixed_local",
+  "support_subset_question_ids": [
+    "RBV2-Q001",
+    "RBV2-Q003",
+    "RBV2-Q005",
+    "RBV2-Q007",
+    "RBV2-Q009"
+  ]
+}

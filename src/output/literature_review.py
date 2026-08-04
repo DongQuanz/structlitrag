@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from collections.abc import Mapping
 from typing import Any
@@ -9,7 +10,7 @@ from typing import Any
 from src.application.models import WorkspaceExport
 from src.dimensions import CANONICAL_DIMENSIONS
 
-from .citation_export import build_workspace_citation_records
+from .citation_export import CitationExportRecord, build_workspace_citation_records
 from .exporter import validate_workspace_export, workspace_export_to_dict
 from .json_export import load_workspace_export
 
@@ -22,6 +23,7 @@ _HEADINGS = {
     "Results": "Reported Results",
     "Limitations": "Limitations and Research Gaps",
 }
+_BRACKET_TOKEN_RE = re.compile(r"\[([^\[\]\r\n]+)\]")
 
 
 def _escape(value: Any, *, table: bool = False) -> str:
@@ -51,10 +53,46 @@ def _selected_runs(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     return {dimension: runs[run_id] for dimension, run_id in selected.items() if run_id in runs}
 
 
+def _canonicalize_run_citations(
+    value: Any,
+    run: Mapping[str, Any],
+    records: tuple[CitationExportRecord, ...],
+) -> str:
+    text = _paragraph(value)
+    canonical_by_paper = {record.paper_id: record.grounding_key for record in records}
+    aliases = {record.grounding_key: record.grounding_key for record in records}
+    supplied = run["sprint2_result"].get("citation_registry")
+    if isinstance(supplied, list):
+        for item in supplied:
+            if not isinstance(item, Mapping):
+                continue
+            paper_id = item.get("paper_id")
+            grounding_key = item.get("grounding_key")
+            if (
+                isinstance(paper_id, str)
+                and paper_id in canonical_by_paper
+                and isinstance(grounding_key, str)
+                and grounding_key
+            ):
+                aliases[grounding_key] = canonical_by_paper[paper_id]
+
+    def replace_token(match: re.Match[str]) -> str:
+        token = match.group(1).strip()
+        if token in aliases:
+            return f"[{aliases[token]}]"
+        segments = tuple(part.strip() for part in re.split(r"[;,]", token))
+        if len(segments) > 1 and all(segment in aliases for segment in segments):
+            return "[" + ", ".join(aliases[segment] for segment in segments) + "]"
+        return match.group(0)
+
+    return _BRACKET_TOKEN_RE.sub(replace_token, text)
+
+
 def _render_dimension(
     lines: list[str],
     dimension: str,
     run: Mapping[str, Any] | None,
+    records: tuple[CitationExportRecord, ...],
 ) -> None:
     lines.extend([f"## {_HEADINGS[dimension]}", ""])
     if run is None:
@@ -80,7 +118,7 @@ def _render_dimension(
         lines.extend([f"> Warning: {_escape(warning)}", ""])
     for failure in result.get("validation_failures", []):
         lines.extend([f"> Validation state: {_escape(failure)}", ""])
-    lines.extend([_paragraph(result.get("synthesis")), ""])
+    lines.extend([_canonicalize_run_citations(result.get("synthesis"), run, records), ""])
 
 
 def _render_matrix(lines: list[str], payload: Mapping[str, Any]) -> None:
@@ -138,6 +176,7 @@ def render_literature_review(export: WorkspaceExport) -> str:
     matrix = payload["literature_matrix"]
     topic = _escape(matrix.get("topic"))
     selected = _selected_runs(payload)
+    citation_records = build_workspace_citation_records(export)
     lines = [
         f"# Literature Review: {topic}",
         "",
@@ -153,7 +192,7 @@ def render_literature_review(export: WorkspaceExport) -> str:
         "",
     ]
     for dimension in CANONICAL_DIMENSIONS:
-        _render_dimension(lines, dimension, selected.get(dimension))
+        _render_dimension(lines, dimension, selected.get(dimension), citation_records)
     _render_matrix(lines, payload)
     _render_references(lines, export)
     text = unicodedata.normalize("NFC", "\n".join(lines))

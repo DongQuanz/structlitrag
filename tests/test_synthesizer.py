@@ -1046,3 +1046,6 @@ def test_fallback_preserves_decimal_and_abbreviation_text() -> None:
     assert "92.5%" in result
     assert "e.g." in result
     assert "under shift conditions" in result
+    assert "For vision transformer" not in result
+    assert "contributes evidence" not in result
+    assert result.startswith("Metrics Study reports the following findings")

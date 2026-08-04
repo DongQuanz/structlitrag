@@ -8,14 +8,13 @@ Spec:
   - Return a list of metadata with exactly 7 required keys
   - pdf_url constructed from get_short_id() — do NOT use result.pdf_url
   - Filter out [WITHDRAWN] papers and papers with empty abstracts
-  - time.sleep(0.4) handled by Client's delay_seconds (not inside the loop)
+  - One shared arxiv 4.0.0 Client owns conservative request spacing and retry
   - Guard max_results > 2000 -> raise ValueError
-  - Retry up to MAX_RETRIES times on network-related errors only, exponential backoff 2**attempt
+  - Exact package exceptions propagate after the client's sole bounded retry
 """
 
 import logging
-import time
-import urllib.error
+import threading
 from typing import Optional
 
 import arxiv
@@ -25,15 +24,40 @@ logger = logging.getLogger(__name__)
 # Exactly 7 required keys as per spec
 REQUIRED_KEYS = ["id", "title", "authors", "year", "abstract", "pdf_url", "categories"]
 
-# arXiv Terms of Service: max 3 requests/second -> use 0.4s delay between pages
-SLEEP_BETWEEN_CALLS = 0.4
-MAX_RETRIES = 3
+# arxiv 4.0.0 defaults to a conservative three-second delay. One retry remains
+# inside the stateful package client so there is exactly one retry authority.
+SLEEP_BETWEEN_CALLS = 3.0
+MAX_RETRIES = 1
 ARXIV_MAX_RESULTS = 2000  # arXiv API hard limit
+ARXIV_PAGE_SIZE = 100
 
 # Fetch extra raw results so filtering withdrawn/empty papers still has a chance
 # to return the requested number of valid papers.
 EXTRA_RESULTS_BUFFER = 20
 EXTRA_RESULTS_MULTIPLIER = 2
+
+_SHARED_CLIENT: arxiv.Client | None = None
+_SHARED_CLIENT_LOCK = threading.Lock()
+
+
+def get_shared_arxiv_client() -> arxiv.Client:
+    """Return the process-wide stateful client that owns spacing and retry."""
+    global _SHARED_CLIENT
+    with _SHARED_CLIENT_LOCK:
+        if _SHARED_CLIENT is None:
+            _SHARED_CLIENT = arxiv.Client(
+                page_size=ARXIV_PAGE_SIZE,
+                delay_seconds=SLEEP_BETWEEN_CALLS,
+                num_retries=MAX_RETRIES,
+            )
+        return _SHARED_CLIENT
+
+
+def _reset_shared_arxiv_client_for_tests() -> None:
+    """Reset only the lazy process client; tests inject no external state."""
+    global _SHARED_CLIENT
+    with _SHARED_CLIENT_LOCK:
+        _SHARED_CLIENT = None
 
 
 def search_papers(
@@ -41,6 +65,9 @@ def search_papers(
     max_results: int = 50,
     sort_by: arxiv.SortCriterion = arxiv.SortCriterion.Relevance,
     category_filter: Optional[str] = None,
+    *,
+    client: arxiv.Client | None = None,
+    raw_result_limit: int | None = None,
 ) -> list[dict]:
     """
     Search for papers on arXiv and return a list of metadata dicts.
@@ -71,7 +98,11 @@ def search_papers(
     if category_filter:
         search_query = f"{search_query} AND cat:{category_filter}"
 
-    raw_fetch_limit = _compute_raw_fetch_limit(max_results)
+    raw_fetch_limit = (
+        _compute_raw_fetch_limit(max_results)
+        if raw_result_limit is None
+        else _validate_raw_result_limit(raw_result_limit, max_results=max_results)
+    )
 
     logger.info(
         "Searching arXiv: query='%s', target_valid_results=%s, raw_fetch_limit=%s",
@@ -80,13 +111,7 @@ def search_papers(
         raw_fetch_limit,
     )
 
-    # Use Client with built-in rate limiting via delay_seconds.
-    # Set num_retries=0 so the outer retry loop has full control over backoff.
-    client = arxiv.Client(
-        page_size=min(raw_fetch_limit, 100),  # arXiv API page limit is 100
-        delay_seconds=SLEEP_BETWEEN_CALLS,
-        num_retries=0,
-    )
+    effective_client = client if client is not None else get_shared_arxiv_client()
 
     search = arxiv.Search(
         query=search_query,
@@ -94,38 +119,14 @@ def search_papers(
         sort_by=sort_by,
     )
 
-    results: list[dict] = []
-    skipped = 0
-
-    # Retry only on network-related errors with exponential backoff.
-    for attempt in range(MAX_RETRIES):
-        try:
-            results, skipped = _collect_valid_papers(
-                client=client,
-                search=search,
-                max_results=max_results,
-            )
-            break
-
-        except (
-            urllib.error.URLError,
-            TimeoutError,
-            ConnectionError,
-            OSError,
-        ) as e:
-            if attempt < MAX_RETRIES - 1:
-                wait_time = 2**attempt
-                logger.warning(
-                    "  Network error (attempt %s/%s): %s. Retrying from scratch in %ss...",
-                    attempt + 1,
-                    MAX_RETRIES,
-                    e,
-                    wait_time,
-                )
-                time.sleep(wait_time)
-            else:
-                logger.error("  Failed after %s retries: %s", MAX_RETRIES, e)
-                raise
+    # The installed client's exact package retry implementation is the sole
+    # transport retry authority. Package exceptions propagate for safe service
+    # classification after its bounded retry is exhausted.
+    results, skipped = _collect_valid_papers(
+        client=effective_client,
+        search=search,
+        max_results=max_results,
+    )
 
     if skipped:
         logger.info("  Total skipped: %s invalid papers", skipped)
@@ -136,11 +137,6 @@ def search_papers(
         max_results,
         skipped,
     )
-    print(
-        f"  Retrieved {len(results)}/{max_results} requested papers "
-        f"(skipped {skipped} invalid papers)"
-    )
-
     return results
 
 
@@ -169,6 +165,14 @@ def _compute_raw_fetch_limit(max_results: int) -> int:
     fetch_with_buffer = max_results + EXTRA_RESULTS_BUFFER
     fetch_with_multiplier = max_results * EXTRA_RESULTS_MULTIPLIER
     return min(ARXIV_MAX_RESULTS, max(fetch_with_buffer, fetch_with_multiplier))
+
+
+def _validate_raw_result_limit(raw_result_limit: int, *, max_results: int) -> int:
+    if isinstance(raw_result_limit, bool) or not isinstance(raw_result_limit, int):
+        raise ValueError("raw_result_limit must be an integer")
+    if not max_results <= raw_result_limit <= ARXIV_MAX_RESULTS:
+        raise ValueError(f"raw_result_limit must be between max_results and {ARXIV_MAX_RESULTS}")
+    return raw_result_limit
 
 
 def _collect_valid_papers(

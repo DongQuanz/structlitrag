@@ -64,6 +64,19 @@ _REVIEW_NAMES = frozenset(
         "render_literature_review_from_json",
     }
 )
+_LATEX_EXPORT_NAMES = frozenset(
+    {
+        "LATEX_EXPORT_FORMAT_VERSION",
+        "MAX_LATEX_DOCUMENT_CHARACTERS",
+        "MAX_LATEX_FIELD_CHARACTERS",
+        "LatexExportError",
+        "LatexReviewDocument",
+        "LatexReviewSection",
+        "escape_latex",
+        "render_review_latex",
+        "review_latex_bytes",
+    }
+)
 
 __all__ = sorted(
     _CITATION_EXPORT_NAMES
@@ -72,6 +85,7 @@ __all__ = sorted(
     | _MARKDOWN_EXPORT_NAMES
     | _MATRIX_NAMES
     | _REVIEW_NAMES
+    | _LATEX_EXPORT_NAMES
 )
 
 
@@ -89,6 +103,8 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module("src.output.matrix_builder"), name)
     if name in _REVIEW_NAMES:
         return getattr(import_module("src.output.literature_review"), name)
+    if name in _LATEX_EXPORT_NAMES:
+        return getattr(import_module("src.output.latex_export"), name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 

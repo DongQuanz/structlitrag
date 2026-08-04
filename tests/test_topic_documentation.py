@@ -15,25 +15,35 @@ PUBLIC = (
 
 
 def test_public_docs_describe_both_local_workflows_and_review_limits() -> None:
-    text = re.sub(
+    usage = re.sub(
         r"\s+",
         " ",
-        "\n".join(path.read_text(encoding="utf-8") for path in PUBLIC),
+        (ROOT / "docs" / "application-usage.md").read_text(encoding="utf-8"),
     ).casefold()
     for required in (
-        "topic to review",
-        "fixed/local corpus",
-        "prepare exact corpus plan",
-        "separate",
+        "fixed corpus",
+        "arxiv",
+        "search arxiv",
+        "select at least two papers",
+        "canonical dimensions",
+        "generate literature review",
+        "download review markdown",
+        "download bibtex",
+        "start another review",
         "canonical json",
-        "literature-review draft",
         "human verification",
         "not a systematic review",
-        "not a systematic",
-        "not a systematic review or publication-ready manuscript",
         "reset",
     ):
-        assert required in text
+        assert required in usage
+    for obsolete in (
+        "load and inspect fixed/local corpus",
+        "prepare exact corpus plan",
+        "confirm exact corpus plan",
+        "build or reuse compatible index",
+        "prepare review and exports",
+    ):
+        assert obsolete not in usage
 
 
 def test_public_docs_do_not_claim_deferred_capabilities() -> None:

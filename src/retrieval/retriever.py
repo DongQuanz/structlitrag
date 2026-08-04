@@ -7,14 +7,23 @@ literature-review dimension using a prebuilt FAISS index.
 
 import json
 import logging
-import re
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
-from src.dimensions import CANONICAL_DIMENSIONS
+from src.retrieval.query_policy import (
+    DIMENSION_QUERIES as DIMENSION_QUERIES,
+)
+from src.retrieval.query_policy import (
+    VALID_DIMENSIONS,
+    build_dimension_query,
+)
+from src.retrieval.ranking_policy import (
+    prioritize_results_candidates,
+    results_evidence_score,
+)
 
 try:
     from src.retrieval.indexer import MODEL_NAME, load_index
@@ -25,24 +34,9 @@ except ModuleNotFoundError:
 
 logger = logging.getLogger(__name__)
 
-DIMENSION_QUERIES: dict[str, str] = dict(
-    zip(
-        CANONICAL_DIMENSIONS,
-        (
-            "{topic}: research problem, challenge, motivation, gap in literature",
-            "{topic}: proposed method, model architecture, algorithm, approach",
-            "{topic}: dataset, benchmark, evaluation data, corpus, experimental setup",
-            (
-                "{topic}: experimental results, quantitative performance metrics, accuracy, "
-                "SOTA benchmark comparison, ablation study, improvement, outperforms baseline"
-            ),
-            "{topic}: limitations, future work, weaknesses, drawbacks, scope",
-        ),
-        strict=True,
-    )
-)
+# Compatibility alias for accepted tests and downstream callers.
+_build_query = build_dimension_query
 
-VALID_DIMENSIONS = list(CANONICAL_DIMENSIONS)
 MAX_CHUNKS_PER_PAPER = 2
 DEFAULT_SEARCH_K = 50
 
@@ -57,57 +51,9 @@ REQUIRED_OUTPUT_KEYS = [
 ]
 REQUIRED_METADATA_KEYS = ("chunk_id", "paper_id", "title", "authors", "year")
 
-_MIN_RESULTS_EVIDENCE_SCORE = 3
-_RESULTS_EVIDENCE_PATTERNS: tuple[tuple[re.Pattern[str], int], ...] = (
-    (re.compile(r"\b(?:results?|findings?)\b", flags=re.IGNORECASE), 1),
-    (re.compile(r"\b(?:experiments?|experimental|evaluation)\b", flags=re.IGNORECASE), 1),
-    (re.compile(r"\b(?:table|tab\.)\s*\d+\b", flags=re.IGNORECASE), 3),
-    (
-        re.compile(
-            r"\b(?:accuracy|Accuracy|precision|Precision|recall|Recall|F1|mAP|AP50|AP75|"
-            r"mIoU|IoU|AUC|BLEU|ROUGE|throughput|Throughput)\b"
-        ),
-        2,
-    ),
-    (
-        re.compile(
-            r"\b(?:outperform(?:s|ed|ing)?|improv(?:e|es|ed|ing|ement|ements)|"
-            r"achiev(?:e|es|ed|ing)|higher|lower)\b",
-            flags=re.IGNORECASE,
-        ),
-        2,
-    ),
-    (
-        re.compile(
-            r"\b\d+(?:\.\d+)?\s*(?:%|±|fps|imgs/sec)\b",
-            flags=re.IGNORECASE,
-        ),
-        2,
-    ),
-)
-
-
-def _build_query(topic: str, dimension: str) -> str:
-    """
-    Build a dimension-aware search query from topic and dimension.
-
-    Args:
-        topic: Research topic, e.g. "vision transformer".
-        dimension: One of VALID_DIMENSIONS.
-
-    Returns:
-        A semantic query string.
-
-    Raises:
-        ValueError: If topic is empty or dimension is invalid.
-    """
-    if not topic or not topic.strip():
-        raise ValueError("topic cannot be empty")
-
-    if dimension not in DIMENSION_QUERIES:
-        raise ValueError(f"Invalid dimension '{dimension}'. Choose from: {VALID_DIMENSIONS}")
-
-    return DIMENSION_QUERIES[dimension].format(topic=topic.strip())
+# Compatibility aliases for accepted tests and downstream callers.
+_results_evidence_score = results_evidence_score
+_prioritize_results_candidates = prioritize_results_candidates
 
 
 def _load_texts(chunks_path: str) -> dict[str, str]:
@@ -161,7 +107,7 @@ def _embed_query(query: str) -> np.ndarray:
         A float32 numpy array with shape (1, embedding_dim).
     """
     # Sprint 2 accepts reloading the model per retrieve() call.
-    # Sprint 3 can cache this model in Streamlit session_state.
+    # The application may cache this model in a process-local runtime registry.
     model = SentenceTransformer(MODEL_NAME)
 
     query_vector = model.encode(
@@ -206,24 +152,6 @@ def _build_output_chunk(meta: dict, text: str, score: float) -> dict:
             chunk[key] = None
 
     return chunk
-
-
-def _results_evidence_score(text: str) -> int:
-    """Score explicit experimental-result signals without inventing semantic evidence."""
-    return sum(weight for pattern, weight in _RESULTS_EVIDENCE_PATTERNS if pattern.search(text))
-
-
-def _prioritize_results_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Stably prefer candidates with explicit Results signals over method-only text."""
-    return sorted(
-        candidates,
-        key=lambda chunk: (
-            _results_evidence_score(str(chunk.get("text", ""))) >= _MIN_RESULTS_EVIDENCE_SCORE,
-            _results_evidence_score(str(chunk.get("text", ""))),
-            float(chunk["score"]),
-        ),
-        reverse=True,
-    )
 
 
 def retrieve(

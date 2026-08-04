@@ -17,6 +17,7 @@ from .discovery import (
     SEARCH_LIMIT_MAX,
     SEARCH_LIMIT_MIN,
     LiteraturePaper,
+    LiteratureRankContribution,
     LiteratureSearchRequest,
     LiteratureSearchResult,
     SearchStatus,
@@ -45,15 +46,28 @@ from .index_manifest import (
 from .models import (
     ANALYSIS_RUN_SCHEMA_VERSION,
     CORPUS_MANIFEST_SCHEMA_VERSION,
+    GENERATE_REVIEW_REQUEST_SCHEMA_VERSION,
+    GENERATE_REVIEW_RESULT_SCHEMA_VERSION,
     IDENTITY_VERSION,
     WORKSPACE_SCHEMA_VERSION,
     AnalysisRequest,
     AnalysisRun,
     CorpusManifest,
+    GenerateReviewRequest,
+    GenerateReviewResult,
+    ReviewAnalysisPolicy,
+    ReviewDimensionOutcome,
+    ReviewIndexPolicy,
+    ReviewModelIdentity,
+    ReviewPromptHashes,
+    ReviewSourceMode,
+    ReviewStatus,
+    SelectedPaperIdentity,
     WorkspaceExport,
     canonical_json,
     canonical_records_digest,
     identity_digest,
+    review_status_for_outcomes,
 )
 from .progress import ProgressCallback, ProgressEvent, ProgressStage, ProgressState
 from .provenance import (
@@ -65,6 +79,17 @@ from .provenance import (
     group_chunks_for_extraction,
     normalize_evidence_records,
     validate_retrieval_snapshot,
+)
+from .search_policy import (
+    MIN_RESULTS_BEFORE_FALLBACK,
+    QUERY_PLAN_SCHEMA_VERSION,
+    RRF_K,
+    SEARCH_POLICY_VERSION,
+    QueryKind,
+    SearchPool,
+    SearchQuery,
+    SearchQueryPlan,
+    build_query_plan,
 )
 
 _ORCHESTRATOR_EXPORTS = {
@@ -93,6 +118,12 @@ _CORPUS_PREPARATION_EXPORTS = {
     "execute_corpus_plan",
     "prepare_corpus_plan",
 }
+_ARXIV_REVIEW_EXPORTS = {
+    "ArxivReviewError",
+    "ArxivReviewSourceAdapter",
+    "validate_arxiv_review_authority",
+    "validate_arxiv_search_result",
+}
 _INDEX_SERVICE_EXPORTS = {
     "DEFAULT_INDEX_CONFIG",
     "IndexHandle",
@@ -102,13 +133,49 @@ _INDEX_SERVICE_EXPORTS = {
     "build_or_load_index",
     "inspect_index",
 }
+_FIXED_CORPUS_SELECTION_EXPORTS = {
+    "DerivedCorpusConflictError",
+    "FIXED_CORPUS_CATALOG_SCHEMA_VERSION",
+    "FIXED_CORPUS_SELECTION_SCHEMA_VERSION",
+    "FixedCorpusCatalog",
+    "FixedCorpusCatalogPaper",
+    "FixedCorpusIntegrityError",
+    "FixedCorpusSelection",
+    "FixedCorpusSelectionError",
+    "FixedLocalReviewSourceAdapter",
+    "PreparedSelectedSubcorpus",
+    "SelectedSubcorpus",
+    "derive_selected_subcorpus",
+    "load_fixed_corpus_catalog",
+    "persist_selected_subcorpus",
+    "prepare_selected_subcorpus",
+    "select_fixed_corpus_papers",
+}
+_REVIEW_GENERATION_EXPORTS = {
+    "GenerateReviewProgressCallback",
+    "GenerateReviewProgressEvent",
+    "GenerateReviewProgressState",
+    "GenerateReviewStage",
+    "PreparedReviewSource",
+    "ReviewGenerationService",
+    "ReviewSourceAdapter",
+    "generate_review",
+}
 
 
 def __getattr__(name: str):
+    if name in _ARXIV_REVIEW_EXPORTS:
+        from . import arxiv_review
+
+        return getattr(arxiv_review, name)
     if name in _CORPUS_PREPARATION_EXPORTS:
         from . import corpus_preparation
 
         return getattr(corpus_preparation, name)
+    if name in _FIXED_CORPUS_SELECTION_EXPORTS:
+        from . import fixed_corpus_selection
+
+        return getattr(fixed_corpus_selection, name)
     if name in _INDEX_SERVICE_EXPORTS:
         from . import index_service
 
@@ -117,10 +184,18 @@ def __getattr__(name: str):
         from . import orchestrator
 
         return getattr(orchestrator, name)
+    if name in _REVIEW_GENERATION_EXPORTS:
+        from . import review_generation
+
+        return getattr(review_generation, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 __all__ = [
+    "ArxivReviewError",
+    "ArxivReviewSourceAdapter",
+    "validate_arxiv_review_authority",
+    "validate_arxiv_search_result",
     "CLIENT_UNSET",
     "EVALUATION_CLIENT_POLICY",
     "INTERACTIVE_CLIENT_POLICY",
@@ -155,12 +230,22 @@ __all__ = [
     "SEARCH_LIMIT_MAX",
     "SEARCH_LIMIT_MIN",
     "LiteraturePaper",
+    "LiteratureRankContribution",
     "LiteratureSearchRequest",
     "LiteratureSearchResult",
     "SearchStatus",
     "canonical_arxiv_id",
     "resolve_literature_search",
     "search_literature",
+    "MIN_RESULTS_BEFORE_FALLBACK",
+    "QUERY_PLAN_SCHEMA_VERSION",
+    "RRF_K",
+    "SEARCH_POLICY_VERSION",
+    "QueryKind",
+    "SearchPool",
+    "SearchQuery",
+    "SearchQueryPlan",
+    "build_query_plan",
     "CORPUS_POLICY_VERSION",
     "INDEX_MANIFEST_SCHEMA_VERSION",
     "IndexBuildConfig",
@@ -178,23 +263,60 @@ __all__ = [
     "IndexLifecycleStatus",
     "build_or_load_index",
     "inspect_index",
+    "DerivedCorpusConflictError",
+    "FIXED_CORPUS_CATALOG_SCHEMA_VERSION",
+    "FIXED_CORPUS_SELECTION_SCHEMA_VERSION",
+    "FixedCorpusCatalog",
+    "FixedCorpusCatalogPaper",
+    "FixedCorpusIntegrityError",
+    "FixedCorpusSelection",
+    "FixedCorpusSelectionError",
+    "FixedLocalReviewSourceAdapter",
+    "PreparedSelectedSubcorpus",
+    "SelectedSubcorpus",
+    "derive_selected_subcorpus",
+    "load_fixed_corpus_catalog",
+    "persist_selected_subcorpus",
+    "prepare_selected_subcorpus",
+    "select_fixed_corpus_papers",
     "ANALYSIS_RUN_SCHEMA_VERSION",
     "CORPUS_MANIFEST_SCHEMA_VERSION",
+    "GENERATE_REVIEW_REQUEST_SCHEMA_VERSION",
+    "GENERATE_REVIEW_RESULT_SCHEMA_VERSION",
     "IDENTITY_VERSION",
     "WORKSPACE_SCHEMA_VERSION",
     "AnalysisRequest",
     "AnalysisRun",
     "CorpusManifest",
+    "GenerateReviewRequest",
+    "GenerateReviewResult",
+    "ReviewAnalysisPolicy",
+    "ReviewDimensionOutcome",
+    "ReviewIndexPolicy",
+    "ReviewModelIdentity",
+    "ReviewPromptHashes",
+    "ReviewSourceMode",
+    "ReviewStatus",
+    "SelectedPaperIdentity",
     "WorkspaceExport",
     "canonical_json",
     "canonical_records_digest",
     "identity_digest",
+    "review_status_for_outcomes",
     "AnalysisWorkspace",
     "CompletedRerunAuthorization",
     "DuplicateAnalysisError",
     "analyze",
     "analyze_all",
     "run_dimension",
+    "GenerateReviewProgressCallback",
+    "GenerateReviewProgressEvent",
+    "GenerateReviewProgressState",
+    "GenerateReviewStage",
+    "PreparedReviewSource",
+    "ReviewGenerationService",
+    "ReviewSourceAdapter",
+    "generate_review",
     "ProgressCallback",
     "ProgressEvent",
     "ProgressStage",

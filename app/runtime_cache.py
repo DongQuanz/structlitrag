@@ -1,37 +1,36 @@
-"""Streamlit resource boundary for validated immutable index handles."""
+"""Process-local runtime registries for validated, identity-bound resources."""
 
 from __future__ import annotations
 
 import re
 from typing import Any
 
-import streamlit as st
-
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
+_INDEX_HANDLES: dict[tuple[str, str, str], Any] = {}
+_ANALYSIS_WORKSPACES: dict[tuple[str, ...], Any] = {}
+_SOURCE_LOOKUPS: dict[str, Any] = {}
+_TOPIC_RESOURCES: dict[tuple[str, str], Any] = {}
 
-@st.cache_resource(show_spinner=False)
+
 def _index_handle_registry() -> dict[tuple[str, str, str], Any]:
-    """Return the T02-owned runtime registry; never place it in session state."""
-    return {}
+    """Return the runtime registry; never place handles in portable state."""
+    return _INDEX_HANDLES
 
 
-@st.cache_resource(show_spinner=False)
 def _analysis_workspace_registry() -> dict[tuple[str, ...], Any]:
-    """Return the T03-owned runtime registry; never place it in session state."""
-    return {}
+    """Return the runtime analysis-workspace registry."""
+    return _ANALYSIS_WORKSPACES
 
 
-@st.cache_resource(show_spinner=False)
 def _source_lookup_registry() -> dict[str, Any]:
-    """Return the T04-owned exact source lookup registry."""
-    return {}
+    """Return the exact source-lookup registry."""
+    return _SOURCE_LOOKUPS
 
 
-@st.cache_resource(show_spinner=False)
 def _topic_resource_registry() -> dict[tuple[str, str], Any]:
     """Return runtime-only discovery, plan, corpus, and input resources."""
-    return {}
+    return _TOPIC_RESOURCES
 
 
 def cache_index_handle(handle: Any) -> tuple[str, str, str]:
@@ -61,8 +60,8 @@ def get_cached_index_handle(
 
 
 def clear_readiness_resource_cache() -> None:
-    """Clear only the resource cache owned by the readiness UI."""
-    _index_handle_registry.clear()
+    """Clear only validated readiness handles."""
+    _index_handle_registry().clear()
 
 
 def get_cached_analysis_workspace(key: tuple[str, ...]) -> Any | None:
@@ -78,8 +77,8 @@ def cache_analysis_workspace(key: tuple[str, ...], workspace: Any) -> None:
 
 
 def clear_analysis_resource_cache() -> None:
-    """Clear only runtime analysis workspaces owned by the T03 UI."""
-    _analysis_workspace_registry.clear()
+    """Clear only runtime analysis workspaces."""
+    _analysis_workspace_registry().clear()
 
 
 def cache_source_lookup(lookup: Any) -> str:
@@ -99,8 +98,8 @@ def get_cached_source_lookup(corpus_id: str) -> Any | None:
 
 
 def clear_source_resource_cache() -> None:
-    """Clear only runtime source lookups owned by the T04 presentation."""
-    _source_lookup_registry.clear()
+    """Clear only runtime source lookups."""
+    _source_lookup_registry().clear()
 
 
 def cache_topic_resource(kind: str, identity: str, value: Any) -> None:
@@ -123,4 +122,12 @@ def get_cached_topic_resource(kind: str, identity: str) -> Any | None:
 
 def clear_topic_resource_cache() -> None:
     """Forget application-owned runtime selections without deleting local corpora."""
-    _topic_resource_registry.clear()
+    _topic_resource_registry().clear()
+
+
+def clear_topic_search_resource_cache() -> None:
+    """Forget only retained search authority while preserving other topic resources."""
+    registry = _topic_resource_registry()
+    for key in tuple(registry):
+        if key[0] == "search":
+            registry.pop(key, None)

@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
-from app.components.review_export import _build_export
 from app.components.workspace import new_workspace_state
 from app.readiness import FixedLocalInputs
+from app.workspace_export import build_active_workspace_export
 from scripts.check_artifacts import scan_paths
 from src.application.index_manifest import IndexBuildConfig, IndexManifest
 from src.application.models import AnalysisRun, CorpusManifest, canonical_records_digest
@@ -527,7 +527,7 @@ def test_review_export_excludes_cross_corpus_history_and_rederives_active_outcom
     )
     historical_ids = [record["run_id"] for record in workspace["analysis"]["runs"]]
 
-    export = _build_export(
+    export = build_active_workspace_export(
         workspace,
         matrix_b,
         inputs=_review_inputs(tmp_path, corpus_b),
@@ -607,7 +607,9 @@ def test_review_export_excludes_same_corpus_stale_index_and_fails_without_active
     def handle(*_):
         return SimpleNamespace(manifest=index_y)
 
-    export = _build_export(workspace, matrix_y, inputs=inputs, get_index_handle=handle)
+    export = build_active_workspace_export(
+        workspace, matrix_y, inputs=inputs, get_index_handle=handle
+    )
 
     assert [run.run_id for run in export.analysis_runs] == [run_y.run_id]
     assert export.extensions["outcome"]["run_ids"] == [run_y.run_id]
@@ -618,7 +620,7 @@ def test_review_export_excludes_same_corpus_stale_index_and_fails_without_active
 
     workspace["analysis"]["runs"] = [run_x.to_dict()]
     with pytest.raises(ValueError, match="exact active"):
-        _build_export(workspace, matrix_y, inputs=inputs, get_index_handle=handle)
+        build_active_workspace_export(workspace, matrix_y, inputs=inputs, get_index_handle=handle)
 
 
 def test_production_manifest_source_metadata_round_trips_and_writes(tmp_path: Path) -> None:

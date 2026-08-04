@@ -40,6 +40,9 @@ Rules:
 - Put citation brackets immediately before the final period; do not put sentence punctuation before a terminal citation.
 - For multiple citations, write separate brackets like [Smith2020] [Lee2021]; never combine keys inside one bracket.
 - Use only the exact citation keys listed as permitted in the user prompt.
+- Open directly with a substantive supported finding or comparison.
+- Avoid formulaic openings such as "For [topic], [paper] contributes evidence".
+- Vary sentence openings naturally while keeping every claim grounded.
 - Do not write an introductory or concluding sentence without a citation.
 - Do not place one citation after several separately punctuated sentences.
 - Do not add unsupported claims or padding to reach the word target.
@@ -71,6 +74,9 @@ Use only the provided summaries and compare papers only where the evidence suppo
 Every sentence must contain at least one allowed citation and end using this exact pattern:
 Supported claim [Hassani2022].
 The citation appears before the final period. Do not put a period before the terminal citation.
+Open directly with a substantive supported finding or comparison.
+Avoid formulaic openings such as "For [topic], [paper] contributes evidence".
+Vary sentence openings naturally while keeping every claim grounded.
 Do not write an uncited introductory, framing, transition, or concluding sentence.
 Do not place one citation after several separately punctuated sentences.
 Each cited claim must be supported by the cited summary.
@@ -354,16 +360,26 @@ def _fallback_synthesis(
         citation_registry = CitationRegistry.from_paper_summaries(
             {paper_id: info for paper_id, info, _ in valid_items}
         )
+    del topic
+    dimension_leads = {
+        "Problem": "frames the research problem through the following evidence",
+        "Method": "uses the following methodological approach",
+        "Dataset": "describes the data and evaluation setting as follows",
+        "Results": "reports the following findings",
+        "Limitations": "identifies the following boundary or limitation",
+    }
+    lead = dimension_leads.get(
+        dimension,
+        f"reports the following evidence for {dimension.lower()}",
+    )
+
     sentences: list[str] = []
-    for paper_id, info, summary in valid_items:
+    for index, (paper_id, info, summary) in enumerate(valid_items):
         citation = citation_registry.citation_for(paper_id)
         title = _as_non_empty_string(info.get("title"), _UNKNOWN_TITLE)
-        clean_summary = " ".join(summary.split())
-        evidence_span = clean_summary.rstrip()
-        sentences.append(
-            f"For {topic}, {title} contributes evidence for the {dimension} dimension: "
-            f"{evidence_span} {citation}."
-        )
+        evidence_span = " ".join(summary.split()).rstrip().rstrip(".")
+        transition = "" if index == 0 else "By comparison, "
+        sentences.append(f"{transition}{title} {lead}: {evidence_span} {citation}.")
 
     return " ".join(sentences)
 
