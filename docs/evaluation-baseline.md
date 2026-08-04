@@ -209,11 +209,24 @@ When the diagnosis reports `recoverable_without_completed_item_replay: true`, pr
 attempt in a timestamped quarantine directory:
 
 ```bash
-python scripts/run_baseline_benchmark.py recover   --acknowledge-possible-charge
+python scripts/run_baseline_benchmark.py recover \
+  --acknowledge-possible-charge
 ```
 
 Then correct the pricing file, rerun preflight, and execute again. The recovery command refuses to
 automatically reset a run that already contains completed items.
+
+A v13 run can stop at this boundary after a successful provider response with:
+
+```text
+floating-point values are forbidden at $.result.analysis_runs[0].retrieval_snapshot[0].score
+```
+
+That was a local receipt-retention defect, not a retrieval or provider failure. The corrected runner
+stores the validated application result as an application-JSON envelope inside the stricter
+evaluation receipt, so retrieval similarity floats no longer cross the evaluation canonicalizer.
+An existing v13 reservation must still be quarantined with the recovery command before rerunning,
+because the original provider call may have been charged.
 
 ## 9. Verify retained artifacts
 

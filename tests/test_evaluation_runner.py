@@ -484,3 +484,33 @@ def test_default_gradio_source_does_not_import_or_expose_evaluation_runner() -> 
     )
     assert "src.evaluation" not in source
     assert "BenchmarkRunner" not in source
+
+
+def test_local_receipt_serialization_failure_closes_without_uncaught_exception(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, plan, manifests = _plan()
+    boundary = _FixtureBoundary()
+
+    def fail_serialization(self: ExecutionReceipt) -> bytes:
+        raise ValueError("floating-point values are forbidden")
+
+    monkeypatch.setattr(ExecutionReceipt, "canonical_bytes", fail_serialization)
+    records = BenchmarkRunner(
+        output_root=tmp_path.resolve(),
+        plan=plan,
+        manifests=manifests,
+    ).run(
+        request_factory=_request,
+        reservation_factory=lambda _: Reservation.zero(),
+        executor=boundary,
+    )
+
+    assert records[0].status == "failed"
+    assert records[0].diagnostic_code == "local_receipt_serialization_failed"
+    assert {record.status for record in records[1:]} == {"not_executed"}
+    failure = (tmp_path / f"runner-failure-{records[0].item_id}.json").read_text(
+        encoding="utf-8"
+    )
+    assert "local_receipt_serialization" in failure

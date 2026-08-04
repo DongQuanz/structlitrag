@@ -508,8 +508,13 @@ class ExecutionReceipt:
             _diagnostic_code(self.diagnostic_code, "diagnostic_code")
 
     def to_dict(self) -> dict[str, JSONValue]:
+        # Evaluation JSON intentionally forbids native floating-point values. A
+        # GenerateReviewResult legitimately contains retrieval similarity scores,
+        # so retain its already validated application JSON as an opaque UTF-8
+        # string rather than re-encoding those floats through the evaluation
+        # canonicalizer.
         return {
-            "result": self.result.to_dict() if self.result is not None else None,
+            "result": self.result.to_json() if self.result is not None else None,
             "fixture": self.fixture.to_dict() if self.fixture is not None else None,
             "usage": self.usage.to_dict(),
             "diagnostic_code": self.diagnostic_code,
@@ -530,12 +535,20 @@ class ExecutionReceipt:
             raise ValueError("execution receipt usage must be an object")
         result = value["result"]
         fixture = value["fixture"]
-        if result is not None and not isinstance(result, Mapping):
-            raise ValueError("execution receipt result must be an object")
+        if result is not None and not isinstance(result, str | Mapping):
+            raise ValueError("execution receipt result must be application JSON or an object")
         if fixture is not None and not isinstance(fixture, Mapping):
             raise ValueError("execution receipt fixture must be an object")
+        if isinstance(result, str):
+            restored_result = GenerateReviewResult.from_json(result)
+        elif isinstance(result, Mapping):
+            # Backward compatibility for receipts retained before the float-safe
+            # application-JSON envelope was introduced.
+            restored_result = GenerateReviewResult.from_dict(result)
+        else:
+            restored_result = None
         return cls(
-            result=GenerateReviewResult.from_dict(result) if result is not None else None,
+            result=restored_result,
             fixture=OfflineReviewFixture.from_dict(fixture) if fixture is not None else None,
             usage=UsageRecord.from_dict(value["usage"]),
             diagnostic_code=value.get("diagnostic_code"),
@@ -1148,7 +1161,50 @@ class BenchmarkRunner:
                 raise ValueError("execution result request differs from scheduled request")
             if receipt.fixture is not None and receipt.fixture.request_id != request.request_id:
                 raise ValueError("offline fixture request differs from scheduled request")
-            self.store.write_bytes(self._name("result", item.item_id), receipt.canonical_bytes())
+            try:
+                retained_receipt = receipt.canonical_bytes()
+            except Exception as exc:
+                failure_record = {
+                    "schema_version": 1,
+                    "item_id": item.item_id,
+                    "exception_type": type(exc).__name__,
+                    "safe_message": _safe_exception_message(exc),
+                    "failure_phase": "local_receipt_serialization",
+                }
+                self.store.write_bytes(
+                    self._name("failure", item.item_id),
+                    canonical_evaluation_bytes(failure_record),
+                )
+                if reservation.logical_calls == 0:
+                    failure_status = "failed"
+                    failure_usage = UsageRecord.not_executed()
+                else:
+                    failure_status = "stopped_unknown_execution"
+                    failure_usage = UsageRecord.unavailable(
+                        logical_provider_calls=reservation.logical_calls,
+                        transport_attempts=reservation.transport_attempts,
+                    )
+                record = TerminalRecord(
+                    item_id=item.item_id,
+                    case_key=item.case_key,
+                    source_mode=item.source_mode,
+                    dimension=item.dimension,
+                    status=failure_status,
+                    outcome="failed",
+                    selected_paper_ids=item.expected_paper_ids,
+                    expected_paper_ids=item.expected_paper_ids,
+                    literature_review="",
+                    usage=failure_usage,
+                    diagnostic_code="local_receipt_serialization_failed",
+                    result_id=None,
+                    evidence_record_id=None,
+                )
+                self._write_terminal(record)
+                terminals.append(record)
+                stop_remaining = True
+                self._interrupt(interrupt_after, "after_terminal")
+                continue
+            self.store.write_bytes(self._name("result", item.item_id), retained_receipt)
             self._interrupt(interrupt_after, "after_result")
             record = self._terminal_from_receipt(item, manifest, receipt, reservation)
             self._write_terminal(record)
