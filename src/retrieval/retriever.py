@@ -15,6 +15,8 @@ from sentence_transformers import SentenceTransformer
 
 from src.retrieval.query_policy import (
     DIMENSION_QUERIES as DIMENSION_QUERIES,
+)
+from src.retrieval.query_policy import (
     VALID_DIMENSIONS,
     build_dimension_query,
 )
