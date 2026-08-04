@@ -81,6 +81,8 @@ class BaselineReservationPolicy:
 class FrozenBaselineContext:
     software_commit: str
     runtime_commit: str
+    evaluated_environment: EnvironmentFingerprint
+    runtime_environment: EnvironmentFingerprint
     private_root: Path
     output_root: Path
     pricing_policy: PricingPolicy
@@ -107,6 +109,17 @@ _RETENTION_ONLY_RESUME_PATHS = (
     "tests/",
     "docs/",
 )
+
+
+def _retained_environment(output_root: Path) -> EnvironmentFingerprint | None:
+    manifests = sorted(output_root.glob("runner-manifest-*.json"))
+    if not manifests:
+        return None
+    value = json.loads(manifests[0].read_text(encoding="utf-8"))
+    environment = value.get("environment") if isinstance(value, Mapping) else None
+    if not isinstance(environment, Mapping):
+        raise ValueError("retained baseline manifest has no environment authority")
+    return EnvironmentFingerprint.from_dict(environment)
 
 
 def _retained_evaluated_commit(output_root: Path) -> str | None:
@@ -265,7 +278,9 @@ def build_frozen_baseline_context(
         runtime_commit=runtime_commit,
     )
     policy_versions, models, prompt_hashes = _policy_contracts()
-    environment = _environment()
+    runtime_environment = _environment()
+    retained_environment = _retained_environment(output)
+    environment = retained_environment or runtime_environment
     papers = tuple(dict(value) for value in prepared.corpus_manifest.papers)
 
     by_pair: dict[tuple[str, str], EvaluationManifest] = {}
@@ -319,6 +334,8 @@ def build_frozen_baseline_context(
     return FrozenBaselineContext(
         software_commit=commit,
         runtime_commit=runtime_commit,
+        evaluated_environment=environment,
+        runtime_environment=runtime_environment,
         private_root=private,
         output_root=output,
         pricing_policy=pricing_policy,
@@ -349,6 +366,11 @@ def baseline_preflight(context: FrozenBaselineContext) -> dict[str, JSONValue]:
         "software_commit": context.software_commit,
         "runtime_commit": context.runtime_commit,
         "retention_only_resume": context.software_commit != context.runtime_commit,
+        "evaluated_environment_id": context.evaluated_environment.fingerprint_id,
+        "runtime_environment_id": context.runtime_environment.fingerprint_id,
+        "runtime_environment_matches": (
+            context.evaluated_environment == context.runtime_environment
+        ),
         "suite_id": context.plan.suite_id,
         "plan_id": context.plan.plan_id,
         "pricing_policy_id": context.pricing_policy.policy_id,
@@ -362,7 +384,11 @@ def baseline_preflight(context: FrozenBaselineContext) -> dict[str, JSONValue]:
         "embedding_revision": str(embedding["revision"]),
         "dependencies": dependencies,
         "api_key_configured": api_key_ready,
-        "execution_ready": all(dependencies.values()) and api_key_ready,
+        "execution_ready": (
+            all(dependencies.values())
+            and api_key_ready
+            and context.evaluated_environment == context.runtime_environment
+        ),
     }
 
 
@@ -686,15 +712,31 @@ def recover_failed_baseline_output(
     }
 
 
-def terminal_summary(records: tuple[TerminalRecord, ...]) -> dict[str, JSONValue]:
+def terminal_summary(
+    records: tuple[TerminalRecord, ...],
+    *,
+    expected_item_count: int | None = None,
+) -> dict[str, JSONValue]:
     statuses: dict[str, int] = {}
     for record in records:
         statuses[record.status] = statuses.get(record.status, 0) + 1
+    expected = len(records) if expected_item_count is None else expected_item_count
+    if type(expected) is not int or expected < 0:
+        raise ValueError("expected_item_count must be a non-negative integer")
+    if len(records) > expected:
+        raise ValueError("terminal record count exceeds expected_item_count")
+    pending = expected - len(records)
+    if pending:
+        statuses["not_executed"] = statuses.get("not_executed", 0) + pending
     return {
         "schema_version": 1,
         "item_count": len(records),
+        "expected_item_count": expected,
         "status_counts": statuses,
-        "completed": all(record.status == "completed" for record in records),
+        "completed": (
+            len(records) == expected
+            and all(record.status == "completed" for record in records)
+        ),
     }
 
 

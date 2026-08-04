@@ -49,12 +49,24 @@ def _terminal_records(output_root: Path):
     )
 
 
+def _expected_item_count(output_root: Path) -> int | None:
+    plan_path = output_root / "runner-plan.json"
+    if not plan_path.is_file():
+        return None
+    value = json.loads(plan_path.read_text(encoding="utf-8"))
+    items = value.get("items") if isinstance(value, dict) else None
+    return len(items) if isinstance(items, list) else None
+
+
 def main() -> int:
     args = _parser().parse_args()
     if args.command == "status":
         print(
             json.dumps(
-                terminal_summary(_terminal_records(args.output_root)),
+                terminal_summary(
+                    _terminal_records(args.output_root),
+                    expected_item_count=_expected_item_count(args.output_root),
+                ),
                 indent=2,
                 sort_keys=True,
             )
@@ -91,7 +103,16 @@ def main() -> int:
             return 0
         if args.command == "reconcile":
             records = reconcile_retained_baseline_output(context)
-            print(json.dumps(terminal_summary(records), indent=2, sort_keys=True))
+            print(
+                json.dumps(
+                    terminal_summary(
+                        records,
+                        expected_item_count=len(context.plan.items),
+                    ),
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
             return 0
         records = execute_frozen_baseline(
             context,
@@ -100,7 +121,16 @@ def main() -> int:
     except (OSError, PermissionError, RuntimeError, ValueError) as exc:
         print(f"Baseline {args.command} failed: {exc}", file=sys.stderr)
         return 2
-    print(json.dumps(terminal_summary(records), indent=2, sort_keys=True))
+    print(
+        json.dumps(
+            terminal_summary(
+                records,
+                expected_item_count=len(context.plan.items),
+            ),
+            indent=2,
+            sort_keys=True,
+        )
+    )
     return 0
 
 

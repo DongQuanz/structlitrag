@@ -12,6 +12,7 @@ from src.evaluation.baseline import (
     diagnose_baseline_output,
     load_pricing_policy,
     recover_failed_baseline_output,
+    terminal_summary,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -119,3 +120,15 @@ def test_diagnose_reports_retained_result_without_terminal(tmp_path: Path) -> No
     assert result["retained_result_without_terminal_ids"] == [item_id]
     assert result["reservation_without_result_count"] == 0
     assert result["recommended_action"] == "reconcile_retained_results"
+
+
+def test_terminal_summary_counts_pending_items_as_not_executed() -> None:
+    result = terminal_summary((), expected_item_count=20)
+
+    assert result == {
+        "schema_version": 1,
+        "item_count": 0,
+        "expected_item_count": 20,
+        "status_counts": {"not_executed": 20},
+        "completed": False,
+    }
