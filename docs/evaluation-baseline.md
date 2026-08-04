@@ -70,14 +70,17 @@ Expected summary:
 paper_count: 5
 chunk_count: 179
 execution_ready: true
-corpus_id: ba0d4f4055b89ce007d9961937934d8a99469c193d14ef707ad26e8cc54afc9e
-tracked_authority.frozen_corpus_match: true
+tracked_authority.frozen_source_pdf_match: true
+tracked_authority.local_corpus_valid: true
 tracked_authority.local_index_valid: true
 ```
 
-The local `index_id` can differ from the historical receipt because that receipt recorded the
-embedding revision as `UNPINNED`. The command accepts only index-byte-derived drift and retains the
-local index identity in every Task 2 manifest.
+The local `corpus_id`, `index_id`, and `readiness_id` can differ from the historical receipt.
+That receipt did not pin the PyMuPDF package version or the embedding model revision. The command
+therefore treats exact paper IDs, order, metadata, PDF hashes, paper/chunk counts, local chunk
+schema, index structure, and index-to-chunk alignment as mandatory, while recording parser- and
+embedding-derived byte drift in `authority-comparison.json`. Every Task 2 manifest binds the
+validated local identities actually used for execution.
 
 ## 3. Freeze a conservative pricing policy
 

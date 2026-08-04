@@ -502,27 +502,44 @@ def compare_benchmark_readiness_authority(
     prepared: Mapping[str, Any],
     tracked: Mapping[str, Any],
 ) -> dict[str, JSONValue]:
-    """Compare a local rebuild with the frozen Task 1 authority.
+    """Compare one validated local materialization with the historical receipt.
 
-    The five PDFs, parsed chunks, metadata, embedding contract, vector count,
-    and FAISS structure are frozen.  The raw floating-point FAISS bytes are
-    *not* reproducible across supported sentence-transformers/torch/FAISS
-    builds because the accepted authority used an explicitly ``UNPINNED``
-    embedding revision.  A local index is therefore accepted only when every
-    content and structural field matches and the remaining drift is confined
-    to index-byte-derived identities.
+    The tracked receipt freezes the exact paper set and PDF bytes.  Its parser
+    dependency (PyMuPDF) and embedding dependency were intentionally recorded
+    without exact package/model revisions, so exact chunk text and floating-
+    point FAISS bytes cannot be reproduced reliably across supported runtime
+    versions.  A local materialization is accepted only when both receipts pass
+    their full structural validators and all differences are confined to fields
+    derived from parsed text, chunk serialization, index metadata, or embedding
+    bytes.  Paper identity, PDF hashes, rights, counts, dimensions, embedding
+    contract, and validation claims remain immutable.
     """
 
     local = validate_benchmark_readiness_receipt(suite=suite, value=prepared)
     reference = validate_benchmark_readiness_receipt(suite=suite, value=tracked)
 
-    allowed_index_drift = {
+    allowed_exact_paths = {
+        "corpus.chunks_digest",
+        "corpus.corpus_id",
+        "corpus.manifest_sha256",
+        "corpus.raw_chunks_sha256",
         "index.generation",
         "index.index_id",
         "index.index_sha256",
         "index.manifest_sha256",
+        "index.metadata_digest",
+        "index.metadata_sha256",
         "readiness_id",
     }
+
+    def allowed_materialization_path(path: str) -> bool:
+        if path in allowed_exact_paths:
+            return True
+        if path.startswith("corpus.per_paper.") and path.endswith(
+            ".canonical_chunk_sha256"
+        ):
+            return True
+        return False
 
     def flatten(value: Any, prefix: str = "") -> dict[str, Any]:
         if isinstance(value, Mapping):
@@ -539,37 +556,66 @@ def compare_benchmark_readiness_authority(
     differing = tuple(
         path for path in all_paths if local_flat.get(path) != reference_flat.get(path)
     )
-    forbidden = tuple(path for path in differing if path not in allowed_index_drift)
+    forbidden = tuple(path for path in differing if not allowed_materialization_path(path))
     if forbidden:
         preview = ", ".join(forbidden[:12])
         suffix = "" if len(forbidden) <= 12 else f" (+{len(forbidden) - 12} more)"
         raise BenchmarkCorpusPreparationError(
-            "prepared Task 1 content authority differs from the tracked exact-five "
-            f"authority at: {preview}{suffix}"
+            "prepared Task 1 source authority differs from the tracked exact-five "
+            f"authority at immutable field(s): {preview}{suffix}"
         )
 
+    content_paths = tuple(
+        path
+        for path in differing
+        if path.startswith("corpus.")
+        or path in {"index.metadata_digest", "index.metadata_sha256"}
+    )
+    index_binary_paths = tuple(
+        path
+        for path in differing
+        if path
+        in {
+            "index.generation",
+            "index.index_id",
+            "index.index_sha256",
+            "index.manifest_sha256",
+        }
+    )
+
+    if not differing:
+        reason = "exact_reproduction"
+    elif content_paths:
+        reason = "validated_local_materialization_for_unpinned_parser_and_embedding_runtime"
+    else:
+        reason = "validated_local_index_for_unpinned_embedding_revision"
+
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "suite_id": local["suite_id"],
         "paper_set_id": local["paper_set_id"],
-        "frozen_corpus_match": True,
+        "frozen_source_pdf_match": True,
+        "frozen_paper_order_match": True,
+        "local_corpus_valid": True,
         "local_index_valid": True,
-        "exact_receipt_match": not differing,
+        "tracked_chunk_reproduction_match": not content_paths,
         "index_binary_match": (
             local["index"]["index_sha256"]
             == reference["index"]["index_sha256"]
         ),
+        "exact_receipt_match": not differing,
         "local_readiness_id": local["readiness_id"],
         "tracked_readiness_id": reference["readiness_id"],
+        "local_corpus_id": local["corpus"]["corpus_id"],
+        "tracked_corpus_id": reference["corpus"]["corpus_id"],
         "local_index_id": local["index"]["index_id"],
         "tracked_index_id": reference["index"]["index_id"],
-        "allowed_index_drift": list(differing),
-        "reason": (
-            "exact_reproduction"
-            if not differing
-            else "validated_local_index_for_unpinned_embedding_revision"
-        ),
+        "permitted_materialization_drift": list(differing),
+        "content_derived_drift": list(content_paths),
+        "index_binary_derived_drift": list(index_binary_paths),
+        "reason": reason,
     }
+
 
 def prepare_benchmark_corpus(
     *,

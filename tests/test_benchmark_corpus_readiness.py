@@ -114,8 +114,6 @@ def test_local_rebuild_accepts_only_index_byte_drift() -> None:
     local["index"]["index_id"] = "2" * 64
     local["index"]["generation"] = "2" * 16 + "-benchmark-v2"
     local["index"]["manifest_sha256"] = "3" * 64
-    # Recompute the dependent readiness identity through the private helper's
-    # public validator contract by reproducing the canonical identity shape.
     from src.evaluation.corpus_readiness import _receipt_identity
 
     local["readiness_id"] = _receipt_identity(local)
@@ -124,11 +122,14 @@ def test_local_rebuild_accepts_only_index_byte_drift() -> None:
         suite=_suite(), prepared=local, tracked=tracked
     )
 
-    assert result["frozen_corpus_match"] is True
+    assert result["schema_version"] == 2
+    assert result["frozen_source_pdf_match"] is True
+    assert result["local_corpus_valid"] is True
     assert result["local_index_valid"] is True
+    assert result["tracked_chunk_reproduction_match"] is True
     assert result["exact_receipt_match"] is False
     assert result["index_binary_match"] is False
-    assert set(result["allowed_index_drift"]) == {
+    assert set(result["permitted_materialization_drift"]) == {
         "index.generation",
         "index.index_id",
         "index.index_sha256",
@@ -137,7 +138,7 @@ def test_local_rebuild_accepts_only_index_byte_drift() -> None:
     }
 
 
-def test_local_rebuild_rejects_chunk_content_drift() -> None:
+def test_local_rebuild_accepts_validated_parser_and_chunk_materialization_drift() -> None:
     from src.evaluation.corpus_readiness import (
         _receipt_identity,
         compare_benchmark_readiness_authority,
@@ -149,10 +150,52 @@ def test_local_rebuild_rejects_chunk_content_drift() -> None:
         )
     )
     local = json.loads(json.dumps(tracked))
+    local["corpus"]["chunks_digest"] = "1" * 64
+    local["corpus"]["corpus_id"] = "2" * 64
+    local["corpus"]["manifest_sha256"] = "3" * 64
     local["corpus"]["raw_chunks_sha256"] = "4" * 64
+    for index, paper_id in enumerate(local["ordered_paper_ids"], start=5):
+        local["corpus"]["per_paper"][paper_id]["canonical_chunk_sha256"] = str(index) * 64
+    local["index"]["metadata_digest"] = "a" * 64
+    local["index"]["metadata_sha256"] = "b" * 64
+    local["index"]["index_sha256"] = "c" * 64
+    local["index"]["index_id"] = "d" * 64
+    local["index"]["generation"] = "d" * 16 + "-benchmark-v2"
+    local["index"]["manifest_sha256"] = "e" * 64
     local["readiness_id"] = _receipt_identity(local)
 
-    with pytest.raises(BenchmarkCorpusPreparationError, match="raw_chunks_sha256"):
+    result = compare_benchmark_readiness_authority(
+        suite=_suite(), prepared=local, tracked=tracked
+    )
+
+    assert result["frozen_source_pdf_match"] is True
+    assert result["local_corpus_valid"] is True
+    assert result["local_index_valid"] is True
+    assert result["tracked_chunk_reproduction_match"] is False
+    assert result["exact_receipt_match"] is False
+    assert result["reason"] == (
+        "validated_local_materialization_for_unpinned_parser_and_embedding_runtime"
+    )
+    assert "corpus.raw_chunks_sha256" in result["content_derived_drift"]
+    assert "index.metadata_digest" in result["content_derived_drift"]
+
+
+def test_local_rebuild_rejects_immutable_source_authority_drift() -> None:
+    from src.evaluation.corpus_readiness import (
+        _receipt_identity,
+        compare_benchmark_readiness_authority,
+    )
+
+    tracked = json.loads(
+        (ROOT / "artifacts" / "evaluation" / "benchmark-v2-corpus-readiness.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    local = json.loads(json.dumps(tracked))
+    local["rights"]["pdf_redistribution"] = "allowed"
+    local["readiness_id"] = _receipt_identity(local)
+
+    with pytest.raises(BenchmarkCorpusPreparationError, match="rights policy mismatch"):
         compare_benchmark_readiness_authority(
             suite=_suite(), prepared=local, tracked=tracked
         )
