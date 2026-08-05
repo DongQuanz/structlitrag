@@ -706,7 +706,11 @@ def _terminal_from_receipt(
         status = "failed"
     elif receipt.usage.status == "unavailable":
         status = "usage_unavailable"
-    candidate = extract_dimension_section(result.literature_review, str(question["dimension"]))
+    candidate, _observed_papers = candidate_from_result(
+        result,
+        str(question["dimension"]),
+        tuple(paper.paper_id for paper in result.request.selected_papers),
+    )
     run = result.analysis_runs[0] if result.analysis_runs else None
     synthesis = run.sprint2_result if run is not None else {}
     citation = synthesis.get("citation_validation", {}) if isinstance(synthesis, Mapping) else {}
@@ -936,12 +940,6 @@ def execute_end_to_end_ablation(
                 )
                 paths["receipt"].parent.mkdir(parents=True, exist_ok=True)
                 paths["receipt"].write_bytes(receipt.canonical_bytes())
-                terminal = _terminal_from_receipt(
-                    context=context,
-                    selected=selected,
-                    question=question,
-                    receipt=receipt,
-                )
             except Exception as exc:
                 _atomic_json(
                     paths["failure"],
@@ -975,6 +973,13 @@ def execute_end_to_end_ablation(
                         transport_attempts=reservation.transport_attempts,
                     ).to_dict(),
                 }
+            else:
+                terminal = _terminal_from_receipt(
+                    context=context,
+                    selected=selected,
+                    question=question,
+                    receipt=receipt,
+                )
             _atomic_json(paths["terminal"], terminal)
             terminals.append(terminal)
             if terminal["status"] != "completed":

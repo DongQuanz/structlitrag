@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+import src.evaluation.end_to_end_ablation as end_to_end_ablation
 from src.application.models import canonical_json
 from src.evaluation.end_to_end_ablation import (
     EndToEndAblationPlan,
@@ -75,6 +78,76 @@ def test_selection_is_baseline_best_and_deliberately_weak() -> None:
         name: "0.50000000" for name in sorted(plan.selection_metric_order)
     }
     canonical_json({"selected_configurations": [item.to_dict() for item in selected]})
+
+
+def test_terminal_uses_authoritative_candidate_extractor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, tuple[str, ...]]] = []
+
+    def fake_candidate_from_result(
+        _result: object, dimension: str, expected_paper_ids: tuple[str, ...]
+    ) -> tuple[str, tuple[str, ...]]:
+        calls.append((dimension, expected_paper_ids))
+        return "warning-free synthesis", ("paper-a",)
+
+    monkeypatch.setattr(
+        end_to_end_ablation, "candidate_from_result", fake_candidate_from_result
+    )
+    result = SimpleNamespace(
+        dimension_outcomes=(SimpleNamespace(status=SimpleNamespace(value="success")),),
+        request=SimpleNamespace(
+            selected_papers=(
+                SimpleNamespace(paper_id="paper-a"),
+                SimpleNamespace(paper_id="paper-b"),
+            )
+        ),
+        analysis_runs=(
+            SimpleNamespace(
+                sprint2_result={
+                    "contract_compliant": True,
+                    "citation_validation": {"status": "validated"},
+                }
+            ),
+        ),
+        result_id="e" * 64,
+    )
+    receipt = SimpleNamespace(
+        result=result,
+        usage=SimpleNamespace(
+            status="completed",
+            to_dict=lambda: {
+                "status": "completed",
+                "input_tokens": 1,
+                "output_tokens": 1,
+                "elapsed_ms": 1,
+                "monetary_cost": "0",
+            },
+        ),
+        diagnostic_code=None,
+    )
+    context = SimpleNamespace(
+        plan=SimpleNamespace(plan_id="a" * 64), software_commit="b" * 40
+    )
+    selected = SimpleNamespace(
+        role="baseline",
+        configuration=SimpleNamespace(key="baseline", config_id="c" * 64),
+    )
+    question = {
+        "question_id": "RBV2-Q001",
+        "dimension": "Method",
+        "reference_sha256": "d" * 64,
+    }
+
+    terminal = end_to_end_ablation._terminal_from_receipt(
+        context=context, selected=selected, question=question, receipt=receipt
+    )
+
+    assert calls == [("Method", ("paper-a", "paper-b"))]
+    assert terminal["candidate_sha256"] == hashlib.sha256(
+        b"warning-free synthesis"
+    ).hexdigest()
+    assert terminal["status"] == "completed"
 
 
 def test_recovery_archives_only_zero_completed_runs(tmp_path: Path) -> None:
