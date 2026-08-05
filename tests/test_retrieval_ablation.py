@@ -95,9 +95,7 @@ def test_private_ablation_retrieval_maximizes_five_paper_coverage() -> None:
             ("p5-a", "p5"),
         )
     )
-    chunks = tuple(
-        {"chunk_id": item["chunk_id"], "text": "method evidence"} for item in metadata
-    )
+    chunks = tuple({"chunk_id": item["chunk_id"], "text": "method evidence"} for item in metadata)
 
     class FakeIndex:
         ntotal = len(metadata)

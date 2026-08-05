@@ -121,9 +121,7 @@ def test_authoritative_candidate_uses_observed_citation_field_and_registry() -> 
         ),
     )
 
-    candidate, observed = candidate_from_result(
-        result, "Method", ("paper-a", "paper-b")
-    )
+    candidate, observed = candidate_from_result(result, "Method", ("paper-a", "paper-b"))
 
     assert candidate == "Method evidence and additional evidence."
     assert observed == ("paper-a", "paper-b")
@@ -149,9 +147,7 @@ def test_authoritative_candidate_uses_final_fallback_synthesis_citations() -> No
         ),
     )
 
-    candidate, observed = candidate_from_result(
-        result, "Method", ("paper-a", "paper-b")
-    )
+    candidate, observed = candidate_from_result(result, "Method", ("paper-a", "paper-b"))
 
     assert candidate == "Fallback evidence and additional evidence."
     assert observed == ("paper-a", "paper-b")

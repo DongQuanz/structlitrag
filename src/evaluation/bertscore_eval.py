@@ -245,17 +245,16 @@ def _reference_registry(
         raise BertScoreEvaluationError("BERTScore reference-variant policy is unsupported")
     if references.get("question_set_id") != questions.get("question_set_id"):
         raise BertScoreEvaluationError("BERTScore references target another question set")
-    if references.get("benchmark_use") != "regression-evaluation-only" or references.get(
-        "adaptation_allowed"
-    ) is not False:
+    if (
+        references.get("benchmark_use") != "regression-evaluation-only"
+        or references.get("adaptation_allowed") is not False
+    ):
         raise BertScoreEvaluationError("BERTScore references must be evaluation-only")
     question_values = questions.get("questions")
     if not isinstance(question_values, list):
         raise BertScoreEvaluationError("BERTScore question authority is invalid")
     question_by_id = {
-        str(item.get("question_id")): item
-        for item in question_values
-        if isinstance(item, Mapping)
+        str(item.get("question_id")): item for item in question_values if isinstance(item, Mapping)
     }
     values = references.get("references")
     if not isinstance(values, list):
@@ -861,9 +860,7 @@ def _source_pair_delta(items: Sequence[Mapping[str, Any]]) -> dict[str, JSONValu
     deltas: list[float] = []
     pairs: dict[tuple[str, str], dict[str, Mapping[str, Any]]] = defaultdict(dict)
     for item in items:
-        pairs[(str(item["case_key"]), str(item["dimension"]))][
-            str(item["source_mode"])
-        ] = item
+        pairs[(str(item["case_key"]), str(item["dimension"]))][str(item["source_mode"])] = item
     for pair in pairs.values():
         fixed = pair.get("fixed_local")
         replay = pair.get("arxiv_replay")

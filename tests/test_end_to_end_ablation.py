@@ -91,9 +91,7 @@ def test_terminal_uses_authoritative_candidate_extractor(
         calls.append((dimension, expected_paper_ids))
         return "warning-free synthesis", ("paper-a",)
 
-    monkeypatch.setattr(
-        end_to_end_ablation, "candidate_from_result", fake_candidate_from_result
-    )
+    monkeypatch.setattr(end_to_end_ablation, "candidate_from_result", fake_candidate_from_result)
     result = SimpleNamespace(
         dimension_outcomes=(SimpleNamespace(status=SimpleNamespace(value="success")),),
         request=SimpleNamespace(
@@ -126,9 +124,7 @@ def test_terminal_uses_authoritative_candidate_extractor(
         ),
         diagnostic_code=None,
     )
-    context = SimpleNamespace(
-        plan=SimpleNamespace(plan_id="a" * 64), software_commit="b" * 40
-    )
+    context = SimpleNamespace(plan=SimpleNamespace(plan_id="a" * 64), software_commit="b" * 40)
     selected = SimpleNamespace(
         role="baseline",
         configuration=SimpleNamespace(key="baseline", config_id="c" * 64),
@@ -144,9 +140,7 @@ def test_terminal_uses_authoritative_candidate_extractor(
     )
 
     assert calls == [("Method", ("paper-a", "paper-b"))]
-    assert terminal["candidate_sha256"] == hashlib.sha256(
-        b"warning-free synthesis"
-    ).hexdigest()
+    assert terminal["candidate_sha256"] == hashlib.sha256(b"warning-free synthesis").hexdigest()
     assert terminal["status"] == "completed"
 
 
@@ -208,9 +202,7 @@ def test_status_requires_compatible_v2_bertscore_summary(tmp_path: Path) -> None
                 "monetary_cost": None,
             },
         }
-        (items / f"terminal-{index:02d}.json").write_text(
-            json.dumps(terminal), encoding="utf-8"
-        )
+        (items / f"terminal-{index:02d}.json").write_text(json.dumps(terminal), encoding="utf-8")
 
     score_path = output / "end-to-end-bertscore-summary.json"
     score = {

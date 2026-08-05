@@ -205,9 +205,7 @@ def _read_inputs(
     )
 
 
-def _bertscore_v2_complete(
-    summary: Mapping[str, Any], manifest: Mapping[str, Any]
-) -> bool:
+def _bertscore_v2_complete(summary: Mapping[str, Any], manifest: Mapping[str, Any]) -> bool:
     primary = summary.get("primary")
     diagnostic = summary.get("diagnostic_broad")
     return bool(
@@ -237,9 +235,7 @@ def _status_from_inputs(inputs: EvaluationInputs) -> dict[str, Any]:
     task2_complete = len(inputs.baseline_records) == 20 and all(
         record.status == "completed" for record in inputs.baseline_records
     )
-    task3_complete = _bertscore_v2_complete(
-        inputs.bertscore_summary, inputs.bertscore_manifest
-    )
+    task3_complete = _bertscore_v2_complete(inputs.bertscore_summary, inputs.bertscore_manifest)
     manual_metrics = inputs.manual_summary.get("metrics")
     task4_complete = (
         isinstance(manual_metrics, Mapping) and inputs.manual_summary.get("record_count", 0) >= 1
@@ -599,9 +595,7 @@ def _best_retrieval(rows: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | No
 
 
 def _highest_end_to_end_f1(rows: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | None:
-    scored = [
-        row for row in rows if row.get("coverage_adjusted_rescaled_f1_mean") is not None
-    ]
+    scored = [row for row in rows if row.get("coverage_adjusted_rescaled_f1_mean") is not None]
     return (
         max(scored, key=lambda row: _decimal(row["coverage_adjusted_rescaled_f1_mean"]))
         if scored

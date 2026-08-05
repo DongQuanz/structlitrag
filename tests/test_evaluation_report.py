@@ -159,12 +159,8 @@ def _inputs() -> EvaluationInputs:
             "diagnostic_broad": {**aggregate, "item_count": 10},
             "focused_by_dimension": {"Problem": {**aggregate, "item_count": 2}},
             "focused_by_source_mode": {"fixed_local": {**aggregate, "item_count": 5}},
-            "diagnostic_broad_by_dimension": {
-                "Problem": {**aggregate, "item_count": 2}
-            },
-            "diagnostic_broad_by_source_mode": {
-                "fixed_local": {**aggregate, "item_count": 5}
-            },
+            "diagnostic_broad_by_dimension": {"Problem": {**aggregate, "item_count": 2}},
+            "diagnostic_broad_by_source_mode": {"fixed_local": {**aggregate, "item_count": 5}},
             "interpretation": "Focused primary; broad diagnostic; raw and rescaled separate.",
         },
         bertscore_manifest={
