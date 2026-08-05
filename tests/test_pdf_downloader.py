@@ -1,5 +1,5 @@
 """
-tests/test_pdf_downloader.py (StructLitRAG Sprint 1 — Task P1.2)
+Tests for StructLitRAG PDF download and cache behavior.
 
 Unit tests for pdf_downloader.py.
 Uses unittest.mock to mock requests.get — DOES NOT actually download during tests.
@@ -413,3 +413,18 @@ def test_paper_id_with_slash_sanitized():
         file_name = Path(results[0]["local_pdf_path"]).name
         assert "/" not in file_name
         assert file_name == "cs.AI_0510030.pdf"
+
+
+def test_unsafe_paper_id_never_requests_or_writes_outside_cache(tmp_path: Path):
+    """Path-like paper IDs must not escape the configured cache directory."""
+    cache_dir = tmp_path / "cache"
+    outside_target = tmp_path / "outside.pdf"
+    unsafe_paper = {**SAMPLE_PAPERS[0], "id": r"..\outside"}
+
+    with patch("src.ingestion.pdf_downloader.requests.get") as mock_get:
+        results = download_pdfs([unsafe_paper], cache_dir=str(cache_dir))
+
+    mock_get.assert_not_called()
+    assert results[0]["local_pdf_path"] is None
+    assert get_cached_path(r"..\outside", str(cache_dir)) is None
+    assert not outside_target.exists()

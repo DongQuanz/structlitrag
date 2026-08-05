@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Preflight, execute, or inspect frozen benchmark-v2 BERTScore evaluation."""
+"""Preflight, execute, or inspect stratified multi-reference BERTScore evaluation."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from src.evaluation.bertscore_eval import (  # noqa: E402
     DEFAULT_CONFIG,
     DEFAULT_OUTPUT_ROOT,
     DEFAULT_QUESTIONS,
+    DEFAULT_REFERENCES,
     BertScoreEvaluationError,
     bertscore_preflight,
     bertscore_status,
@@ -34,6 +35,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", type=Path, default=ROOT / DEFAULT_CONFIG)
     parser.add_argument("--cases", type=Path, default=ROOT / DEFAULT_CASES)
     parser.add_argument("--questions", type=Path, default=ROOT / DEFAULT_QUESTIONS)
+    parser.add_argument("--references", type=Path, default=ROOT / DEFAULT_REFERENCES)
     parser.add_argument(
         "--authorize-model-download",
         action="store_true",
@@ -60,6 +62,7 @@ def main() -> int:
             config_path=args.config,
             cases_path=args.cases,
             questions_path=args.questions,
+            references_path=args.references,
         )
         if args.command == "preflight":
             print(json.dumps(bertscore_preflight(context), indent=2, sort_keys=True))

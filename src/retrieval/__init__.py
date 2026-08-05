@@ -1,7 +1,7 @@
 """
 Retrieval package for StructLitRAG.
 
-Sprint 2 modules:
+Retrieval modules:
 - indexer.py: build/load FAISS index
 - retriever.py: dimension-aware retrieval
 """

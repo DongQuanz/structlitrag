@@ -1,0 +1,268 @@
+{
+  "adaptation_allowed": false,
+  "benchmark_use": "regression-evaluation-only",
+  "protocol_version": "structlitrag-bertscore-references-v2",
+  "question_set_id": "23850d778387b11bc5ee18b19c04ff0a201eb3cb917d12688193a0408ee01465",
+  "reference_independence": "not-independent-annotators",
+  "reference_policy": "two-frozen-full-reference-variants-plus-paper-units-v1",
+  "reference_set_id": "400c3d8bc2c96e034852dc2542d70b2ec55fe671dcb37d169e324ee2db38a86f",
+  "reference_variant_policy": "audited-reference-plus-frozen-paraphrase-v1",
+  "references": [
+    {
+      "dimension": "Problem",
+      "expected_paper_ids": [
+        "1809.04281v3",
+        "2002.00741v1",
+        "2206.03003v2",
+        "2209.15001v3",
+        "2309.01692v1"
+      ],
+      "full_references": [
+        {
+          "reference_id": "RBV2-Q001-R1",
+          "sha256": "9467a09932b65342a51af1d00eced0f97534fe3eda0bc237e2ed6bb62ddf3c1d",
+          "text": "Music Transformer targets the quadratic intermediate memory cost of prior relative-position attention on long musical sequences. Déjà vu argues that sequential recommendation should condition historical influence on what happened, when it happened, and the current context rather than treating dependence as purely transitional. PersAM addresses image-only attention when pathologists also use patient records and may attend to different regions for different clinical contexts. DiNAT addresses the restricted receptive field of local vision attention while retaining tractable complexity. The mask-attention-free 3D work identifies low-recall initial masks as a cause of slow query convergence and replaces that dependency with position-guided queries."
+        },
+        {
+          "reference_id": "RBV2-Q001-R2",
+          "sha256": "019c6c54e2a1ce308926cda24f866c6894e075b6d5d98ea1e6e494ab961a9a36",
+          "text": "Across the corpus, each paper begins from a different attention bottleneck. Music Transformer reduces the quadratic memory burden of relative attention for long symbolic sequences. Déjà vu rejects context-free transition assumptions in sequential recommendation. PersAM adds clinical records because image features alone do not represent the context used by pathologists. DiNAT broadens the receptive field of local vision attention without giving up efficient neighborhoods. The 3D instance-segmentation study removes dependence on weak initial masks by guiding queries with learned positions."
+        }
+      ],
+      "paper_references": [
+        {
+          "paper_id": "1809.04281v3",
+          "sha256": "b9e56c7938328fbaaea823d5eec844368595b1ffc8d2d856ef85aeb98c5381f6",
+          "text": "Music Transformer is motivated by the quadratic intermediate memory required by prior relative-position attention when modeling long musical sequences."
+        },
+        {
+          "paper_id": "2002.00741v1",
+          "sha256": "e934c1951d86a75fd93ef9dc0627d0ae9a9de52498fb767d376a375ab917a881",
+          "text": "Déjà vu argues that sequential recommendation needs time- and context-dependent historical influence rather than a fixed transition-only dependency."
+        },
+        {
+          "paper_id": "2206.03003v2",
+          "sha256": "efb24bd645eefa0009f7434b07f031a28edcad965de28fe237b732839f5a0eaf",
+          "text": "PersAM addresses image-only attention by incorporating patient records that can alter clinically relevant image regions."
+        },
+        {
+          "paper_id": "2209.15001v3",
+          "sha256": "6630ccbcec9640aa672c789eacc2fd714606de4512a1665deaa95f888ec2a0d4",
+          "text": "DiNAT addresses the limited receptive field of local neighborhood attention while preserving tractable vision computation."
+        },
+        {
+          "paper_id": "2309.01692v1",
+          "sha256": "5879636fffa5e5bfa5dc997bdce1fc493ac703b3e933c7edac2ef54b786183d3",
+          "text": "The mask-attention-free 3D method targets slow query convergence caused by low-recall initial masks and substitutes position-guided queries."
+        }
+      ],
+      "question_id": "RBV2-Q001",
+      "reference_bundle_sha256": "48a2468ac4d8e7b506c726989f598b04e75710354596a3f73b794479028fdb00"
+    },
+    {
+      "dimension": "Method",
+      "expected_paper_ids": [
+        "1809.04281v3",
+        "2002.00741v1",
+        "2206.03003v2",
+        "2209.15001v3",
+        "2309.01692v1"
+      ],
+      "full_references": [
+        {
+          "reference_id": "RBV2-Q003-R1",
+          "sha256": "e53940d5f929f18938ea80809e32c7ee1751db0f9d8d515d0eacb927b6d73eee",
+          "text": "Music Transformer implements memory-efficient relative attention through a skewing procedure. Déjà vu combines content influence with multiple temporal kernels and uses context to weight those kernels. PersAM uses a transformer variant to connect clinical records with image-derived representations so attention regions adapt to patient context. DiNAT alternates neighborhood attention with dilated neighborhood attention to expand receptive fields without increasing the attention neighborhood size. The 3D instance-segmentation paper removes mask attention, learns dense position queries through auxiliary center regression, and adds relative position encoding plus iterative refinement."
+        },
+        {
+          "reference_id": "RBV2-Q003-R2",
+          "sha256": "4342c2600c82afd0af6250550c9ac71d4bc7f8cecd49fa8312cb9b0d6ef40eaa",
+          "text": "The five methods encode structure through distinct interventions: Music Transformer computes relative attention with a skew operation; Déjà vu mixes content influence with context-weighted temporal kernels; PersAM conditions image attention on clinical-record representations; DiNAT interleaves local and dilated neighborhood attention; and the 3D method replaces mask-guided cross-attention with center-derived position queries, relative position encoding, and iterative query refinement."
+        }
+      ],
+      "paper_references": [
+        {
+          "paper_id": "1809.04281v3",
+          "sha256": "41c8fded21ea8bb7e8ca94569eef9ae47c8694fb6868c872b977bf7957aeabdb",
+          "text": "Music Transformer uses a skewing procedure to implement memory-efficient relative attention."
+        },
+        {
+          "paper_id": "2002.00741v1",
+          "sha256": "0b54461f4c02618b6c64a2a9ca42348a2e689dd0d45d250e62658c1b4939246c",
+          "text": "Déjà vu combines content influence with temporal kernels whose contributions are weighted by context."
+        },
+        {
+          "paper_id": "2206.03003v2",
+          "sha256": "a4c3fd310853c2a957603030bd75c52db76047e551d76f79100657d3e0bdd2b0",
+          "text": "PersAM connects clinical-record representations with image features so patient context conditions attention."
+        },
+        {
+          "paper_id": "2209.15001v3",
+          "sha256": "0f8e79a8d7de54b63a643d453999e805d4d7270b640e0dde7f6ff303f63878f9",
+          "text": "DiNAT alternates neighborhood and dilated neighborhood attention to expand receptive fields without enlarging each neighborhood."
+        },
+        {
+          "paper_id": "2309.01692v1",
+          "sha256": "2ada38d9f0e2280ff648137f9a4839f918c9faefb906b0ddcd4fabb29e7f0a51",
+          "text": "The 3D method removes mask attention and uses learned center-position queries, relative position encoding, and iterative refinement."
+        }
+      ],
+      "question_id": "RBV2-Q003",
+      "reference_bundle_sha256": "fecd221ca377ce2cc723f209b168f2857194571d7e9cd661d8a5342c1c856eb6"
+    },
+    {
+      "dimension": "Dataset",
+      "expected_paper_ids": [
+        "1809.04281v3",
+        "2002.00741v1",
+        "2206.03003v2",
+        "2209.15001v3",
+        "2309.01692v1"
+      ],
+      "full_references": [
+        {
+          "reference_id": "RBV2-Q005-R1",
+          "sha256": "5aab7b9df54d9659dc89875441d879f394080b9c03ed3420d3483c502e9f6d90",
+          "text": "Music Transformer evaluates symbolic generation on JSB Chorales and Piano-e-Competition, including long-form generation and conditioning. Déjà vu uses the XING and UserBehavior recommendation datasets to test sequential ranking under different temporal patterns. PersAM studies whole-slide images and clinical records from 842 malignant-lymphoma patients, testing context-dependent diagnostic attention. DiNAT uses image-classification pretraining and transfers to established object, semantic, instance, and panoptic segmentation benchmarks. The mask-attention-free transformer evaluates 3D instance segmentation, principally on ScanNetv2 and additional 3D benchmarks, to test convergence and segmentation quality."
+        },
+        {
+          "reference_id": "RBV2-Q005-R2",
+          "sha256": "7f3538497557de164280523f8cb9945710af5b04a91502116dfa3ffce4328ef6",
+          "text": "The evidence spans five incompatible task settings. Music Transformer uses JSB Chorales and Piano-e-Competition for symbolic music modeling and long generation. Déjà vu evaluates ranking on XING and UserBehavior. PersAM combines whole-slide pathology images with records from 842 lymphoma patients. DiNAT pretrains for image classification and transfers to standard detection and segmentation tasks. The mask-free query transformer is tested on ScanNetv2 and other 3D instance-segmentation benchmarks. Each dataset probes the mechanism only within its own domain."
+        }
+      ],
+      "paper_references": [
+        {
+          "paper_id": "1809.04281v3",
+          "sha256": "c336faf21d1141d3da14f1cb7af0d636daf2ad6dd8bced4df326fb0227060941",
+          "text": "Music Transformer evaluates symbolic music modeling and generation on JSB Chorales and Piano-e-Competition."
+        },
+        {
+          "paper_id": "2002.00741v1",
+          "sha256": "de1e75883943a220b59c5baf6448f5380d23d360d514f7bef18120f94c888ca0",
+          "text": "Déjà vu evaluates sequential recommendation on XING and UserBehavior under different temporal behavior patterns."
+        },
+        {
+          "paper_id": "2206.03003v2",
+          "sha256": "866ebd90f6e689c93e88c868ef40a0d908f8444f3b46fe5371c0997f0e77b340",
+          "text": "PersAM evaluates whole-slide images and clinical records from 842 malignant-lymphoma patients."
+        },
+        {
+          "paper_id": "2209.15001v3",
+          "sha256": "6d3c703a269d8c611d89a2c03bd5da4963248e546fb2c2ba81c156bb1d8c04a7",
+          "text": "DiNAT uses image-classification pretraining and established object and segmentation transfer benchmarks."
+        },
+        {
+          "paper_id": "2309.01692v1",
+          "sha256": "cd1d15db537c59920c4679309208ecd518a7e10e23276321f59f1c7220a0e043",
+          "text": "The mask-attention-free transformer evaluates 3D instance segmentation primarily on ScanNetv2 and additional 3D benchmarks."
+        }
+      ],
+      "question_id": "RBV2-Q005",
+      "reference_bundle_sha256": "21198c56d1576df05b95f980df588ae28e497ca6e261826b115f41cdf6414ede"
+    },
+    {
+      "dimension": "Results",
+      "expected_paper_ids": [
+        "1809.04281v3",
+        "2002.00741v1",
+        "2206.03003v2",
+        "2209.15001v3",
+        "2309.01692v1"
+      ],
+      "full_references": [
+        {
+          "reference_id": "RBV2-Q007-R1",
+          "sha256": "57835d05f51ba62521d843468ae86da5cd3222286d6de56cfa33317d0a965f26",
+          "text": "Music Transformer reports linear intermediate memory for relative attention, coherent minute-long samples, and strong benchmark results, including state-of-the-art performance on Piano-e-Competition. Déjà vu reports consistent gains over sequential-recommendation baselines on two public datasets and ablations supporting contextual temporal kernels. PersAM shows that clinically conditioned attention regions can change with patient records in its lymphoma setting. DiNAT reports downstream vision gains from combining local and dilated neighborhood attention without added attention-neighborhood cost. The 3D method reports four-times-faster convergence and strong ScanNetv2 performance. Each claim remains tied to its paper's datasets, baselines, implementation, and metrics."
+        },
+        {
+          "reference_id": "RBV2-Q007-R2",
+          "sha256": "ee7ec18016e574fa091f757da333f37d67812ff785647de44e6d75b668dbf038",
+          "text": "Reported results are mechanism-specific rather than directly comparable. Music Transformer reduces relative-attention memory and supports long coherent generation with strong Piano-e-Competition results. Déjà vu improves recommendation baselines and its ablations support contextual temporal kernels. PersAM demonstrates clinically conditioned changes in attended pathology regions. DiNAT reports accuracy and downstream vision improvements without enlarging the attention neighborhood. The 3D query method reports faster convergence and competitive ScanNetv2 performance. All claims remain bounded to the original experimental protocols."
+        }
+      ],
+      "paper_references": [
+        {
+          "paper_id": "1809.04281v3",
+          "sha256": "b3d8752258259e7a33e54ba541278708bf028a27fba3db6152b36a687677c6a1",
+          "text": "Music Transformer reports linear intermediate memory for relative attention, long coherent samples, and strong Piano-e-Competition results."
+        },
+        {
+          "paper_id": "2002.00741v1",
+          "sha256": "d1758e61295ef3216a13c3b29cbc9a6f195bfb618766ea1fd841a442abdfbdd3",
+          "text": "Déjà vu reports recommendation gains on two datasets and ablations supporting contextual temporal kernels."
+        },
+        {
+          "paper_id": "2206.03003v2",
+          "sha256": "2635e03900465454f09af0419309b5e35bf60f3bb0dd161cb6debedbd44cda8f",
+          "text": "PersAM reports that clinical records can change attended pathology regions in its lymphoma classification setting."
+        },
+        {
+          "paper_id": "2209.15001v3",
+          "sha256": "55ea65111892d495cae1495cb2a47359f589b61e264c1a92ab2dda87f65d023a",
+          "text": "DiNAT reports downstream vision gains from combining local and dilated neighborhood attention without increasing neighborhood size."
+        },
+        {
+          "paper_id": "2309.01692v1",
+          "sha256": "21f9c46647f02b8fac1139a5b2401c0812c14d9f0da4a1cc65a5577a86789e99",
+          "text": "The mask-free 3D method reports substantially faster convergence and strong ScanNetv2 instance-segmentation performance."
+        }
+      ],
+      "question_id": "RBV2-Q007",
+      "reference_bundle_sha256": "7aff7a28df1941905fa04d14c8d8979501699c3e8dbc60d7c940496581daf45a"
+    },
+    {
+      "dimension": "Limitations",
+      "expected_paper_ids": [
+        "1809.04281v3",
+        "2002.00741v1",
+        "2206.03003v2",
+        "2209.15001v3",
+        "2309.01692v1"
+      ],
+      "full_references": [
+        {
+          "reference_id": "RBV2-Q009-R1",
+          "sha256": "c1134e1d8a7a42ee222b50efc8c1cdc0fb297a8a1adee253c82847501b6f6767",
+          "text": "The mechanisms are evaluated in heterogeneous tasks and cannot be ranked by a shared metric. Music-generation quality includes qualitative structure beyond likelihood scores. Déjà vu shows that kernel number and mixtures require dataset-specific tuning and that more kernels are not always better. PersAM's changing attention regions are application-specific explanatory evidence, not proof that attention is a causal account of pathology decisions. DiNAT's efficiency and accuracy depend on hierarchical vision settings and implementation choices. The 3D paper's convergence and accuracy claims are bounded to its position-query design, training setup, baselines, and segmentation benchmarks."
+        },
+        {
+          "reference_id": "RBV2-Q009-R2",
+          "sha256": "a4a04103150adba9894ee5a637ddcf607aab105f1eecdbaddbf06de0c0760107",
+          "text": "Interpretation requires several qualifications. The papers use different modalities, targets, baselines, and metrics, so they do not define one attention leaderboard. Music quality is not exhausted by likelihood, recommendation kernels need dataset-specific tuning, and PersAM attention maps are not causal explanations. DiNAT results depend on hierarchical architecture and dilation choices, while the mask-free 3D gains are specific to its query design and segmentation setup. None of these studies establishes universal superiority across attention applications."
+        }
+      ],
+      "paper_references": [
+        {
+          "paper_id": "1809.04281v3",
+          "sha256": "1223cdb5b32b218d82f22bf550e6f8f47f33093ac8d3e10d08a0c1f1ecbc5d79",
+          "text": "Music Transformer efficiency does not by itself establish general musical quality or transfer beyond its benchmarks."
+        },
+        {
+          "paper_id": "2002.00741v1",
+          "sha256": "ce6508df5fe67d54c3266678880b286f36122e2051d0ef412750c3f83e6ad2c6",
+          "text": "Déjà vu temporal-kernel choices require dataset-specific tuning and more kernels are not always better."
+        },
+        {
+          "paper_id": "2206.03003v2",
+          "sha256": "f2a72f6a128bc248d4c0f6ffd21734359001f72231aae27db32e03e38b8cefd5",
+          "text": "PersAM attention maps are application-specific explanatory evidence rather than causal proof of diagnostic reasoning."
+        },
+        {
+          "paper_id": "2209.15001v3",
+          "sha256": "2a8e06b7a0c410d002001a6ec2ca3c89139dc28e56323581af03c735e6de3eec",
+          "text": "DiNAT accuracy and efficiency depend on the hierarchical vision architecture and chosen dilation schedule."
+        },
+        {
+          "paper_id": "2309.01692v1",
+          "sha256": "cd88a5d34dcaf7ff3d5c7039e37b13307044b2a40d829505f9069fbbf1651b1b",
+          "text": "The mask-free 3D results are bounded to its position-query design, training setup, baselines, and segmentation benchmarks."
+        }
+      ],
+      "question_id": "RBV2-Q009",
+      "reference_bundle_sha256": "d1330a22a418eff35c5fde30432e2cff72f2e1f31fbfdc9ccb202760eba0621b"
+    }
+  ],
+  "schema_version": 2
+}

@@ -73,7 +73,7 @@ def _manifest(*, reverse_papers: bool = False, created_at: str = "2026-07-28T00:
         sort_key="chunk_id",
     )
     return CorpusManifest.create(
-        name="StructLitRAG Sprint 2 five-paper development corpus v1",
+        name="StructLitRAG five-paper development corpus v1",
         created_at=created_at,
         papers=papers,
         parser={"implementation_version": "pdf-parser-v1", "config": {"two_column": True}},

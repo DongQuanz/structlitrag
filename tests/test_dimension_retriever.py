@@ -265,10 +265,10 @@ def test_wide_search_returns_five_chunks_from_three_papers(
 
     assert [item["chunk_id"] for item in result] == [
         "p1-a",
-        "p1-b",
         "p2-a",
-        "p2-b",
         "p3-a",
+        "p1-b",
+        "p2-b",
     ]
     assert len({item["paper_id"] for item in result}) == 3
     assert (
@@ -280,6 +280,38 @@ def test_wide_search_returns_five_chunks_from_three_papers(
     )
     assert len({item["chunk_id"] for item in result}) == len(result)
     assert index.search_calls[0][1] == 7
+
+
+def test_top_k_five_maximizes_coverage_across_five_papers(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    metadata = [
+        _metadata("p1-a", "paper-1"),
+        _metadata("p1-b", "paper-1"),
+        _metadata("p2-a", "paper-2"),
+        _metadata("p2-b", "paper-2"),
+        _metadata("p3-a", "paper-3"),
+        _metadata("p4-a", "paper-4"),
+        _metadata("p5-a", "paper-5"),
+    ]
+    result, _, _ = _retrieve(
+        monkeypatch,
+        tmp_path,
+        metadata=metadata,
+        scores=[0.99, 0.98, 0.97, 0.96, 0.95, 0.94, 0.93],
+        top_k=5,
+        search_k=7,
+    )
+
+    assert [item["paper_id"] for item in result] == [
+        "paper-1",
+        "paper-2",
+        "paper-3",
+        "paper-4",
+        "paper-5",
+    ]
+    assert len({item["paper_id"] for item in result}) == 5
 
 
 def test_top_k_one_returns_one_result(

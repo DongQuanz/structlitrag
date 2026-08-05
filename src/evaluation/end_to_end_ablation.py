@@ -48,9 +48,13 @@ from src.evaluation.baseline import (
 )
 from src.evaluation.bertscore_eval import (
     BertScoreConfig,
-    extract_dimension_section,
+    BertScoreInput,
+    candidate_from_result,
+    load_reference_bundles,
+    score_bertscore_inputs,
 )
 from src.evaluation.corpus_readiness import validate_prepared_benchmark_corpus
+from src.evaluation.manifest import require_sha256
 from src.evaluation.records import PricingPolicy, UsageRecord
 from src.evaluation.retrieval_ablation import (
     RetrievalAblationPlan,
@@ -62,12 +66,33 @@ ACTIVE_REFERENCE_SCHEMA_VERSION = 1
 DEFAULT_PRIVATE_ROOT = Path("data/evaluation/benchmark-v2")
 DEFAULT_RETRIEVAL_ROOT = Path("data/evaluation/benchmark-v2-retrieval-ablation")
 DEFAULT_OUTPUT_ROOT = Path("data/evaluation/benchmark-v2-end-to-end-ablation")
-DEFAULT_PLAN = Path("benchmark/end_to_end_ablation_v1.json")
-DEFAULT_RETRIEVAL_PLAN = Path("benchmark/retrieval_ablation_v1.json")
+DEFAULT_PLAN = Path("benchmark/end_to_end_ablation_v2.json")
+DEFAULT_RETRIEVAL_PLAN = Path("benchmark/retrieval_ablation_v2.json")
 DEFAULT_CASES = Path("benchmark/cases_v2.json")
 DEFAULT_QUESTIONS = Path("benchmark/questions_v2.json")
-DEFAULT_BERTSCORE_CONFIG = Path("benchmark/bertscore_v1.json")
+DEFAULT_BERTSCORE_CONFIG = Path("benchmark/bertscore_v2.json")
+DEFAULT_BERTSCORE_REFERENCES = Path("benchmark/bertscore_references_v2.json")
 _REQUIRED_RUNTIME_MODULES = ("anthropic", "faiss", "sentence_transformers", "tiktoken")
+_END_TO_END_METRICS_V2 = (
+    "completion_rate",
+    "successful_outcome_rate",
+    "degraded_outcome_rate",
+    "citation_validation_rate",
+    "contract_compliance_rate",
+    "input_tokens",
+    "output_tokens",
+    "monetary_cost_usd",
+    "elapsed_ms",
+    "bertscore_raw_precision",
+    "bertscore_raw_recall",
+    "bertscore_raw_f1",
+    "bertscore_rescaled_precision",
+    "bertscore_rescaled_recall",
+    "bertscore_rescaled_f1",
+    "paper_citation_coverage",
+    "coverage_adjusted_raw_f1",
+    "coverage_adjusted_rescaled_f1",
+)
 
 
 class EndToEndAblationError(ValueError):
@@ -82,6 +107,8 @@ class EndToEndAblationPlan:
     retrieval_plan_id: str
     question_set_id: str
     paper_set_id: str
+    bertscore_config_id: str
+    bertscore_reference_set_id: str
     support_subset_question_ids: tuple[str, ...]
     source_mode: str
     baseline_configuration: str
@@ -122,7 +149,7 @@ class EndToEndAblationPlan:
         }
 
     def validate(self) -> None:
-        if self.schema_version != 1 or self.protocol_version != "end-to-end-ablation-v1":
+        if self.schema_version != 2 or self.protocol_version != "end-to-end-ablation-v2":
             raise EndToEndAblationError("end-to-end ablation protocol is unsupported")
         if self.plan_id != identity_digest(self.identity_fields()):
             raise EndToEndAblationError("end-to-end ablation plan identity mismatch")
@@ -136,6 +163,10 @@ class EndToEndAblationPlan:
             raise EndToEndAblationError("end-to-end search_k differs from the product policy")
         if self.max_logical_calls_per_item != 7 or self.max_transport_attempts_per_item != 7:
             raise EndToEndAblationError("end-to-end reservation policy is unsupported")
+        if self.metrics != _END_TO_END_METRICS_V2:
+            raise EndToEndAblationError("end-to-end metric authority is unsupported")
+        require_sha256(self.bertscore_config_id, "bertscore_config_id")
+        require_sha256(self.bertscore_reference_set_id, "bertscore_reference_set_id")
 
     def to_dict(self) -> dict[str, JSONValue]:
         return {
@@ -145,6 +176,8 @@ class EndToEndAblationPlan:
             "retrieval_plan_id": self.retrieval_plan_id,
             "question_set_id": self.question_set_id,
             "paper_set_id": self.paper_set_id,
+            "bertscore_config_id": self.bertscore_config_id,
+            "bertscore_reference_set_id": self.bertscore_reference_set_id,
             "support_subset_question_ids": list(self.support_subset_question_ids),
             "source_mode": self.source_mode,
             "baseline_configuration": self.baseline_configuration,
@@ -188,6 +221,7 @@ class EndToEndAblationContext:
     retrieval_plan: RetrievalAblationPlan
     pricing_policy: PricingPolicy
     prepared: Any
+    questions_path: Path
     questions: tuple[dict[str, Any], ...]
     selected: tuple[SelectedConfiguration, ...]
 
@@ -367,6 +401,7 @@ def build_end_to_end_ablation_context(
         retrieval_plan=retrieval_plan,
         pricing_policy=pricing_policy,
         prepared=prepared,
+        questions_path=Path(questions_path).resolve(),
         questions=questions,
         selected=selected,
     )
@@ -671,7 +706,11 @@ def _terminal_from_receipt(
         status = "failed"
     elif receipt.usage.status == "unavailable":
         status = "usage_unavailable"
-    candidate = extract_dimension_section(result.literature_review, str(question["dimension"]))
+    candidate, _observed_papers = candidate_from_result(
+        result,
+        str(question["dimension"]),
+        tuple(paper.paper_id for paper in result.request.selected_papers),
+    )
     run = result.analysis_runs[0] if result.analysis_runs else None
     synthesis = run.sprint2_result if run is not None else {}
     citation = synthesis.get("citation_validation", {}) if isinstance(synthesis, Mapping) else {}
@@ -752,8 +791,10 @@ def _summarize(terminals: Sequence[Mapping[str, Any]]) -> dict[str, JSONValue]:
             }
         )
     completed = len(terminals) == 15 and all(item["status"] == "completed" for item in terminals)
+    plan_ids = {str(item["plan_id"]) for item in terminals if isinstance(item.get("plan_id"), str)}
     return {
         "schema_version": 1,
+        "plan_id": next(iter(plan_ids)) if len(plan_ids) == 1 else None,
         "item_count": len(terminals),
         "configuration_count": len(grouped),
         "generation_completed": completed,
@@ -899,12 +940,6 @@ def execute_end_to_end_ablation(
                 )
                 paths["receipt"].parent.mkdir(parents=True, exist_ok=True)
                 paths["receipt"].write_bytes(receipt.canonical_bytes())
-                terminal = _terminal_from_receipt(
-                    context=context,
-                    selected=selected,
-                    question=question,
-                    receipt=receipt,
-                )
             except Exception as exc:
                 _atomic_json(
                     paths["failure"],
@@ -938,6 +973,13 @@ def execute_end_to_end_ablation(
                         transport_attempts=reservation.transport_attempts,
                     ).to_dict(),
                 }
+            else:
+                terminal = _terminal_from_receipt(
+                    context=context,
+                    selected=selected,
+                    question=question,
+                    receipt=receipt,
+                )
             _atomic_json(paths["terminal"], terminal)
             terminals.append(terminal)
             if terminal["status"] != "completed":
@@ -954,7 +996,27 @@ def end_to_end_ablation_status(output_root: str | Path) -> dict[str, JSONValue]:
     terminals = [_strict_object(path) for path in sorted((root / "items").glob("terminal-*.json"))]
     summary = _summarize(terminals)
     summary["output_root"] = str(root)
-    summary["bertscore_completed"] = (root / "end-to-end-bertscore-summary.json").is_file()
+    score_path = root / "end-to-end-bertscore-summary.json"
+    score_completed = False
+    score_diagnostic_code: str | None = None
+    if score_path.is_file():
+        try:
+            score = _strict_object(score_path)
+            score_completed = (
+                score.get("schema_version") == 2
+                and score.get("metric") == "bertscore_secondary_v2"
+                and score.get("adaptation_allowed") is False
+                and score.get("item_count") == 15
+                and score.get("plan_id") == summary.get("plan_id")
+                and isinstance(score.get("config_id"), str)
+                and isinstance(score.get("reference_set_id"), str)
+            )
+            if not score_completed:
+                score_diagnostic_code = "legacy_or_incompatible_bertscore_summary"
+        except (EndToEndAblationError, OSError, UnicodeDecodeError, json.JSONDecodeError):
+            score_diagnostic_code = "invalid_bertscore_summary"
+    summary["bertscore_completed"] = score_completed
+    summary["bertscore_diagnostic_code"] = score_diagnostic_code
     return summary
 
 
@@ -1004,23 +1066,18 @@ def recover_end_to_end_ablation(
     }
 
 
-def _score_values(values: Any, expected: int) -> list[float]:
-    if hasattr(values, "detach"):
-        values = values.detach()
-    if hasattr(values, "cpu"):
-        values = values.cpu()
-    if hasattr(values, "tolist"):
-        values = values.tolist()
-    result = [float(value) for value in values]
-    if len(result) != expected:
-        raise EndToEndAblationError("Task 6 BERTScore output count mismatch")
-    return result
+def _score_mean(values: Sequence[Mapping[str, Any]], key: str) -> str:
+    return format(
+        sum(Decimal(str(item[key])) for item in values) / Decimal(len(values)),
+        ".8f",
+    )
 
 
 def score_end_to_end_ablation(
     context: EndToEndAblationContext,
     *,
     config_path: str | Path,
+    references_path: str | Path = DEFAULT_BERTSCORE_REFERENCES,
     scorer_factory: Callable[[BertScoreConfig], Any] | None = None,
     offline: bool = False,
 ) -> dict[str, JSONValue]:
@@ -1028,6 +1085,15 @@ def score_end_to_end_ablation(
     if status["generation_completed"] is not True:
         raise EndToEndAblationError("Task 6 generation must complete before BERTScore")
     config = BertScoreConfig.from_path(config_path)
+    reference_set_id, reference_registry, reference_authority = load_reference_bundles(
+        references_path, context.questions_path
+    )
+    if reference_authority["adaptation_allowed"] is not False:
+        raise EndToEndAblationError("Task 6 references must remain evaluation-only")
+    if config.config_id != context.plan.bertscore_config_id:
+        raise EndToEndAblationError("Task 6 BERTScore config differs from the frozen plan")
+    if reference_authority["reference_set_id"] != context.plan.bertscore_reference_set_id:
+        raise EndToEndAblationError("Task 6 references differ from the frozen plan")
     if offline:
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
         os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
@@ -1036,13 +1102,7 @@ def score_end_to_end_ablation(
             raise EndToEndAblationError("bert-score is not installed")
         from bert_score import BERTScorer  # type: ignore[import-not-found]
 
-    if scorer_factory is None:
-        if importlib.util.find_spec("bert_score") is None:
-            raise EndToEndAblationError("bert-score is not installed")
-
-        from bert_score import BERTScorer  # type: ignore[import-not-found]
-
-        def default_scorer_factory(value: BertScoreConfig) -> Any:
+        def scorer_factory(value: BertScoreConfig) -> Any:
             return BERTScorer(
                 model_type=value.model_type,
                 num_layers=value.num_layers,
@@ -1055,13 +1115,11 @@ def score_end_to_end_ablation(
                 use_fast_tokenizer=value.use_fast_tokenizer,
             )
 
-        scorer_factory = default_scorer_factory
     question_by_id = {str(item["question_id"]): item for item in context.questions}
-    terminal_paths = sorted((context.output_root / "items").glob("terminal-*.json"))
-    candidates: list[str] = []
-    references: list[str] = []
-    metadata: list[dict[str, Any]] = []
-    for terminal_path in terminal_paths:
+    inputs: list[BertScoreInput] = []
+    config_by_item: dict[str, str] = {}
+    for terminal_path in sorted((context.output_root / "items").glob("terminal-*.json")):
+        terminal_raw = terminal_path.read_bytes()
         terminal = _strict_object(terminal_path)
         receipt_path = (
             context.output_root / "items" / terminal_path.name.replace("terminal-", "receipt-")
@@ -1069,67 +1127,84 @@ def score_end_to_end_ablation(
         receipt = ExecutionReceipt.from_json(receipt_path.read_bytes())
         if receipt.result is None:
             raise EndToEndAblationError("Task 6 BERTScore receipt has no generated result")
-        question = question_by_id[str(terminal["question_id"])]
-        candidates.append(
-            extract_dimension_section(receipt.result.literature_review, str(question["dimension"]))
+        question_id = str(terminal["question_id"])
+        question = question_by_id[question_id]
+        bundle = reference_registry.get(question_id)
+        if bundle is None:
+            raise EndToEndAblationError("Task 6 question has no multi-reference bundle")
+        candidate, observed_papers = candidate_from_result(
+            receipt.result, str(question["dimension"]), bundle.expected_paper_ids
         )
-        references.append(str(question["reference_answer"]))
-        metadata.append(terminal)
-    scorer = scorer_factory(config)
-    p_raw, r_raw, f_raw = scorer.score(candidates, references)
-    precision = _score_values(p_raw, len(candidates))
-    recall = _score_values(r_raw, len(candidates))
-    f1 = _score_values(f_raw, len(candidates))
+        item_id = str(terminal["item_id"])
+        config_key = str(terminal["config_key"])
+        config_by_item[item_id] = config_key
+        inputs.append(
+            BertScoreInput(
+                item_id=item_id,
+                case_key=config_key,
+                case_kind="focused_dimension",
+                source_mode="fixed_local",
+                dimension=str(question["dimension"]),
+                question_id=question_id,
+                candidate=candidate,
+                candidate_source="authoritative_dimension_synthesis",
+                expected_paper_ids=bundle.expected_paper_ids,
+                observed_paper_ids=observed_papers,
+                references=bundle.full_references,
+                paper_references=bundle.paper_references,
+                candidate_sha256=hashlib.sha256(candidate.encode("utf-8")).hexdigest(),
+                reference_bundle_sha256=bundle.reference_bundle_sha256,
+                terminal_sha256=hashlib.sha256(terminal_raw).hexdigest(),
+            )
+        )
+    scored, scorer_hashes = score_bertscore_inputs(inputs, config, scorer_factory)
     items: list[dict[str, JSONValue]] = []
-    for terminal, p_score, r_score, f_score in zip(metadata, precision, recall, f1, strict=True):
-        items.append(
-            {
-                "schema_version": 1,
-                "item_id": terminal["item_id"],
-                "config_key": terminal["config_key"],
-                "question_id": terminal["question_id"],
-                "dimension": terminal["dimension"],
-                "precision": format(Decimal(str(p_score)), ".8f"),
-                "recall": format(Decimal(str(r_score)), ".8f"),
-                "f1": format(Decimal(str(f_score)), ".8f"),
-                "candidate_sha256": terminal["candidate_sha256"],
-                "reference_sha256": terminal["reference_sha256"],
-            }
-        )
+    for item in scored:
+        copied = dict(item)
+        copied["config_key"] = config_by_item[str(item["item_id"])]
+        items.append(copied)
     grouped: dict[str, list[dict[str, JSONValue]]] = defaultdict(list)
     for item in items:
         grouped[str(item["config_key"])].append(item)
-    summaries = []
+    summaries: list[dict[str, JSONValue]] = []
+    score_keys = {
+        "raw_precision": "raw_precision_mean",
+        "raw_recall": "raw_recall_mean",
+        "raw_f1": "raw_f1_mean",
+        "rescaled_precision": "rescaled_precision_mean",
+        "rescaled_recall": "rescaled_recall_mean",
+        "rescaled_f1": "rescaled_f1_mean",
+        "paper_citation_coverage": "paper_citation_coverage_mean",
+        "paper_reference_raw_f1_mean": "paper_reference_raw_f1_macro_mean",
+        "paper_reference_rescaled_f1_mean": "paper_reference_rescaled_f1_macro_mean",
+        "coverage_adjusted_raw_f1": "coverage_adjusted_raw_f1_mean",
+        "coverage_adjusted_rescaled_f1": "coverage_adjusted_rescaled_f1_mean",
+    }
     for key, values in sorted(grouped.items()):
-        summaries.append(
-            {
-                "config_key": key,
-                "item_count": len(values),
-                "precision_mean": format(
-                    sum(Decimal(str(item["precision"])) for item in values) / Decimal(len(values)),
-                    ".8f",
-                ),
-                "recall_mean": format(
-                    sum(Decimal(str(item["recall"])) for item in values) / Decimal(len(values)),
-                    ".8f",
-                ),
-                "f1_mean": format(
-                    sum(Decimal(str(item["f1"])) for item in values) / Decimal(len(values)),
-                    ".8f",
-                ),
-            }
-        )
+        summary: dict[str, JSONValue] = {
+            "config_key": key,
+            "item_count": len(values),
+            "omitted_paper_total": sum(len(item["omitted_paper_ids"]) for item in values),
+        }
+        for item_key, aggregate_key in score_keys.items():
+            summary[aggregate_key] = _score_mean(values, item_key)
+        summaries.append(summary)
     result = {
-        "schema_version": 1,
+        "schema_version": 2,
         "plan_id": context.plan.plan_id,
         "software_commit": context.software_commit,
-        "metric": "bertscore_secondary",
+        "metric": "bertscore_secondary_v2",
         "config_id": config.config_id,
+        "reference_set_id": reference_set_id,
+        "benchmark_use": "regression-evaluation-only",
+        "adaptation_allowed": False,
         "item_count": len(items),
         "configurations": summaries,
+        "scorer_hashes": scorer_hashes,
         "interpretation": (
-            "Secondary semantic similarity only; citation support, grounding, and numerical "
-            "preservation require the manual audit workflow."
+            "Raw and baseline-rescaled scores are reported separately. Multi-reference scores "
+            "use max-F1 reduction, and coverage-adjusted scores zero-fill papers absent from "
+            "validated observed citations. The benchmark is evaluation-only."
         ),
     }
     _atomic_json(context.output_root / "end-to-end-bertscore-items.json", items)
@@ -1139,6 +1214,7 @@ def score_end_to_end_ablation(
 
 __all__ = [
     "DEFAULT_BERTSCORE_CONFIG",
+    "DEFAULT_BERTSCORE_REFERENCES",
     "DEFAULT_CASES",
     "DEFAULT_OUTPUT_ROOT",
     "DEFAULT_PLAN",

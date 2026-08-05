@@ -1,4 +1,4 @@
-"""Focused, deterministic acceptance for the complete Sprint 3 application contract."""
+"""Focused, deterministic acceptance for the complete application contract."""
 
 from __future__ import annotations
 
@@ -398,15 +398,15 @@ def _all_keys(value: Any) -> list[str]:
     return []
 
 
-def _synthetic_handoff_manifest() -> dict[str, Any]:
+def _synthetic_acceptance_manifest() -> dict[str, Any]:
     gate_fields = (
-        "affected_suite",
-        "app_test",
+        "affected_tests",
+        "application_tests",
         "artifact_policy",
-        "complete_offline_suite",
-        "focused_acceptance",
+        "offline_test_suite",
+        "acceptance_tests",
         "immutable_checksums",
-        "planning_validation",
+        "release_validation",
         "ruff_format",
         "ruff_lint",
     )
@@ -417,17 +417,18 @@ def _synthetic_handoff_manifest() -> dict[str, Any]:
                 for field in gate_fields
             },
             "known_limitations": ["synthetic offline-only validation"],
-            "live_smoke": "not_authorized",
-            "owner_approval": "pending",
+            "live_validation": "not_run",
+            "manual_review": "pending",
         },
-        "candidate_identity": {
-            "accepted_baseline_commit": "f" * 40,
-            "accepted_tasks": [
-                {"task_id": stage, "commit": revision} for stage, revision in SYNTHETIC_PREDECESSORS
+        "release_candidate": {
+            "baseline_commit": "f" * 40,
+            "validated_stages": [
+                {"stage_id": stage, "commit": revision}
+                for stage, revision in SYNTHETIC_PREDECESSORS
             ],
             "branch": "synthetic/review",
-            "candidate_state": "ready_for_review",
-            "owner_approval_required": True,
+            "review_state": "pending_review",
+            "manual_review_required": True,
         },
         "canonical_contracts": {
             "dimensions": list(CANONICAL_DIMENSIONS),
@@ -473,7 +474,7 @@ def _synthetic_handoff_manifest() -> dict[str, Any]:
             }
             for kind, (_path, size, digest, derivation) in EXPECTED_ARTIFACTS.items()
         },
-        "handoff_schema_version": 1,
+        "acceptance_schema_version": 1,
         "model_prompt_policy_identity": {
             "client_policy_id": SYNTHETIC_CLIENT_POLICY_ID,
             "extraction_model": {
@@ -497,14 +498,14 @@ def _synthetic_handoff_manifest() -> dict[str, Any]:
                 "revision": "fixture-synthesis-a",
             },
         },
-        "plan_version": "3.3",
-        "sprint4_boundary": {
-            "benchmark_ran": False,
-            "branch_from": "synthetic-approved-candidate",
-            "deployment_occurred": False,
-            "release_tag_exists": False,
-            "requires_owner_accepted_t05": True,
-            "status": "blocked",
+        "acceptance_contract_version": "1.0",
+        "release_boundary": {
+            "quality_evaluation_completed": False,
+            "source_reference": "synthetic-reviewed-candidate",
+            "deployment_completed": False,
+            "release_tag_created": False,
+            "manual_review_required": True,
+            "status": "pending",
         },
     }
 
@@ -725,41 +726,41 @@ def test_canonical_json_markdown_citation_and_bibtex_semantically_agree() -> Non
         assert invented_field not in bibtex.casefold()
 
 
-def _assert_synthetic_handoff_contract(manifest: dict[str, Any], raw: bytes) -> None:
+def _assert_synthetic_acceptance_contract(manifest: dict[str, Any], raw: bytes) -> None:
     assert raw == (
         json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
     ).encode("utf-8")
     assert set(manifest) == {
         "acceptance_status",
-        "candidate_identity",
+        "release_candidate",
         "canonical_contracts",
         "contract_versions",
         "corpus_index_identity",
         "export_artifacts",
-        "handoff_schema_version",
+        "acceptance_schema_version",
         "model_prompt_policy_identity",
-        "plan_version",
-        "sprint4_boundary",
+        "acceptance_contract_version",
+        "release_boundary",
     }
-    assert manifest["handoff_schema_version"] == 1
-    assert manifest["plan_version"] == "3.3"
-    identity = manifest["candidate_identity"]
+    assert manifest["acceptance_schema_version"] == 1
+    assert manifest["acceptance_contract_version"] == "1.0"
+    identity = manifest["release_candidate"]
     assert set(identity) == {
-        "accepted_baseline_commit",
-        "accepted_tasks",
+        "baseline_commit",
+        "validated_stages",
         "branch",
-        "candidate_state",
-        "owner_approval_required",
+        "review_state",
+        "manual_review_required",
     }
     assert identity["branch"] == "synthetic/review"
-    assert identity["accepted_baseline_commit"] == "f" * 40
-    accepted_tasks = [
-        (record["task_id"], record["commit"]) for record in identity["accepted_tasks"]
+    assert identity["baseline_commit"] == "f" * 40
+    validated_stages = [
+        (record["stage_id"], record["commit"]) for record in identity["validated_stages"]
     ]
-    assert accepted_tasks == SYNTHETIC_PREDECESSORS
-    assert len({task_id for task_id, _commit in accepted_tasks}) == len(accepted_tasks)
-    assert identity["candidate_state"] == "ready_for_review"
-    assert identity["owner_approval_required"] is True
+    assert validated_stages == SYNTHETIC_PREDECESSORS
+    assert len({stage_id for stage_id, _commit in validated_stages}) == len(validated_stages)
+    assert identity["review_state"] == "pending_review"
+    assert identity["manual_review_required"] is True
 
     assert manifest["contract_versions"] == EXPECTED_CONTRACT_VERSIONS
     assert all(version == 1 for version in manifest["contract_versions"].values())
@@ -852,36 +853,36 @@ def _assert_synthetic_handoff_contract(manifest: dict[str, Any], raw: bytes) -> 
 
     acceptance = manifest["acceptance_status"]
     gate_fields = {
-        "affected_suite",
-        "app_test",
+        "affected_tests",
+        "application_tests",
         "artifact_policy",
-        "complete_offline_suite",
-        "focused_acceptance",
+        "offline_test_suite",
+        "acceptance_tests",
         "immutable_checksums",
-        "planning_validation",
+        "release_validation",
         "ruff_format",
         "ruff_lint",
     }
     assert set(acceptance) == {
         *gate_fields,
         "known_limitations",
-        "live_smoke",
-        "owner_approval",
+        "live_validation",
+        "manual_review",
     }
     assert all(
         acceptance[field]["status"] == "pass" and set(acceptance[field]) == {"status", "summary"}
         for field in gate_fields
     )
-    assert acceptance["live_smoke"] == "not_authorized"
-    assert acceptance["owner_approval"] == "pending"
-    boundary = manifest["sprint4_boundary"]
+    assert acceptance["live_validation"] == "not_run"
+    assert acceptance["manual_review"] == "pending"
+    boundary = manifest["release_boundary"]
     assert boundary == {
-        "benchmark_ran": False,
-        "branch_from": "synthetic-approved-candidate",
-        "deployment_occurred": False,
-        "release_tag_exists": False,
-        "requires_owner_accepted_t05": True,
-        "status": "blocked",
+        "quality_evaluation_completed": False,
+        "source_reference": "synthetic-reviewed-candidate",
+        "deployment_completed": False,
+        "release_tag_created": False,
+        "manual_review_required": True,
+        "status": "pending",
     }
     forbidden_keys = {
         "api_key",
@@ -957,32 +958,32 @@ def _assert_synthetic_handoff_contract(manifest: dict[str, Any], raw: bytes) -> 
     assert "Traceback (most recent call last):" not in text
 
 
-def test_synthetic_handoff_contract_is_exact_deterministic_and_sanitized(
+def test_synthetic_acceptance_contract_is_exact_deterministic_and_sanitized(
     tmp_path: Path,
 ) -> None:
-    expected = _synthetic_handoff_manifest()
+    expected = _synthetic_acceptance_manifest()
     raw = (json.dumps(expected, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode(
         "utf-8"
     )
     manifest = json.loads(raw, object_pairs_hook=_strict_json_pairs)
 
     assert manifest == expected
-    _assert_synthetic_handoff_contract(manifest, raw)
+    _assert_synthetic_acceptance_contract(manifest, raw)
 
-    artifact = tmp_path / "synthetic-handoff.json"
+    artifact = tmp_path / "synthetic-acceptance.json"
     artifact.write_bytes(raw)
     assert scan_paths([artifact]).findings == ()
 
 
-def test_synthetic_handoff_contract_rejects_duplicate_and_unknown_fields() -> None:
+def test_synthetic_acceptance_contract_rejects_duplicate_and_unknown_fields() -> None:
     with pytest.raises(AssertionError, match="duplicate manifest key"):
         json.loads('{"field": 1, "field": 2}', object_pairs_hook=_strict_json_pairs)
 
-    manifest = _synthetic_handoff_manifest()
+    manifest = _synthetic_acceptance_manifest()
     manifest["unexpected"] = "synthetic"
     raw = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode("utf-8")
     with pytest.raises(AssertionError):
-        _assert_synthetic_handoff_contract(manifest, raw)
+        _assert_synthetic_acceptance_contract(manifest, raw)
 
 
 @pytest.mark.parametrize(
@@ -995,18 +996,19 @@ def test_synthetic_handoff_contract_rejects_duplicate_and_unknown_fields() -> No
         "Traceback (most recent call last):",
     ],
 )
-def test_synthetic_handoff_contract_rejects_private_runtime_content(
+def test_synthetic_acceptance_contract_rejects_private_runtime_content(
     unsafe_limitation: str,
 ) -> None:
-    manifest = _synthetic_handoff_manifest()
+    manifest = _synthetic_acceptance_manifest()
     manifest["acceptance_status"]["known_limitations"].append(unsafe_limitation)
     raw = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode("utf-8")
 
     with pytest.raises(AssertionError):
-        _assert_synthetic_handoff_contract(manifest, raw)
+        _assert_synthetic_acceptance_contract(manifest, raw)
 
 
 def test_public_documentation_privacy_contract() -> None:
+    # Legacy internal planning markers that must never appear in public documentation.
     forbidden_patterns = {
         "provider credential identifier": re.compile(r"\bANTHROPIC_API_KEY\b"),
         "credential assignment": re.compile(

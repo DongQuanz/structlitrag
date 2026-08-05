@@ -1,10 +1,10 @@
 """
-Unit tests for StructLitRAG Sprint 2 R1 - FAISS Indexing Module.
+Unit tests for the StructLitRAG FAISS indexing module.
 
 These tests validate the public behavior of ``src.retrieval.indexer`` without
-using real Sprint 1 files, downloading sentence-transformer models, or calling
+using real ingestion files, downloading sentence-transformer models, or calling
 external services. The suite covers:
-- loading and validating Sprint 1-style chunks,
+- loading and validating ingestion-style chunks,
 - embedding flow with a mocked SentenceTransformer,
 - FAISS IndexFlatIP construction,
 - index/metadata save-load round trips,
@@ -22,7 +22,7 @@ from src.retrieval import indexer
 
 
 def make_fake_chunks(n: int = 50) -> list[dict]:
-    """Create fake Sprint 1 chunks without using external files."""
+    """Create fake ingestion chunks without using external files."""
     return [
         {
             "chunk_id": f"paper_{i // 5}_chunk_{i:04d}",
@@ -34,7 +34,7 @@ def make_fake_chunks(n: int = 50) -> list[dict]:
             "total_chunks": 5,
             "text": f"This is fake chunk text number {i} for testing FAISS indexing.",
             "token_count": 12,
-            # Extra metadata from the real Sprint 1 chunks. The indexer should
+            # Extra metadata from real ingestion chunks. The indexer should
             # preserve it in metadata.json while still removing only the text field.
             "char_offset": i * 1000,
         }

@@ -189,7 +189,7 @@ class SynthesisStageView:
 
 @dataclass(frozen=True)
 class SynthesisView:
-    """Allowlisted Sprint 2 synthesis fields without provider payloads."""
+    """Allowlisted synthesis fields without provider payloads."""
 
     status: str
     generation_mode: str | None

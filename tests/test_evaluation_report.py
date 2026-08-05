@@ -43,12 +43,23 @@ def _terminals() -> tuple[TerminalRecord, ...]:
 
 def _inputs() -> EvaluationInputs:
     aggregate = {
-        "item_count": 20,
-        "precision_mean": "0.70000000",
-        "recall_mean": "0.71000000",
-        "f1_mean": "0.70500000",
-        "f1_min": "0.60000000",
-        "f1_max": "0.80000000",
+        "item_count": 10,
+        "raw_precision_mean": "0.70000000",
+        "raw_recall_mean": "0.71000000",
+        "raw_f1_mean": "0.70500000",
+        "raw_f1_min": "0.60000000",
+        "raw_f1_max": "0.80000000",
+        "rescaled_precision_mean": "0.10000000",
+        "rescaled_recall_mean": "0.11000000",
+        "rescaled_f1_mean": "0.10500000",
+        "rescaled_f1_min": "0.00000000",
+        "rescaled_f1_max": "0.20000000",
+        "paper_citation_coverage_mean": "0.80000000",
+        "paper_reference_raw_f1_macro_mean": "0.65000000",
+        "paper_reference_rescaled_f1_macro_mean": "0.05000000",
+        "coverage_adjusted_raw_f1_mean": "0.52000000",
+        "coverage_adjusted_rescaled_f1_mean": "0.04000000",
+        "omitted_paper_total": 10,
     }
     retrieval_configs = []
     retrieval_keys = (
@@ -108,9 +119,18 @@ def _inputs() -> EvaluationInputs:
             {
                 "config_key": key,
                 "item_count": 5,
-                "precision_mean": "0.70000000",
-                "recall_mean": "0.71000000",
-                "f1_mean": f"0.7{index}500000",
+                "raw_precision_mean": "0.70000000",
+                "raw_recall_mean": "0.71000000",
+                "raw_f1_mean": f"0.7{index}500000",
+                "rescaled_precision_mean": "0.10000000",
+                "rescaled_recall_mean": "0.11000000",
+                "rescaled_f1_mean": f"0.1{index}500000",
+                "paper_citation_coverage_mean": "0.80000000",
+                "paper_reference_raw_f1_macro_mean": "0.65000000",
+                "paper_reference_rescaled_f1_macro_mean": "0.05000000",
+                "coverage_adjusted_raw_f1_mean": "0.52000000",
+                "coverage_adjusted_rescaled_f1_mean": f"0.0{index + 4}000000",
+                "omitted_paper_total": 5,
             }
         )
         selected.append({"role": role, "config_key": key})
@@ -134,15 +154,22 @@ def _inputs() -> EvaluationInputs:
         },
         baseline_records=_terminals(),
         bertscore_summary={
-            "overall": aggregate,
-            "by_dimension": {"Problem": {**aggregate, "item_count": 4}},
-            "by_source_mode": {"fixed_local": {**aggregate, "item_count": 10}},
-            "interpretation": "Secondary semantic similarity only.",
+            "primary_scope": "focused_dimension",
+            "primary": aggregate,
+            "diagnostic_broad": {**aggregate, "item_count": 10},
+            "focused_by_dimension": {"Problem": {**aggregate, "item_count": 2}},
+            "focused_by_source_mode": {"fixed_local": {**aggregate, "item_count": 5}},
+            "diagnostic_broad_by_dimension": {"Problem": {**aggregate, "item_count": 2}},
+            "diagnostic_broad_by_source_mode": {"fixed_local": {**aggregate, "item_count": 5}},
+            "interpretation": "Focused primary; broad diagnostic; raw and rescaled separate.",
         },
         bertscore_manifest={
+            "schema_version": 2,
+            "metric": "bertscore_secondary_v2",
             "item_count": 20,
             "evaluation_id": "4" * 64,
             "baseline_plan_id": "5" * 64,
+            "adaptation_allowed": False,
         },
         manual_summary={
             "mapping_authority_id": "6" * 64,
@@ -159,14 +186,25 @@ def _inputs() -> EvaluationInputs:
             },
         },
         retrieval_summary={"configurations": retrieval_configs},
-        retrieval_manifest={"completed": True, "item_count": 80, "plan_id": "7" * 64},
+        retrieval_manifest={
+            "completed": True,
+            "item_count": 80,
+            "plan_id": "7" * 64,
+            "paper_selection_policy": "coverage-first-then-ranked-fill-v1",
+        },
         end_to_end_summary={
             "generation_completed": True,
             "item_count": 15,
             "plan_id": "8" * 64,
             "configurations": generation_configs,
         },
-        end_to_end_bertscore={"item_count": 15, "configurations": score_configs},
+        end_to_end_bertscore={
+            "schema_version": 2,
+            "metric": "bertscore_secondary_v2",
+            "item_count": 15,
+            "adaptation_allowed": False,
+            "configurations": score_configs,
+        },
         end_to_end_selection={"selected_configurations": selected},
     )
 

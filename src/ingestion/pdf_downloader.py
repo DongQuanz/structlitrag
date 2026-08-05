@@ -1,5 +1,5 @@
 """
-pdf_downloader.py (StructLitRAG Sprint 1 — Task P1.2)
+PDF download and cache utilities for StructLitRAG.
 
 Task: Receive metadata list from arxiv_search -> download PDFs to data/cache/, skip if exists.
 
@@ -16,6 +16,7 @@ Spec:
 
 import logging
 import os
+import re
 import time
 from pathlib import Path
 from typing import Optional
@@ -31,6 +32,41 @@ DOWNLOAD_SLEEP_SECONDS = 1.0  # Sleep after every download attempt (arXiv rate l
 REQUEST_TIMEOUT = 30  # HTTP request timeout in seconds
 USER_AGENT = "StructLitRAG/1.0"
 PDF_MAGIC_BYTES = b"%PDF"  # Standard PDF file signature
+
+# Modern arXiv identifiers and the historical category/number form accepted by
+# the ingestion CLI. Keeping this allowlist narrow prevents a paper identifier
+# from becoming a filesystem path on Windows or POSIX hosts.
+_ARXIV_PAPER_ID_RE = re.compile(
+    r"^(?:\d{4}\.\d{4,5}(?:v\d+)?|[A-Za-z][A-Za-z0-9.-]*/\d{7}(?:v\d+)?)$"
+)
+_CACHE_STEM_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$")
+
+
+def _cache_file_path(
+    paper_id: object,
+    cache_dir: str | Path,
+    *,
+    allow_cache_stem: bool = False,
+) -> Path | None:
+    """Return a contained cache path for a valid arXiv ID or trusted cache stem."""
+    if not isinstance(paper_id, str):
+        return None
+
+    if _ARXIV_PAPER_ID_RE.fullmatch(paper_id) is not None:
+        filename_stem = paper_id.replace("/", "_")
+    elif allow_cache_stem and _CACHE_STEM_RE.fullmatch(paper_id) is not None:
+        filename_stem = paper_id
+    else:
+        return None
+
+    try:
+        cache_root = Path(cache_dir).resolve()
+        candidate = (cache_root / f"{filename_stem}.pdf").resolve()
+        candidate.relative_to(cache_root)
+    except (OSError, ValueError):
+        return None
+
+    return candidate
 
 
 def download_pdfs(
@@ -110,14 +146,15 @@ def _download_single_pdf(
         str  -> absolute path to the saved PDF file on success.
         None -> on any failure (missing URL, HTTP error, invalid content, etc.).
     """
+    file_path = _cache_file_path(paper_id, cache_dir)
+    if file_path is None:
+        logger.warning("  Ignoring unsafe paper identifier for PDF cache")
+        return None
+
     # Missing URL — nothing to download.
     if not pdf_url:
         logger.warning("  [%s] Missing pdf_url -> FAILED", paper_id)
         return None
-
-    # Sanitize paper ID for a safe filename (replace "/" with "_").
-    safe_id = paper_id.replace("/", "_")
-    file_path = Path(cache_dir) / f"{safe_id}.pdf"
 
     # --- Check cache: skip download only if the cached file is truly valid ---
     if file_path.exists():
@@ -268,8 +305,9 @@ def get_cached_path(paper_id: str, cache_dir: str = CACHE_DIR_DEFAULT) -> Option
     Returns:
         str if a valid cached file exists, None otherwise.
     """
-    safe_id = paper_id.replace("/", "_")
-    file_path = Path(cache_dir) / f"{safe_id}.pdf"
+    file_path = _cache_file_path(paper_id, cache_dir, allow_cache_stem=True)
+    if file_path is None:
+        return None
 
     if _is_valid_pdf(file_path):
         return str(file_path.resolve())
@@ -289,7 +327,7 @@ if __name__ == "__main__":
         format="%(asctime)s [%(levelname)s] %(message)s",
     )
 
-    parser = argparse.ArgumentParser(description="PDF Downloader — StructLitRAG Sprint 1")
+    parser = argparse.ArgumentParser(description="Download and cache arXiv PDFs for StructLitRAG")
     parser.add_argument(
         "--input",
         "-i",
