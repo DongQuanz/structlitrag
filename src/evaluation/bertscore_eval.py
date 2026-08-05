@@ -432,16 +432,19 @@ def _candidate_from_result(
             raise BertScoreEvaluationError("selected dimension citation identity is invalid")
         paper_by_key[grounding_key] = paper_id
     observed_keys = _citation_keys(payload.get("observed_citations"))
-    unknown_observed = tuple(key for key in observed_keys if key not in paper_by_key)
-    if unknown_observed:
-        raise BertScoreEvaluationError("observed citation field contains unknown grounding keys")
     synthesis_keys = tuple(
-        key
-        for token in _BRACKET_TOKEN_RE.findall(synthesis)
-        for key in (part.strip() for part in re.split(r"[,;]", token))
-        if key in paper_by_key
+        dict.fromkeys(
+            key
+            for token in _BRACKET_TOKEN_RE.findall(synthesis)
+            for key in (part.strip() for part in re.split(r"[,;]", token))
+            if key in paper_by_key
+        )
     )
-    if set(observed_keys) != set(synthesis_keys):
+    local_fallback = payload.get("generation_mode") == "local_fallback"
+    unknown_observed = tuple(key for key in observed_keys if key not in paper_by_key)
+    if unknown_observed and not local_fallback:
+        raise BertScoreEvaluationError("observed citation field contains unknown grounding keys")
+    if set(observed_keys) != set(synthesis_keys) and not local_fallback:
         raise BertScoreEvaluationError("observed citation field differs from synthesis citations")
 
     def strip_registry_citations(match: re.Match[str]) -> str:
@@ -451,7 +454,7 @@ def _candidate_from_result(
     candidate = normalize_candidate(_BRACKET_TOKEN_RE.sub(strip_registry_citations, synthesis))
     if not candidate:
         raise BertScoreEvaluationError("selected dimension run has no substantive synthesis")
-    observed_set = {paper_by_key[key] for key in observed_keys}
+    observed_set = {paper_by_key[key] for key in synthesis_keys}
     observed_papers = tuple(paper_id for paper_id in expected_paper_ids if paper_id in observed_set)
     return candidate, observed_papers
 

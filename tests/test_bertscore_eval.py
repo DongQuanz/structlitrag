@@ -129,6 +129,34 @@ def test_authoritative_candidate_uses_observed_citation_field_and_registry() -> 
     assert observed == ("paper-a", "paper-b")
 
 
+def test_authoritative_candidate_uses_final_fallback_synthesis_citations() -> None:
+    result = SimpleNamespace(
+        dimension_outcomes=(SimpleNamespace(dimension="Method", run_id="run-1"),),
+        analysis_runs=(
+            SimpleNamespace(
+                run_id="run-1",
+                sprint2_result={
+                    "synthesis": "Fallback evidence [KeyA] and additional evidence [KeyB].",
+                    "citation_registry": [
+                        {"grounding_key": "KeyA", "paper_id": "paper-a"},
+                        {"grounding_key": "KeyB", "paper_id": "paper-b"},
+                    ],
+                    "observed_citations": ["[Unknown2026]"],
+                    "generation_mode": "local_fallback",
+                    "contract_compliant": False,
+                },
+            ),
+        ),
+    )
+
+    candidate, observed = candidate_from_result(
+        result, "Method", ("paper-a", "paper-b")
+    )
+
+    assert candidate == "Fallback evidence and additional evidence."
+    assert observed == ("paper-a", "paper-b")
+
+
 def test_authoritative_candidate_rejects_citation_field_drift() -> None:
     result = SimpleNamespace(
         dimension_outcomes=(SimpleNamespace(dimension="Method", run_id="run-1"),),
