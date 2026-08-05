@@ -1,0 +1,21 @@
+{
+  "adaptation_allowed": false,
+  "batch_size": 4,
+  "benchmark_use": "regression-evaluation-only",
+  "candidate_normalization": "authoritative-synthesis-citations-stripped-v2",
+  "emit_raw_scores": true,
+  "idf": false,
+  "language": "en",
+  "metric_version": "structlitrag-bertscore-v2",
+  "model_type": "roberta-large",
+  "multi_reference_reduction": "max-f1",
+  "nthreads": 4,
+  "num_layers": 17,
+  "package": "bert-score",
+  "package_version": "0.3.13",
+  "paper_coverage_policy": "observed-citation-zero-fill-v1",
+  "rescale_with_baseline": true,
+  "schema_version": 2,
+  "scope_policy": "focused-primary-broad-diagnostic-v1",
+  "use_fast_tokenizer": true
+}

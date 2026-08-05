@@ -22,10 +22,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_retrieval_ablation_plan_is_frozen_one_factor_at_a_time() -> None:
-    plan = RetrievalAblationPlan.from_path(ROOT / "benchmark" / "retrieval_ablation_v1.json")
+    plan = RetrievalAblationPlan.from_path(ROOT / "benchmark" / "retrieval_ablation_v2.json")
 
-    assert plan.protocol_version == "retrieval-ablation-v1"
+    assert plan.protocol_version == "retrieval-ablation-v2"
     assert plan.query_policy_version == "dimension-retrieval-v1"
+    assert plan.paper_selection_policy == "coverage-first-then-ranked-fill-v1"
     assert tuple(config.key for config in plan.configurations) == (
         "baseline",
         "chunk-256",
@@ -43,7 +44,7 @@ def test_retrieval_ablation_plan_is_frozen_one_factor_at_a_time() -> None:
 
 def test_retrieval_ablation_plan_rejects_identity_drift(tmp_path: Path) -> None:
     value = json.loads(
-        (ROOT / "benchmark" / "retrieval_ablation_v1.json").read_text(encoding="utf-8")
+        (ROOT / "benchmark" / "retrieval_ablation_v2.json").read_text(encoding="utf-8")
     )
     value["search_k"] = 49
     path = tmp_path / "plan.json"
@@ -77,10 +78,57 @@ def test_paper_level_metrics_use_primary_and_context_relevance() -> None:
     assert metrics["retrieval_latency_ms"] == 12.3457
 
 
+def test_private_ablation_retrieval_maximizes_five_paper_coverage() -> None:
+    import numpy as np
+
+    from src.evaluation.retrieval_ablation import _retrieve
+
+    metadata = tuple(
+        {"chunk_id": chunk_id, "paper_id": paper_id}
+        for chunk_id, paper_id in (
+            ("p1-a", "p1"),
+            ("p1-b", "p1"),
+            ("p2-a", "p2"),
+            ("p2-b", "p2"),
+            ("p3-a", "p3"),
+            ("p4-a", "p4"),
+            ("p5-a", "p5"),
+        )
+    )
+    chunks = tuple(
+        {"chunk_id": item["chunk_id"], "text": "method evidence"} for item in metadata
+    )
+
+    class FakeIndex:
+        ntotal = len(metadata)
+
+        def search(self, _vector, _count):
+            return (
+                np.asarray([[0.99, 0.98, 0.97, 0.96, 0.95, 0.94, 0.93]], dtype="float32"),
+                np.asarray([[0, 1, 2, 3, 4, 5, 6]], dtype="int64"),
+            )
+
+    class FakeModel:
+        def encode(self, *_args, **_kwargs):
+            return np.asarray([[1.0, 0.0]], dtype="float32")
+
+    ranked, _ = _retrieve(
+        SimpleNamespace(index=FakeIndex(), metadata=metadata, chunks=chunks),
+        model=FakeModel(),
+        query="attention method",
+        dimension="Method",
+        top_k=5,
+        search_k=7,
+        max_chunks_per_paper=2,
+    )
+
+    assert [item.paper_id for item in ranked] == ["p1", "p2", "p3", "p4", "p5"]
+
+
 def test_preflight_reports_no_provider_calls_and_eighty_retrieval_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    plan = RetrievalAblationPlan.from_path(ROOT / "benchmark" / "retrieval_ablation_v1.json")
+    plan = RetrievalAblationPlan.from_path(ROOT / "benchmark" / "retrieval_ablation_v2.json")
     pdf_root = tmp_path / "pdf-cache"
     pdf_root.mkdir()
     paper_ids = tuple(f"paper-{index}" for index in range(5))
@@ -114,6 +162,7 @@ def test_preflight_reports_no_provider_calls_and_eighty_retrieval_runs(
     assert result["retrieval_run_count"] == 80
     assert result["unique_index_materialization_count"] == 6
     assert result["provider_calls_required"] == 0
+    assert result["paper_selection_policy"] == "coverage-first-then-ranked-fill-v1"
     assert result["execution_ready"] is True
 
 
@@ -127,6 +176,7 @@ def test_status_is_explicit_before_and_after_completion(tmp_path: Path) -> None:
                 "plan_id": "p" * 64,
                 "item_count": 80,
                 "configuration_count": 8,
+                "paper_selection_policy": "coverage-first-then-ranked-fill-v1",
             }
         ),
         encoding="utf-8",
@@ -145,7 +195,7 @@ def test_execute_path_produces_eighty_content_free_items(
     import src.evaluation.retrieval_ablation as module
     from src.evaluation.retrieval_ablation import MaterializedIndex
 
-    plan = RetrievalAblationPlan.from_path(ROOT / "benchmark" / "retrieval_ablation_v1.json")
+    plan = RetrievalAblationPlan.from_path(ROOT / "benchmark" / "retrieval_ablation_v2.json")
     paper_ids = ("p1", "p2", "p3", "p4", "p5")
     questions = tuple(
         {

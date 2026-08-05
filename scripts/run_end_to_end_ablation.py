@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 from src.evaluation.baseline import load_pricing_policy  # noqa: E402
 from src.evaluation.end_to_end_ablation import (  # noqa: E402
     DEFAULT_BERTSCORE_CONFIG,
+    DEFAULT_BERTSCORE_REFERENCES,
     DEFAULT_CASES,
     DEFAULT_OUTPUT_ROOT,
     DEFAULT_PLAN,
@@ -47,6 +48,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--cases", type=Path, default=ROOT / DEFAULT_CASES)
     parser.add_argument("--questions", type=Path, default=ROOT / DEFAULT_QUESTIONS)
     parser.add_argument("--bertscore-config", type=Path, default=ROOT / DEFAULT_BERTSCORE_CONFIG)
+    parser.add_argument(
+        "--bertscore-references",
+        type=Path,
+        default=ROOT / DEFAULT_BERTSCORE_REFERENCES,
+    )
     parser.add_argument("--pricing", type=Path)
     parser.add_argument("--authorize-provider-calls", action="store_true")
     parser.add_argument("--authorize-model-download", action="store_true")
@@ -105,6 +111,7 @@ def main() -> int:
             result = score_end_to_end_ablation(
                 context,
                 config_path=args.bertscore_config,
+                references_path=args.bertscore_references,
                 offline=args.offline,
             )
     except (EndToEndAblationError, OSError, PermissionError, RuntimeError, ValueError) as exc:

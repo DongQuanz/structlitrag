@@ -205,13 +205,40 @@ def _read_inputs(
     )
 
 
+def _bertscore_v2_complete(
+    summary: Mapping[str, Any], manifest: Mapping[str, Any]
+) -> bool:
+    primary = summary.get("primary")
+    diagnostic = summary.get("diagnostic_broad")
+    return bool(
+        manifest.get("schema_version") == 2
+        and manifest.get("metric") == "bertscore_secondary_v2"
+        and manifest.get("item_count") == 20
+        and manifest.get("adaptation_allowed") is False
+        and isinstance(primary, Mapping)
+        and primary.get("item_count") == 10
+        and isinstance(diagnostic, Mapping)
+        and diagnostic.get("item_count") == 10
+        and summary.get("primary_scope") == "focused_dimension"
+    )
+
+
+def _end_to_end_scores_v2_complete(summary: Mapping[str, Any]) -> bool:
+    return bool(
+        summary.get("schema_version") == 2
+        and summary.get("metric") == "bertscore_secondary_v2"
+        and summary.get("item_count") == 15
+        and summary.get("adaptation_allowed") is False
+        and len(summary.get("configurations", [])) == 3
+    )
+
+
 def _status_from_inputs(inputs: EvaluationInputs) -> dict[str, Any]:
     task2_complete = len(inputs.baseline_records) == 20 and all(
         record.status == "completed" for record in inputs.baseline_records
     )
-    task3_complete = (
-        inputs.bertscore_manifest.get("item_count") == 20
-        and inputs.bertscore_summary.get("overall", {}).get("item_count") == 20
+    task3_complete = _bertscore_v2_complete(
+        inputs.bertscore_summary, inputs.bertscore_manifest
     )
     manual_metrics = inputs.manual_summary.get("metrics")
     task4_complete = (
@@ -220,13 +247,14 @@ def _status_from_inputs(inputs: EvaluationInputs) -> dict[str, Any]:
     task5_complete = (
         inputs.retrieval_manifest.get("completed") is True
         and inputs.retrieval_manifest.get("item_count") == 80
+        and inputs.retrieval_manifest.get("paper_selection_policy")
+        == "coverage-first-then-ranked-fill-v1"
         and len(inputs.retrieval_summary.get("configurations", [])) == 8
     )
     task6_complete = (
         inputs.end_to_end_summary.get("generation_completed") is True
         and inputs.end_to_end_summary.get("item_count") == 15
-        and inputs.end_to_end_bertscore.get("item_count") == 15
-        and len(inputs.end_to_end_bertscore.get("configurations", [])) == 3
+        and _end_to_end_scores_v2_complete(inputs.end_to_end_bertscore)
     )
     tasks = {
         "task_1": bool(
@@ -291,9 +319,7 @@ def evaluation_report_preflight(
     try:
         summary = _strict_object(context.bertscore_root / "bertscore-summary.json")
         manifest = _strict_object(context.bertscore_root / "bertscore-manifest.json")
-        tasks["task_3"] = (
-            manifest.get("item_count") == 20 and summary.get("overall", {}).get("item_count") == 20
-        )
+        tasks["task_3"] = _bertscore_v2_complete(summary, manifest)
         diagnostics["task_3"] = None if tasks["task_3"] else "Task 3 is incomplete"
     except (EvaluationReportError, OSError, ValueError) as exc:
         tasks["task_3"] = False
@@ -317,6 +343,8 @@ def evaluation_report_preflight(
         tasks["task_5"] = (
             retrieval_manifest.get("completed") is True
             and retrieval_manifest.get("item_count") == 80
+            and retrieval_manifest.get("paper_selection_policy")
+            == "coverage-first-then-ranked-fill-v1"
             and len(retrieval.get("configurations", [])) == 8
         )
         diagnostics["task_5"] = None if tasks["task_5"] else "Task 5 is incomplete"
@@ -330,8 +358,7 @@ def evaluation_report_preflight(
         tasks["task_6"] = (
             end_to_end.get("generation_completed") is True
             and end_to_end.get("item_count") == 15
-            and end_scores.get("item_count") == 15
-            and len(end_scores.get("configurations", [])) == 3
+            and _end_to_end_scores_v2_complete(end_scores)
         )
         diagnostics["task_6"] = None if tasks["task_6"] else "Task 6 is incomplete"
     except (EvaluationReportError, OSError, ValueError) as exc:
@@ -383,17 +410,27 @@ def _baseline_rows(records: Sequence[TerminalRecord]) -> list[dict[str, Any]]:
 
 def _bertscore_rows(summary: Mapping[str, Any]) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for group, label, value in (
-        ("overall", "all", summary.get("overall")),
-        *(
-            ("dimension", key, item)
-            for key, item in sorted((summary.get("by_dimension") or {}).items())
-        ),
-        *(
-            ("source_mode", key, item)
-            for key, item in sorted((summary.get("by_source_mode") or {}).items())
-        ),
-    ):
+    groups: list[tuple[str, str, Any]] = [
+        ("primary", "focused_dimension", summary.get("primary")),
+        ("diagnostic", "all_five", summary.get("diagnostic_broad")),
+    ]
+    groups.extend(
+        ("focused_dimension", key, item)
+        for key, item in sorted((summary.get("focused_by_dimension") or {}).items())
+    )
+    groups.extend(
+        ("focused_source_mode", key, item)
+        for key, item in sorted((summary.get("focused_by_source_mode") or {}).items())
+    )
+    groups.extend(
+        ("diagnostic_broad_dimension", key, item)
+        for key, item in sorted((summary.get("diagnostic_broad_by_dimension") or {}).items())
+    )
+    groups.extend(
+        ("diagnostic_broad_source_mode", key, item)
+        for key, item in sorted((summary.get("diagnostic_broad_by_source_mode") or {}).items())
+    )
+    for group, label, value in groups:
         if not isinstance(value, Mapping):
             continue
         rows.append(
@@ -401,11 +438,17 @@ def _bertscore_rows(summary: Mapping[str, Any]) -> list[dict[str, Any]]:
                 "group": group,
                 "label": label,
                 "item_count": value.get("item_count"),
-                "precision_mean": value.get("precision_mean"),
-                "recall_mean": value.get("recall_mean"),
-                "f1_mean": value.get("f1_mean"),
-                "f1_min": value.get("f1_min"),
-                "f1_max": value.get("f1_max"),
+                "raw_precision_mean": value.get("raw_precision_mean"),
+                "raw_recall_mean": value.get("raw_recall_mean"),
+                "raw_f1_mean": value.get("raw_f1_mean"),
+                "rescaled_precision_mean": value.get("rescaled_precision_mean"),
+                "rescaled_recall_mean": value.get("rescaled_recall_mean"),
+                "rescaled_f1_mean": value.get("rescaled_f1_mean"),
+                "paper_citation_coverage_mean": value.get("paper_citation_coverage_mean"),
+                "coverage_adjusted_rescaled_f1_mean": value.get(
+                    "coverage_adjusted_rescaled_f1_mean"
+                ),
+                "omitted_paper_total": value.get("omitted_paper_total"),
             }
         )
     return rows
@@ -505,9 +548,13 @@ def _end_to_end_rows(inputs: EvaluationInputs) -> list[dict[str, Any]]:
                 "output_tokens": value.get("output_tokens"),
                 "elapsed_ms": value.get("elapsed_ms"),
                 "monetary_cost_usd": value.get("monetary_cost_usd"),
-                "bertscore_precision_mean": scores.get("precision_mean"),
-                "bertscore_recall_mean": scores.get("recall_mean"),
-                "bertscore_f1_mean": scores.get("f1_mean"),
+                "bertscore_raw_f1_mean": scores.get("raw_f1_mean"),
+                "bertscore_rescaled_f1_mean": scores.get("rescaled_f1_mean"),
+                "paper_citation_coverage_mean": scores.get("paper_citation_coverage_mean"),
+                "coverage_adjusted_rescaled_f1_mean": scores.get(
+                    "coverage_adjusted_rescaled_f1_mean"
+                ),
+                "omitted_paper_total": scores.get("omitted_paper_total"),
             }
         )
     return rows
@@ -552,8 +599,14 @@ def _best_retrieval(rows: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | No
 
 
 def _highest_end_to_end_f1(rows: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | None:
-    scored = [row for row in rows if row.get("bertscore_f1_mean") is not None]
-    return max(scored, key=lambda row: _decimal(row["bertscore_f1_mean"])) if scored else None
+    scored = [
+        row for row in rows if row.get("coverage_adjusted_rescaled_f1_mean") is not None
+    ]
+    return (
+        max(scored, key=lambda row: _decimal(row["coverage_adjusted_rescaled_f1_mean"]))
+        if scored
+        else None
+    )
 
 
 def _report_markdown(
@@ -566,7 +619,7 @@ def _report_markdown(
     retrieval_rows: Sequence[Mapping[str, Any]],
     end_to_end_rows: Sequence[Mapping[str, Any]],
 ) -> str:
-    overall_bertscore = next((row for row in bertscore_rows if row["group"] == "overall"), None)
+    primary_bertscore = next((row for row in bertscore_rows if row["group"] == "primary"), None)
     best_retrieval = _best_retrieval(retrieval_rows)
     best_end_to_end = _highest_end_to_end_f1(end_to_end_rows)
     total_cost = sum(
@@ -608,18 +661,24 @@ def _report_markdown(
         "## 4. BERTScore",
         "",
     ]
-    if overall_bertscore is not None:
+    if primary_bertscore is not None:
         lines.append(
-            "Across the 20 frozen items, mean BERTScore precision, recall, and F1 were "
-            f"**{overall_bertscore['precision_mean']}**, "
-            f"**{overall_bertscore['recall_mean']}**, and "
-            f"**{overall_bertscore['f1_mean']}**, respectively."
+            "The primary result uses only the 10 focused-dimension items. Mean raw F1, "
+            "baseline-rescaled F1, citation coverage, and coverage-adjusted rescaled F1 were "
+            f"**{primary_bertscore['raw_f1_mean']}**, "
+            f"**{primary_bertscore['rescaled_f1_mean']}**, "
+            f"**{primary_bertscore['paper_citation_coverage_mean']}**, and "
+            f"**{primary_bertscore['coverage_adjusted_rescaled_f1_mean']}**, respectively. "
+            "The broad all-five case is reported separately as a diagnostic."
         )
     lines.extend(
         [
             "",
-            "These scores quantify semantic similarity to frozen reference answers; they do "
-            "not independently establish factual or citation correctness.",
+            "Raw and baseline-rescaled scores are not interchangeable. Two frozen reference "
+            "variants with max-F1 reduce wording sensitivity, but they are not independent "
+            "annotator references. The coverage-adjusted score explicitly "
+            "penalizes expected papers absent from validated observed citations. These metrics "
+            "still do not independently establish factual correctness.",
             "",
             "## 5. Manual audits",
             "",
@@ -651,8 +710,9 @@ def _report_markdown(
     if best_end_to_end is not None:
         lines.append(
             "Among the three selected end-to-end configurations, the highest observed "
-            f"BERTScore F1 was **`{best_end_to_end['config_key']}`** "
-            f"(`{best_end_to_end['bertscore_f1_mean']}`)."
+            "coverage-adjusted baseline-rescaled BERTScore was "
+            f"**`{best_end_to_end['config_key']}`** "
+            f"(`{best_end_to_end['coverage_adjusted_rescaled_f1_mean']}`)."
         )
     lines.extend(
         [
@@ -667,7 +727,10 @@ def _report_markdown(
             "comparison, not broad-domain generalization.",
             "- Historical parser and index byte identities can differ across valid local "
             "runtimes because their original revisions were not completely pinned.",
-            "- BERTScore may reward semantic overlap without detecting unsupported claims.",
+            "- BERTScore may reward semantic overlap without detecting unsupported claims; "
+            "the citation-coverage penalty only detects omitted expected papers.",
+            "- The five-paper benchmark is regression-evaluation-only and is not suitable for "
+            "prompt, model, or policy adaptation.",
             "- Manual audit results are limited to the frozen sampled units and "
             "annotator decisions.",
             "- Retrieval-only ablation uses paper-level relevance labels.",
@@ -761,7 +824,16 @@ def generate_evaluation_report(
             "",
             _markdown_table(
                 bertscore_rows,
-                ("group", "label", "item_count", "precision_mean", "recall_mean", "f1_mean"),
+                (
+                    "group",
+                    "label",
+                    "item_count",
+                    "raw_f1_mean",
+                    "rescaled_f1_mean",
+                    "paper_citation_coverage_mean",
+                    "coverage_adjusted_rescaled_f1_mean",
+                    "omitted_paper_total",
+                ),
             ),
             "## Manual audits",
             "",
@@ -795,7 +867,11 @@ def generate_evaluation_report(
                     "citation_validation_rate",
                     "contract_compliance_rate",
                     "monetary_cost_usd",
-                    "bertscore_f1_mean",
+                    "bertscore_raw_f1_mean",
+                    "bertscore_rescaled_f1_mean",
+                    "paper_citation_coverage_mean",
+                    "coverage_adjusted_rescaled_f1_mean",
+                    "omitted_paper_total",
                 ),
             ),
         ]
@@ -829,7 +905,8 @@ def generate_evaluation_report(
         "limitations": [
             "five-paper frozen corpus",
             "historically unpinned parser and embedding runtime",
-            "BERTScore is secondary semantic similarity",
+            "BERTScore raw and rescaled variants are reported separately",
+            "the five-paper benchmark is regression-evaluation-only",
             "manual audits cover frozen sampled units",
             "paper-level retrieval relevance",
             "three selected end-to-end configurations",

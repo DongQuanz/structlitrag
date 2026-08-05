@@ -24,6 +24,7 @@ from src.retrieval.ranking_policy import (
     prioritize_results_candidates,
     results_evidence_score,
 )
+from src.retrieval.selection_policy import select_coverage_first
 
 try:
     from src.retrieval.indexer import MODEL_NAME, load_index
@@ -251,17 +252,15 @@ def retrieve(
     ranked_candidates = (
         _prioritize_results_candidates(candidates) if dimension == "Results" else candidates
     )
-    results: list[dict[str, Any]] = []
-    paper_count: dict[str, int] = {}
-    for chunk in ranked_candidates:
-        paper_id_key = str(chunk["paper_id"])
-        if paper_count.get(paper_id_key, 0) >= MAX_CHUNKS_PER_PAPER:
-            continue
-
-        results.append(chunk)
-        paper_count[paper_id_key] = paper_count.get(paper_id_key, 0) + 1
-        if len(results) >= top_k:
-            break
+    results = list(
+        select_coverage_first(
+            ranked_candidates,
+            top_k=top_k,
+            max_items_per_paper=MAX_CHUNKS_PER_PAPER,
+            paper_id=lambda chunk: str(chunk["paper_id"]),
+            item_id=lambda chunk: str(chunk["chunk_id"]),
+        )
+    )
 
     if dimension == "Results":
         results.sort(key=lambda chunk: float(chunk["score"]), reverse=True)

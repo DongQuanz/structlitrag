@@ -38,10 +38,14 @@ from src.retrieval.ranking_policy import (
     MIN_RESULTS_EVIDENCE_SCORE,
     results_evidence_score,
 )
+from src.retrieval.selection_policy import (
+    PAPER_SELECTION_POLICY_VERSION,
+    select_coverage_first,
+)
 
 DEFAULT_PRIVATE_ROOT = Path("data/evaluation/benchmark-v2")
 DEFAULT_OUTPUT_ROOT = Path("data/evaluation/benchmark-v2-retrieval-ablation")
-DEFAULT_PLAN = Path("benchmark/retrieval_ablation_v1.json")
+DEFAULT_PLAN = Path("benchmark/retrieval_ablation_v2.json")
 DEFAULT_CASES = Path("benchmark/cases_v2.json")
 DEFAULT_QUESTIONS = Path("benchmark/questions_v2.json")
 
@@ -187,6 +191,7 @@ class RetrievalAblationPlan:
     question_set_id: str
     paper_set_id: str
     query_policy_version: str
+    paper_selection_policy: str
     relevance_policy: dict[str, JSONValue]
     search_k: int
     max_chunks_per_paper: int
@@ -206,6 +211,7 @@ class RetrievalAblationPlan:
             "question_set_id",
             "paper_set_id",
             "query_policy_version",
+            "paper_selection_policy",
             "relevance_policy",
             "search_k",
             "max_chunks_per_paper",
@@ -227,6 +233,7 @@ class RetrievalAblationPlan:
             question_set_id=str(value["question_set_id"]),
             paper_set_id=str(value["paper_set_id"]),
             query_policy_version=str(value["query_policy_version"]),
+            paper_selection_policy=str(value["paper_selection_policy"]),
             relevance_policy=dict(value["relevance_policy"]),
             search_k=value["search_k"],
             max_chunks_per_paper=value["max_chunks_per_paper"],
@@ -245,6 +252,7 @@ class RetrievalAblationPlan:
             "question_set_id": self.question_set_id,
             "paper_set_id": self.paper_set_id,
             "query_policy_version": self.query_policy_version,
+            "paper_selection_policy": self.paper_selection_policy,
             "relevance_policy": dict(self.relevance_policy),
             "search_k": self.search_k,
             "max_chunks_per_paper": self.max_chunks_per_paper,
@@ -253,10 +261,14 @@ class RetrievalAblationPlan:
         }
 
     def validate(self) -> None:
-        if self.schema_version != 1 or self.protocol_version != "retrieval-ablation-v1":
+        if self.schema_version != 2 or self.protocol_version != "retrieval-ablation-v2":
             raise RetrievalAblationError("retrieval ablation protocol is unsupported")
         if self.query_policy_version != QUERY_POLICY_VERSION:
             raise RetrievalAblationError("retrieval query policy differs from the product")
+        if self.paper_selection_policy != PAPER_SELECTION_POLICY_VERSION:
+            raise RetrievalAblationError(
+                "retrieval paper-selection policy differs from the product"
+            )
         if isinstance(self.search_k, bool) or not isinstance(self.search_k, int):
             raise RetrievalAblationError("retrieval search_k must be an integer")
         if self.search_k < 1 or self.max_chunks_per_paper != 2:
@@ -453,6 +465,7 @@ def retrieval_ablation_preflight(context: RetrievalAblationContext) -> dict[str,
         "pdfs_available": pdfs_available,
         "private_corpus_valid": True,
         "provider_calls_required": 0,
+        "paper_selection_policy": context.plan.paper_selection_policy,
         "dependencies": dependencies,
         "execution_ready": pdfs_available and all(dependencies.values()),
     }
@@ -894,15 +907,18 @@ def _retrieve(
             ),
             reverse=True,
         )
-    retained: list[RankedChunk] = []
-    per_paper: defaultdict[str, int] = defaultdict(int)
-    for chunk, _text in candidates:
-        if per_paper[chunk.paper_id] >= max_chunks_per_paper:
-            continue
-        per_paper[chunk.paper_id] += 1
-        retained.append(chunk)
-        if len(retained) >= top_k:
-            break
+    retained = [
+        item[0]
+        for item in select_coverage_first(
+            candidates,
+            top_k=top_k,
+            max_items_per_paper=max_chunks_per_paper,
+            paper_id=lambda item: item[0].paper_id,
+            item_id=lambda item: item[0].chunk_id,
+        )
+    ]
+    if dimension == "Results":
+        retained.sort(key=lambda chunk: chunk.score, reverse=True)
     elapsed_ms = (time.perf_counter() - started) * 1000
     return tuple(retained), elapsed_ms
 
@@ -1172,6 +1188,7 @@ def execute_retrieval_ablation(
         "item_count": len(items),
         "provider_calls": 0,
         "evaluation_level": "paper",
+        "paper_selection_policy": context.plan.paper_selection_policy,
         "completed": len(items) == len(context.questions) * len(context.plan.configurations),
     }
     result = {
@@ -1182,6 +1199,7 @@ def execute_retrieval_ablation(
             "primary_relevance": "paper_relevance label 2",
             "context_relevance": "paper_relevance labels 1 or 2",
             "scope": "paper-level retrieval only; no chunk-level relevance judgments",
+            "paper_selection": context.plan.paper_selection_policy,
         },
     }
     _atomic_json(context.output_root / "retrieval-ablation-items.json", items)
@@ -1217,7 +1235,12 @@ def retrieval_ablation_status(output_root: str | Path) -> dict[str, JSONValue]:
         raise RetrievalAblationError("retrieval ablation status artifacts are invalid")
     return {
         "schema_version": 1,
-        "completed": bool(manifest.get("completed")),
+        "completed": bool(
+            manifest.get("completed")
+            and manifest.get("item_count") == 80
+            and manifest.get("configuration_count") == 8
+            and manifest.get("paper_selection_policy") == PAPER_SELECTION_POLICY_VERSION
+        ),
         "plan_id": manifest.get("plan_id"),
         "item_count": int(manifest.get("item_count", 0)),
         "configuration_count": int(manifest.get("configuration_count", 0)),
