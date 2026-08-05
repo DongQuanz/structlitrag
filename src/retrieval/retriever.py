@@ -1,5 +1,5 @@
 """
-Dimension-aware retrieval module for StructLitRAG Sprint 2.
+Dimension-aware retrieval module for StructLitRAG.
 
 This module retrieves relevant chunks for a given research topic and
 literature-review dimension using a prebuilt FAISS index.
@@ -58,7 +58,7 @@ _prioritize_results_candidates = prioritize_results_candidates
 
 def _load_texts(chunks_path: str) -> dict[str, str]:
     """
-    Load original chunk text from Sprint 1 chunks.json.
+    Load original chunk text from validated chunk records.
 
     Args:
         chunks_path: Path to chunks.json.
@@ -106,7 +106,7 @@ def _embed_query(query: str) -> np.ndarray:
     Returns:
         A float32 numpy array with shape (1, embedding_dim).
     """
-    # Sprint 2 accepts reloading the model per retrieve() call.
+    # The current implementation reloads the model for each retrieve() call.
     # The application may cache this model in a process-local runtime registry.
     model = SentenceTransformer(MODEL_NAME)
 

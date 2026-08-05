@@ -5,7 +5,7 @@ Compatibility policy
 Schema version 1 uses strict top-level fields. Additive application metadata belongs in
 ``extensions`` and must remain JSON-safe. Breaking field or semantic changes require a
 schema-version increment. The nested ``sprint2_result`` is deliberately opaque: every
-legacy and additive Sprint 2 field is retained under its original name and round-tripped
+legacy and additive analysis field is retained under its original name and round-tripped
 without projection or renaming.
 
 These models define validation and serialization only. They do not run retrieval, models,
@@ -302,7 +302,7 @@ def _validate_sprint2_result(
     if copied["top_k"] != request.top_k:
         raise ValueError("sprint2_result.top_k must match request.top_k")
     if copied["status"] not in VALID_OUTCOME_STATES:
-        raise ValueError(f"unsupported Sprint 2 outcome state: {copied['status']!r}")
+        raise ValueError(f"unsupported analysis outcome state: {copied['status']!r}")
     _require_plain_int(copied["n_papers"], "sprint2_result.n_papers")
     if not isinstance(copied["paper_summaries"], dict):
         raise ValueError("sprint2_result.paper_summaries must be an object")
@@ -651,7 +651,7 @@ class AnalysisRequest:
 
 @dataclass(frozen=True)
 class AnalysisRun:
-    """Versioned run provenance containing one lossless Sprint 2 result."""
+    """Versioned run provenance containing one lossless analysis result."""
 
     schema_version: int
     run_id: str
@@ -855,7 +855,7 @@ class AnalysisRun:
         )
 
     def to_sprint2_result(self) -> dict[str, JSONValue]:
-        """Return a detached, lossless copy of the original Sprint 2 aggregate."""
+        """Return a detached, lossless copy of the original analysis aggregate."""
         return copy.deepcopy(self.sprint2_result)
 
     def evidence_records(self) -> dict[str, dict[str, Any]]:

@@ -14,22 +14,23 @@ PUBLIC = (
 )
 
 
-def test_public_docs_describe_both_local_workflows_and_review_limits() -> None:
+def test_public_docs_describe_the_public_arxiv_workflow_and_review_limits() -> None:
     usage = re.sub(
         r"\s+",
         " ",
         (ROOT / "docs" / "application-usage.md").read_text(encoding="utf-8"),
     ).casefold()
     for required in (
-        "fixed corpus",
         "arxiv",
-        "search arxiv",
-        "select at least two papers",
+        "find papers",
+        "select papers",
+        "between 2 and 10 papers",
         "canonical dimensions",
-        "generate literature review",
-        "download review markdown",
-        "download bibtex",
-        "start another review",
+        "generate",
+        "literature matrix",
+        "related work",
+        "bibtex",
+        "new review",
         "canonical json",
         "human verification",
         "not a systematic review",
@@ -44,6 +45,7 @@ def test_public_docs_describe_both_local_workflows_and_review_limits() -> None:
         "prepare review and exports",
     ):
         assert obsolete not in usage
+    assert "fixed corpus" not in usage
 
 
 def test_public_docs_do_not_claim_deferred_capabilities() -> None:

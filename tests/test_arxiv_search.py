@@ -1,5 +1,5 @@
 """
-tests/test_arxiv_search.py — Unit Tests for SCRUM-7 (task P1)
+Unit tests for StructLitRAG arXiv metadata search.
 
 Run: pytest tests/test_arxiv_search.py -v
 """

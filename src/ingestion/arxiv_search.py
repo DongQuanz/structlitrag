@@ -1,5 +1,5 @@
 """
-arxiv_search.py (StructLitRAG Sprint 1 — Task P1)
+arXiv metadata search utilities for StructLitRAG.
 
 Task: Receive a keyword -> return a list of N paper metadata from arXiv.
 
@@ -14,6 +14,7 @@ Spec:
 """
 
 import logging
+import sys
 import threading
 from typing import Optional
 
@@ -38,6 +39,14 @@ EXTRA_RESULTS_MULTIPLIER = 2
 
 _SHARED_CLIENT: arxiv.Client | None = None
 _SHARED_CLIENT_LOCK = threading.Lock()
+
+
+def _configure_console_output() -> None:
+    """Keep CLI output printable when a Windows console uses a legacy encoding."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(errors="backslashreplace")
 
 
 def get_shared_arxiv_client() -> arxiv.Client:
@@ -217,12 +226,12 @@ def _collect_valid_papers(
 
 def _should_skip_paper(paper: arxiv.Result) -> bool:
     """
-    Return True when a paper should not be included in Sprint 1 ingestion.
+    Return True when a paper should not be included in ingestion.
 
     Skipped cases:
       - Empty abstract
       - Abstract contains [WITHDRAWN]
-      - Missing published date, because Sprint 1 metadata contract says year is int
+      - Missing published date, because the metadata contract requires an integer year
     """
     paper_id = paper.get_short_id()
 
@@ -285,7 +294,7 @@ def _extract_metadata(paper: arxiv.Result) -> dict:
 def validate_metadata_list(results: list[dict]) -> tuple[bool, list[str]]:
     """
     Validate that every dict in a results list has exactly 7 required keys
-    and that important fields match the Sprint 1 metadata contract.
+    and that important fields match the ingestion metadata contract.
 
     Used by unit tests and integration tests.
 
@@ -335,12 +344,13 @@ if __name__ == "__main__":
     import argparse
     import json
 
+    _configure_console_output()
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(message)s",
     )
 
-    parser = argparse.ArgumentParser(description="arXiv Search Module — StructLitRAG Sprint 1")
+    parser = argparse.ArgumentParser(description="Search arXiv metadata for StructLitRAG")
     parser.add_argument(
         "--query",
         "-q",
@@ -378,9 +388,9 @@ if __name__ == "__main__":
 
     is_valid, errors = validate_metadata_list(papers)
     if not is_valid:
-        print("❌ Validation failed:\n" + "\n".join(errors))
+        print("Validation failed:\n" + "\n".join(errors))
     else:
-        print(f"✅ Validation passed — {len(papers)} papers, exactly 7 keys each")
+        print(f"Validation passed: {len(papers)} papers, exactly 7 keys each")
 
     for i, paper in enumerate(papers, 1):
         print(f"\n[{i}] {paper['id']} ({paper['year']})")

@@ -3,8 +3,8 @@ Unit tests for the academic PDF parsing module.
 
 These tests focus on PDF text extraction, scanned-document detection, output
 schema stability, text-cleaning behavior, and error handling for invalid input
-paths. Real PDF fixtures are used because PDF parsing depends on actual page
-layout, text blocks, and document structure.
+paths. Synthetic PDF fixtures are used because PDF parsing depends on actual
+page layout, text blocks, and document structure.
 """
 
 import json
@@ -31,8 +31,8 @@ from src.ingestion.pdf_parser import _clean_text, parse_pdf  # noqa: E402
 
 _FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
-_TEXT_PDF = _FIXTURES_DIR / "1512.03385v1.pdf"
-_SCANNED_PDF = _FIXTURES_DIR / "0501147v2.pdf"
+_TEXT_PDF = _FIXTURES_DIR / "synthetic_text_document.pdf"
+_SCANNED_PDF = _FIXTURES_DIR / "synthetic_scanned_document.pdf"
 _MISSING_PDF = _FIXTURES_DIR / "does_not_exist_999.pdf"
 
 # ---------------------------------------------------------------------------
@@ -70,7 +70,7 @@ def _assert_common_schema(result: dict) -> None:
 
 
 def _assert_fixture_exists(path: Path) -> None:
-    """Fail clearly when a required real PDF fixture is missing."""
+    """Fail clearly when a required synthetic PDF fixture is missing."""
     assert path.exists(), (
         f"Required fixture file not found: {path}. "
         "Place this file in tests/fixtures before running the parser test suite."
@@ -81,20 +81,20 @@ def _assert_fixture_exists(path: Path) -> None:
 # ---------------------------------------------------------------------------
 # Parsed fixture results
 # ---------------------------------------------------------------------------
-# The real PDFs are parsed once per test session to keep the suite fast while
+# The synthetic PDFs are parsed once per test session to keep the suite fast while
 # still testing the parser against realistic academic document layouts.
 
 
 @pytest.fixture(scope="session")
 def text_pdf_path() -> Path:
-    """Return the path to a real text-based academic PDF fixture."""
+    """Return the path to a synthetic text-based academic PDF fixture."""
     _assert_fixture_exists(_TEXT_PDF)
     return _TEXT_PDF
 
 
 @pytest.fixture(scope="session")
 def scanned_pdf_path() -> Path:
-    """Return the path to a real scanned or near-empty PDF fixture."""
+    """Return the path to a synthetic scanned or near-empty PDF fixture."""
     _assert_fixture_exists(_SCANNED_PDF)
     return _SCANNED_PDF
 
@@ -157,10 +157,10 @@ class TestParseValidTextPdf:
         """The extracted text should contain recognizable content from the paper."""
         text = parsed_text_pdf["full_text"].lower()
         expected_terms = [
-            "deep residual learning",
-            "image recognition",
-            "imagenet",
-            "residual",
+            "synthetic literature analysis",
+            "evidence retrieval",
+            "research method",
+            "evaluation results",
         ]
         matched_terms = [term for term in expected_terms if term in text]
         assert len(matched_terms) >= 2, (

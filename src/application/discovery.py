@@ -638,7 +638,7 @@ def _result(
 
 
 def legacy_arxiv_backend(topic: str, result_limit: int) -> Iterable[Mapping[str, Any]]:
-    """Lazy adapter for the accepted Sprint 1 arXiv metadata utility."""
+    """Lazy adapter for the accepted arXiv metadata utility."""
     from src.ingestion.arxiv_search import search_papers
 
     return search_papers(query=topic, max_results=result_limit)

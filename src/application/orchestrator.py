@@ -434,7 +434,7 @@ def run_dimension(
     api_key: str | None = None,
     client_factory: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
-    """Run the shared Sprint 2 pipeline without constructing persistent identity.
+    """Run the shared analysis pipeline without constructing persistent identity.
 
     This compatibility adapter keeps the legacy CLI on the shared orchestration
     path until the manifest lifecycle can provide normative corpus/index IDs.

@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+# Legacy internal planning paths that must never be committed
 REMOVED_PUBLIC_PATHS = (
     ".env.example",
     "benchmark/reference_answers.json",

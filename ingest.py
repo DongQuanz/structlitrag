@@ -60,7 +60,7 @@ def main() -> None:
         json.dump(all_chunks, file, ensure_ascii=False, indent=2)
 
     print(f"Saved {output_path}")
-    print("\nSprint 1 pipeline complete. Ready for Sprint 2 indexing.")
+    print("\nIngestion complete. The corpus is ready for indexing.")
 
 
 if __name__ == "__main__":

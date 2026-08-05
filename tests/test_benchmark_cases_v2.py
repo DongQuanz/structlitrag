@@ -283,10 +283,14 @@ def test_post_output_support_subset_cannot_be_changed_in_place() -> None:
 
 
 def test_duplicate_json_keys_are_rejected() -> None:
-    duplicate = CASES_PATH.read_bytes().replace(
-        b'{\n  "schema_version": 2,',
-        b'{\n  "schema_version": 2,\n  "schema_version": 2,',
-        1,
+    duplicate = (
+        CASES_PATH.read_text(encoding="utf-8")
+        .replace(
+            '{\n  "schema_version": 2,',
+            '{\n  "schema_version": 2,\n  "schema_version": 2,',
+            1,
+        )
+        .encode("utf-8")
     )
 
     with pytest.raises(ValueError, match="duplicate JSON key"):

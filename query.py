@@ -1,4 +1,4 @@
-"""CLI entry point for Sprint 2 dimension-aware synthesis."""
+"""CLI entry point for dimension-aware synthesis."""
 
 from __future__ import annotations
 
@@ -15,6 +15,14 @@ from src.retrieval.retriever import VALID_DIMENSIONS
 DEFAULT_INDEX_DIR = "data/index"
 DEFAULT_CHUNKS_PATH = "data/chunks/chunks.json"
 DEFAULT_OUTPUT_DIR = "data/synthesis"
+
+
+def _configure_console_output() -> None:
+    """Keep CLI output printable when a Windows console uses a legacy encoding."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(errors="backslashreplace")
 
 
 def _output_path(output_dir: str, topic: str, dimension: str) -> Path:
@@ -78,6 +86,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    _configure_console_output()
     args = parse_args()
 
     result = run_dimension(
@@ -110,7 +119,7 @@ def main() -> None:
     with out_file.open("w", encoding="utf-8") as file:
         json.dump(result, file, ensure_ascii=False, indent=2)
 
-    print(f"\n✅ Saved → {out_file}")
+    print(f"\nSaved -> {out_file}")
 
 
 if __name__ == "__main__":
