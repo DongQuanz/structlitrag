@@ -1,0 +1,109 @@
+{
+  "name": "streamlit-free vertical workflow fixture",
+  "created_at": "2026-07-28T00:00:00Z",
+  "redistribution_policy": "synthetic-test-fixture-only",
+  "parser": {
+    "implementation_version": "fixture-parser-v1",
+    "config": {
+      "layout": "single-column-synthetic"
+    }
+  },
+  "chunking": {
+    "implementation_version": "fixture-chunker-v1",
+    "tokenizer_id": "fixture-tokenizer-v1",
+    "chunk_size": 128,
+    "overlap": 16
+  },
+  "papers": [
+    {
+      "paper_id": "fixture-alpha",
+      "source": "synthetic-fixture",
+      "source_version": "v1",
+      "title": "Alpha Attention Study",
+      "authors": [
+        "Ava Rivera"
+      ],
+      "year": 2023,
+      "acquisition_url": "https://example.invalid/fixture-alpha",
+      "license_when_known": "CC0-1.0",
+      "rights_status": "synthetic-test-fixture",
+      "pdf_sha256_when_local": null,
+      "content_sha256": "57f943754f95025285f326903ff59ccd16a34aff0141c7bde7fbea9d4b9ed70f"
+    },
+    {
+      "paper_id": "fixture-beta",
+      "source": "synthetic-fixture",
+      "source_version": "v1",
+      "title": "Beta Hierarchy Study",
+      "authors": [
+        "Noah Chen"
+      ],
+      "year": 2024,
+      "acquisition_url": "https://example.invalid/fixture-beta",
+      "license_when_known": "CC0-1.0",
+      "rights_status": "synthetic-test-fixture",
+      "pdf_sha256_when_local": null,
+      "content_sha256": "3ebc5ff35a454a2f7d6de93ca6de896e0f26b15a58a0cb5ae90405644a7508e6"
+    }
+  ],
+  "chunks": [
+    {
+      "chunk_id": "fixture-alpha:method:0000",
+      "paper_id": "fixture-alpha",
+      "title": "Alpha Attention Study",
+      "authors": [
+        "Ava Rivera"
+      ],
+      "year": 2023,
+      "chunk_index": 0,
+      "total_chunks": 1,
+      "text": "Alpha attention blocks align local tokens through a deterministic two-stage encoder while preserving exact source links for every extracted method claim.",
+      "token_count": 21,
+      "char_offset": 0
+    },
+    {
+      "chunk_id": "fixture-beta:method:0000",
+      "paper_id": "fixture-beta",
+      "title": "Beta Hierarchy Study",
+      "authors": [
+        "Noah Chen"
+      ],
+      "year": 2024,
+      "chunk_index": 0,
+      "total_chunks": 1,
+      "text": "Beta hierarchy groups visual tokens into stable stages and records the explicit aggregation mechanism used by its deterministic method.",
+      "token_count": 18,
+      "char_offset": 0
+    }
+  ],
+  "expected": {
+    "dimension": "Method",
+    "success_topic": "deterministic attention architectures",
+    "non_success_topic": "deterministic attention architectures with sparse evidence",
+    "query_embedding": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "chunk_embeddings": {
+      "fixture-alpha:method:0000": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fixture-beta:method:0000": [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ]
+    },
+    "extractions": {
+      "fixture-alpha": "Alpha Attention Study presents a deterministic two-stage encoder in which explicit attention blocks align local token representations. The retrieved method passage also states that the design preserves stable source links, so the extraction remains bounded to the named mechanism and its recorded purpose.",
+      "fixture-beta": "Beta Hierarchy Study organizes visual tokens into stable processing stages and applies an explicit aggregation mechanism between them. The retrieved method passage identifies hierarchical grouping as the design's central operation, allowing the extraction to remain limited to the source's stated architecture and purpose."
+    },
+    "success_synthesis": "The Alpha Attention Study describes a deterministic two-stage encoder that aligns local tokens through explicit attention blocks, and the extracted evidence limits this account to the named mechanism while retaining a stable source link to the retrieved method passage [Rivera2023]. The Beta Hierarchy Study instead groups visual tokens into stable processing stages and explicitly records an aggregation mechanism, providing a second method account that remains bounded to the retrieved text and its canonical paper identity [Chen2024]. Together, the two papers support a narrow architectural comparison between token alignment through attention and staged hierarchical aggregation, without extending either source into unreported datasets, performance claims, applications, or causal conclusions beyond the available method evidence [Rivera2023] [Chen2024]. The resulting synthesis therefore preserves the distinct design emphasis of each paper, uses only the per-paper extraction records produced from the deterministic corpus, and keeps every comparative statement traceable through the accepted citation keys and source-chunk references [Rivera2023] [Chen2024]."
+  }
+}

@@ -1,0 +1,11 @@
+# Keep text fixtures and source files deterministic across Windows and CI.
+*.pdf binary
+*.py text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.txt text eol=lf
+*.toml text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.bib text eol=lf
+.gitignore text eol=lf

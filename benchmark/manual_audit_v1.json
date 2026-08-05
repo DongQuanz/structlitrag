@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "protocol_version": "manual-audit-v1",
+  "baseline_item_count": 20,
+  "sentence_splitter": "citation-aware-sentence-v1",
+  "audit_kinds": {
+    "citation_support": {
+      "criterion_id": "citation-support-v1",
+      "sampling": "all-citation-bearing-sentence-paper-pairs"
+    },
+    "grounding": {
+      "criterion_id": "grounding-v1",
+      "sampling": "all-citation-bearing-sentences"
+    },
+    "numerical_preservation": {
+      "criterion_id": "numerical-preservation-v1",
+      "sampling": "all-citation-bearing-sentences-with-numeric-claims"
+    },
+    "human_rubric": {
+      "criteria": [
+        "coherence-v1",
+        "comparative-synthesis-v1",
+        "academic-usefulness-v1"
+      ],
+      "sampling": "all-completed-dimension-items"
+    }
+  }
+}

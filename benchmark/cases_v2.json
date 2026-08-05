@@ -1,0 +1,317 @@
+{
+  "schema_version": 2,
+  "suite_id": "9f003d616556c23b2aab295f5c6247e91f7128506ea57f8e4b539a0d73c98eeb",
+  "protocol": {
+    "schema_version": 2,
+    "protocol_version": "review-benchmark-v2.0.0",
+    "protocol_id": "e80fe5fffb679f2f8cbd73da1d241dc135056e6dba63af5974a9a961fa849d2e",
+    "freeze_state": "pre_output_frozen",
+    "corpus_strategy": "owner_selected_local_subset_v2",
+    "canonical_dimensions": ["Problem", "Method", "Dataset", "Results", "Limitations"],
+    "source_pair_order": ["fixed_local", "arxiv_replay"],
+    "case_order": [
+      "all-five-attention-review",
+      "focused-problem",
+      "focused-method",
+      "focused-dataset",
+      "focused-results",
+      "focused-limitations"
+    ],
+    "support_subset_question_ids": [
+      "RBV2-Q001",
+      "RBV2-Q003",
+      "RBV2-Q005",
+      "RBV2-Q007",
+      "RBV2-Q009"
+    ],
+    "subset_selection_rule": "lexicographically_first_audited_id_per_dimension",
+    "post_output_change_policy": "Any question, reference, support-subset, case, paper, order, authority, protocol, or budget change after an output exists requires a new protocol version and suite identity; existing evidence cannot be relabeled.",
+    "live_discovery_smoke": {
+      "included": false,
+      "authoritative": false,
+      "network_budget_requests": 0
+    },
+    "budget": {
+      "logical_case_count": 6,
+      "paired_source_run_count": 12,
+      "scheduled_dimension_run_count": 20,
+      "paper_count_per_dimension": 5,
+      "max_extraction_calls_per_dimension": 5,
+      "max_synthesis_calls_per_dimension": 1,
+      "max_repair_calls_per_dimension": 1,
+      "max_transport_retries": 0,
+      "max_logical_provider_calls": 140,
+      "max_transport_attempts": 140,
+      "paid_execution_authorized": false,
+      "monetary_budget_usd": "0"
+    }
+  },
+  "question_artifact": {
+    "reference": "benchmark/questions_v2.json",
+    "hash_mode": "canonical_json_sha256",
+    "sha256": "8821473fd4c5db1a033488b9e527b14f46b0cd647e57abce9d2c5e5576bc2d27",
+    "question_set_id": "23850d778387b11bc5ee18b19c04ff0a201eb3cb917d12688193a0408ee01465"
+  },
+  "corpus_authority": {
+    "schema_version": 1,
+    "authority_id": "ee287a0874f7111efda41174ced72f9cb5990dddeabd3b5ab08095f073d50f8e",
+    "paper_set_id": "2c6413fc968be539206f8be2983e75cf8158bb710677a7348cd0eada180bc550",
+    "strategy": "owner_selected_exact_local_five_paper_subset",
+    "ordered_paper_ids": [
+      "1809.04281v3",
+      "2002.00741v1",
+      "2206.03003v2",
+      "2209.15001v3",
+      "2309.01692v1"
+    ],
+    "papers": [
+      {
+        "paper_id": "1809.04281v3",
+        "source_version": "v3",
+        "title": "Music Transformer",
+        "authors": [
+          "Cheng-Zhi Anna Huang",
+          "Ashish Vaswani",
+          "Jakob Uszkoreit",
+          "Noam Shazeer",
+          "Ian Simon",
+          "Curtis Hawthorne",
+          "Andrew M. Dai",
+          "Matthew D. Hoffman",
+          "Monica Dinculescu",
+          "Douglas Eck"
+        ],
+        "year": 2018,
+        "acquisition_url": "https://arxiv.org/abs/1809.04281v3",
+        "license_when_known": null,
+        "rights_status": "local_only_no_pdf_text_or_index_redistribution",
+        "pdf_sha256_when_local": "8e72d2b3a2453d6060a1aa92af05aa9b9db27d70acf6f3c5058567a4b6528155",
+        "chunk_count": 24,
+        "content_sha256": "11aaf35e1191b7220a065ae4c38e7f911eca95edb135b280fd241cf1bea50a46",
+        "metadata_sha256": "78b0071950b44724727f116ff1575c201b3692425e65d28b8506049ade30ea7e"
+      },
+      {
+        "paper_id": "2002.00741v1",
+        "source_version": "v1",
+        "title": "Déjà vu: A Contextualized Temporal Attention Mechanism for Sequential Recommendation",
+        "authors": ["Jibang Wu", "Renqin Cai", "Hongning Wang"],
+        "year": 2020,
+        "acquisition_url": "https://arxiv.org/abs/2002.00741v1",
+        "license_when_known": null,
+        "rights_status": "local_only_no_pdf_text_or_index_redistribution",
+        "pdf_sha256_when_local": "1b59db6bd0975d8940ee59148244c4154c815195da6f8c9fbd4c06ce2a13956d",
+        "chunk_count": 36,
+        "content_sha256": "f6087248926b94883f6ab17b18a87ec790fbb8b13110714a618a4f35973030ee",
+        "metadata_sha256": "d3a10a1c883c4694e8ce6d5c7342a574e7675b5f9c96a0651f34834b30adbf0e"
+      },
+      {
+        "paper_id": "2206.03003v2",
+        "source_version": "v2",
+        "title": "Transformer-based Personalized Attention Mechanism for Medical Images with Clinical Records",
+        "authors": [
+          "Yusuke Takagi",
+          "Noriaki Hashimoto",
+          "Hiroki Masuda",
+          "Hiroaki Miyoshi",
+          "Koichi Ohshima",
+          "Hidekata Hontani",
+          "Ichiro Takeuchi"
+        ],
+        "year": 2022,
+        "acquisition_url": "https://arxiv.org/abs/2206.03003v2",
+        "license_when_known": null,
+        "rights_status": "local_only_no_pdf_text_or_index_redistribution",
+        "pdf_sha256_when_local": "fb10a683c226762548c99fccb55988736c9d23c6c50cee564db37c8f52b86b74",
+        "chunk_count": 34,
+        "content_sha256": "daea0fa126d8686abeaa84437f087033d60ecdc5f9b06f7f75e3f7df419012ce",
+        "metadata_sha256": "43d38feae3091678129b9de3c4a03a2cb544a9568b3d081f31c959a875a8a360"
+      },
+      {
+        "paper_id": "2209.15001v3",
+        "source_version": "v3",
+        "title": "Dilated Neighborhood Attention Transformer",
+        "authors": ["Ali Hassani", "Humphrey Shi"],
+        "year": 2022,
+        "acquisition_url": "https://arxiv.org/abs/2209.15001v3",
+        "license_when_known": null,
+        "rights_status": "local_only_no_pdf_text_or_index_redistribution",
+        "pdf_sha256_when_local": "554241a0977b8e4aad81127dd0873d188bcbd6b9772f38b78cc4683e396d6f84",
+        "chunk_count": 54,
+        "content_sha256": "3f7ecab14b22950d514422ad9ec39fc6d435ee0b9601cac31eb1804a43bd3000",
+        "metadata_sha256": "0a12d4ac102cdf316e10849fdd52fe97813c249b042220bfaacc47d0423763d7"
+      },
+      {
+        "paper_id": "2309.01692v1",
+        "source_version": "v1",
+        "title": "Mask-Attention-Free Transformer for 3D Instance Segmentation",
+        "authors": ["Xin Lai", "Yuhui Yuan", "Ruihang Chu", "Yukang Chen", "Han Hu", "Jiaya Jia"],
+        "year": 2023,
+        "acquisition_url": "https://arxiv.org/abs/2309.01692v1",
+        "license_when_known": null,
+        "rights_status": "local_only_no_pdf_text_or_index_redistribution",
+        "pdf_sha256_when_local": "c69975850f4f90bc9b89944ddef4ea04d82b2e2d48029348155cf350e3b51833",
+        "chunk_count": 31,
+        "content_sha256": "a56582d81cd79a203831454626cdf06aef11b1fad5176b91152fb654471f3f5a",
+        "metadata_sha256": "f43dbf9652e68eda48fd194957f5210aa0012098237a4c0a47a58356e55ba38a"
+      }
+    ],
+    "rights_policy": "Mode C local-only corpus; metadata, exact source identities, and hashes may be tracked, while paper content and derived retrieval artifacts remain private pending license review.",
+    "redistribution": {
+      "pdf": "prohibited",
+      "extracted_text": "prohibited",
+      "chunks": "prohibited",
+      "index": "prohibited"
+    },
+    "local_evidence": {
+      "chunks_artifact_sha256": "f390306eb270f366d0617ec76cd155a9f85cea9d7ed02fc0eda8cf707c8dad64",
+      "current_runtime_paper_count": 10,
+      "selected_paper_count": 5,
+      "corpus_manifest_present": false
+    },
+    "preparation": {
+      "execution_ready": false,
+      "requirement": "Before any run, a later authorized runner task must construct and validate a private exact-five-paper corpus/index manifest whose ordered IDs and content hashes match this authority; the current ten-paper runtime artifacts are only local audit evidence."
+    }
+  },
+  "replay_authority": {
+    "schema_version": 1,
+    "authority_id": "17abc7f0a1c3b4037b2aca8ef1710ddeb79b2926c5c1c718bd65648f50bb0ab6",
+    "paper_set_id": "2c6413fc968be539206f8be2983e75cf8158bb710677a7348cd0eada180bc550",
+    "ordered_paper_ids": [
+      "1809.04281v3",
+      "2002.00741v1",
+      "2206.03003v2",
+      "2209.15001v3",
+      "2309.01692v1"
+    ],
+    "metadata_snapshot_sha256": "bc0d40ad6463b207e0813da8117e481356d06e32dc53059d9ae6d3c714c76437",
+    "metadata_fields": [
+      "paper_id",
+      "source_version",
+      "title",
+      "authors",
+      "year",
+      "acquisition_url",
+      "metadata_sha256"
+    ],
+    "dynamic_search_order_authoritative": false,
+    "network_required": false,
+    "replay_policy": "Offline replay must reconstruct the selected-paper authority from this metadata hash and exact order; live arXiv ranking is excluded from quality-case truth."
+  },
+  "cases": [
+    {
+      "case_schema_version": 2,
+      "case_id": "2a5d846799a9e18bbdc474e60b235132914df6cec10fc84c2404e23229b48bc3",
+      "case_key": "all-five-attention-review",
+      "case_kind": "all_five",
+      "protocol_version": "review-benchmark-v2.0.0",
+      "topic": "How do transformer attention mechanisms trade off contextual conditioning, positional structure, receptive field, efficiency, and convergence across long-sequence, recommendation, medical, 2D vision, and 3D segmentation tasks?",
+      "question_ids": ["RBV2-Q001", "RBV2-Q002", "RBV2-Q003", "RBV2-Q004", "RBV2-Q005", "RBV2-Q006", "RBV2-Q007", "RBV2-Q008", "RBV2-Q009", "RBV2-Q010"],
+      "dimensions": ["Problem", "Method", "Dataset", "Results", "Limitations"],
+      "inclusion_rationale": "Exercises the default all-five-dimension journey and all ten pre-output audited questions over the same exact paper set in both source modes.",
+      "rights_posture": "Mode C local-only: only metadata, questions, references, and hashes are tracked; PDFs, extracted text, chunks, and indexes are not redistributed.",
+      "ordered_paper_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"],
+      "expected_source_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"],
+      "source_pair": [
+        {"source_mode": "fixed_local", "authority_id": "ee287a0874f7111efda41174ced72f9cb5990dddeabd3b5ab08095f073d50f8e", "paper_set_id": "2c6413fc968be539206f8be2983e75cf8158bb710677a7348cd0eada180bc550", "ordered_paper_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "expected_source_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "dynamic_search_order_authoritative": false},
+        {"source_mode": "arxiv_replay", "authority_id": "17abc7f0a1c3b4037b2aca8ef1710ddeb79b2926c5c1c718bd65648f50bb0ab6", "paper_set_id": "2c6413fc968be539206f8be2983e75cf8158bb710677a7348cd0eada180bc550", "ordered_paper_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "expected_source_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "dynamic_search_order_authoritative": false}
+      ],
+      "run_budget": {"paired_source_runs": 2, "scheduled_dimension_runs": 10, "max_logical_provider_calls": 70, "max_transport_attempts": 70}
+    },
+    {
+      "case_schema_version": 2,
+      "case_id": "41aeb504ca1a758ffaa1cb97314b367f6de1db15ea4806842b268c2ba0c840c8",
+      "case_key": "focused-problem",
+      "case_kind": "focused_dimension",
+      "protocol_version": "review-benchmark-v2.0.0",
+      "topic": "What deficiency in an existing attention or query design motivates each paper, and why does that deficiency matter in its application domain?",
+      "question_ids": ["RBV2-Q001"],
+      "dimensions": ["Problem"],
+      "inclusion_rationale": "Freezes the pre-output Problem support item as a bounded one-dimension paired review.",
+      "rights_posture": "Mode C local-only: only metadata, questions, references, and hashes are tracked; PDFs, extracted text, chunks, and indexes are not redistributed.",
+      "ordered_paper_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"],
+      "expected_source_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"],
+      "source_pair": [
+        {"source_mode": "fixed_local", "authority_id": "ee287a0874f7111efda41174ced72f9cb5990dddeabd3b5ab08095f073d50f8e", "paper_set_id": "2c6413fc968be539206f8be2983e75cf8158bb710677a7348cd0eada180bc550", "ordered_paper_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "expected_source_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "dynamic_search_order_authoritative": false},
+        {"source_mode": "arxiv_replay", "authority_id": "17abc7f0a1c3b4037b2aca8ef1710ddeb79b2926c5c1c718bd65648f50bb0ab6", "paper_set_id": "2c6413fc968be539206f8be2983e75cf8158bb710677a7348cd0eada180bc550", "ordered_paper_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "expected_source_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "dynamic_search_order_authoritative": false}
+      ],
+      "run_budget": {"paired_source_runs": 2, "scheduled_dimension_runs": 2, "max_logical_provider_calls": 14, "max_transport_attempts": 14}
+    },
+    {
+      "case_schema_version": 2,
+      "case_id": "a4b9d009d3cf228cbf4f371f0c25c33d16669f54fa8e3cc1fcaaa43fa74e81ec",
+      "case_key": "focused-method",
+      "case_kind": "focused_dimension",
+      "protocol_version": "review-benchmark-v2.0.0",
+      "topic": "Compare how the five papers modify, condition, dilate, or replace an attention dependency to encode domain-relevant structure.",
+      "question_ids": ["RBV2-Q003"],
+      "dimensions": ["Method"],
+      "inclusion_rationale": "Freezes the pre-output Method support item as a bounded one-dimension paired review.",
+      "rights_posture": "Mode C local-only: only metadata, questions, references, and hashes are tracked; PDFs, extracted text, chunks, and indexes are not redistributed.",
+      "ordered_paper_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"],
+      "expected_source_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"],
+      "source_pair": [
+        {"source_mode": "fixed_local", "authority_id": "ee287a0874f7111efda41174ced72f9cb5990dddeabd3b5ab08095f073d50f8e", "paper_set_id": "2c6413fc968be539206f8be2983e75cf8158bb710677a7348cd0eada180bc550", "ordered_paper_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "expected_source_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "dynamic_search_order_authoritative": false},
+        {"source_mode": "arxiv_replay", "authority_id": "17abc7f0a1c3b4037b2aca8ef1710ddeb79b2926c5c1c718bd65648f50bb0ab6", "paper_set_id": "2c6413fc968be539206f8be2983e75cf8158bb710677a7348cd0eada180bc550", "ordered_paper_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "expected_source_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "dynamic_search_order_authoritative": false}
+      ],
+      "run_budget": {"paired_source_runs": 2, "scheduled_dimension_runs": 2, "max_logical_provider_calls": 14, "max_transport_attempts": 14}
+    },
+    {
+      "case_schema_version": 2,
+      "case_id": "796e5551472f9b4e525f387b2d30634ba1a9a99f39b7cf8c40d23a915252e08f",
+      "case_key": "focused-dataset",
+      "case_kind": "focused_dimension",
+      "protocol_version": "review-benchmark-v2.0.0",
+      "topic": "Which datasets and task settings provide evidence for each method, and what aspect of the proposed attention design does each setting test?",
+      "question_ids": ["RBV2-Q005"],
+      "dimensions": ["Dataset"],
+      "inclusion_rationale": "Freezes the pre-output Dataset support item as a bounded one-dimension paired review.",
+      "rights_posture": "Mode C local-only: only metadata, questions, references, and hashes are tracked; PDFs, extracted text, chunks, and indexes are not redistributed.",
+      "ordered_paper_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"],
+      "expected_source_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"],
+      "source_pair": [
+        {"source_mode": "fixed_local", "authority_id": "ee287a0874f7111efda41174ced72f9cb5990dddeabd3b5ab08095f073d50f8e", "paper_set_id": "2c6413fc968be539206f8be2983e75cf8158bb710677a7348cd0eada180bc550", "ordered_paper_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "expected_source_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "dynamic_search_order_authoritative": false},
+        {"source_mode": "arxiv_replay", "authority_id": "17abc7f0a1c3b4037b2aca8ef1710ddeb79b2926c5c1c718bd65648f50bb0ab6", "paper_set_id": "2c6413fc968be539206f8be2983e75cf8158bb710677a7348cd0eada180bc550", "ordered_paper_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "expected_source_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "dynamic_search_order_authoritative": false}
+      ],
+      "run_budget": {"paired_source_runs": 2, "scheduled_dimension_runs": 2, "max_logical_provider_calls": 14, "max_transport_attempts": 14}
+    },
+    {
+      "case_schema_version": 2,
+      "case_id": "e3ed3c9b26145a837b7ace2455f2a4e14f8de8ba0b9a55df8759537953421ed4",
+      "case_key": "focused-results",
+      "case_kind": "focused_dimension",
+      "protocol_version": "review-benchmark-v2.0.0",
+      "topic": "What reported findings support each paper's mechanism, and how should those findings be bounded to the evaluated tasks?",
+      "question_ids": ["RBV2-Q007"],
+      "dimensions": ["Results"],
+      "inclusion_rationale": "Freezes the pre-output Results support item as a bounded one-dimension paired review.",
+      "rights_posture": "Mode C local-only: only metadata, questions, references, and hashes are tracked; PDFs, extracted text, chunks, and indexes are not redistributed.",
+      "ordered_paper_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"],
+      "expected_source_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"],
+      "source_pair": [
+        {"source_mode": "fixed_local", "authority_id": "ee287a0874f7111efda41174ced72f9cb5990dddeabd3b5ab08095f073d50f8e", "paper_set_id": "2c6413fc968be539206f8be2983e75cf8158bb710677a7348cd0eada180bc550", "ordered_paper_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "expected_source_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "dynamic_search_order_authoritative": false},
+        {"source_mode": "arxiv_replay", "authority_id": "17abc7f0a1c3b4037b2aca8ef1710ddeb79b2926c5c1c718bd65648f50bb0ab6", "paper_set_id": "2c6413fc968be539206f8be2983e75cf8158bb710677a7348cd0eada180bc550", "ordered_paper_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "expected_source_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "dynamic_search_order_authoritative": false}
+      ],
+      "run_budget": {"paired_source_runs": 2, "scheduled_dimension_runs": 2, "max_logical_provider_calls": 14, "max_transport_attempts": 14}
+    },
+    {
+      "case_schema_version": 2,
+      "case_id": "fbd7929c78ca1f0b384902c7329e0504691e1369a6aa8c4b7f1b6b5f8a930011",
+      "case_key": "focused-limitations",
+      "case_kind": "focused_dimension",
+      "protocol_version": "review-benchmark-v2.0.0",
+      "topic": "What qualifications are necessary when interpreting the five papers as evidence about attention mechanisms?",
+      "question_ids": ["RBV2-Q009"],
+      "dimensions": ["Limitations"],
+      "inclusion_rationale": "Freezes the pre-output Limitations support item as a bounded one-dimension paired review.",
+      "rights_posture": "Mode C local-only: only metadata, questions, references, and hashes are tracked; PDFs, extracted text, chunks, and indexes are not redistributed.",
+      "ordered_paper_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"],
+      "expected_source_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"],
+      "source_pair": [
+        {"source_mode": "fixed_local", "authority_id": "ee287a0874f7111efda41174ced72f9cb5990dddeabd3b5ab08095f073d50f8e", "paper_set_id": "2c6413fc968be539206f8be2983e75cf8158bb710677a7348cd0eada180bc550", "ordered_paper_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "expected_source_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "dynamic_search_order_authoritative": false},
+        {"source_mode": "arxiv_replay", "authority_id": "17abc7f0a1c3b4037b2aca8ef1710ddeb79b2926c5c1c718bd65648f50bb0ab6", "paper_set_id": "2c6413fc968be539206f8be2983e75cf8158bb710677a7348cd0eada180bc550", "ordered_paper_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "expected_source_ids": ["1809.04281v3", "2002.00741v1", "2206.03003v2", "2209.15001v3", "2309.01692v1"], "dynamic_search_order_authoritative": false}
+      ],
+      "run_budget": {"paired_source_runs": 2, "scheduled_dimension_runs": 2, "max_logical_provider_calls": 14, "max_transport_attempts": 14}
+    }
+  ]
+}

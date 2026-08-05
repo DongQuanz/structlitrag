@@ -13,5 +13,19 @@ venv/
 # Data directories
 data/cache/*
 !data/cache/.gitkeep
-data/index/*
+
+data/index/*.faiss
+data/index/metadata.json
 !data/index/.gitkeep
+
+data/synthesis/*.json
+!data/synthesis/.gitkeep
+
+data/chunks/*
+!data/chunks/.gitkeep
+
+# Private benchmark corpora and indexes
+data/evaluation/
+
+# Local evaluation pricing authority
+benchmark/baseline_pricing.local.json
